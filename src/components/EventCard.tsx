@@ -21,11 +21,12 @@ type Props = {
   height?: number;
 };
 
-/** Large event card with blurred flyer background, category pill, attendees, title, date and price. */
+/** Large event card with blurred flyer background, category pill, attendees, title, organizer, date and price. */
 export function EventCard({ event, style, onPress, favoritable = true, height = 470 }: Props) {
   const router = useRouter();
   const isFav = useEventsStore((s) => s.favorites.includes(event.id));
   const toggleFavorite = useEventsStore((s) => s.toggleFavorite);
+  const org = useEventsStore((s) => s.organizations.find((o) => o.id === event.organizationId));
 
   return (
     <Pressable
@@ -64,6 +65,18 @@ export function EventCard({ event, style, onPress, favoritable = true, height = 
         <AppText variant="h2" numberOfLines={1}>
           {event.title}
         </AppText>
+        {org ? (
+          // Which organization is behind the event (alpha feedback).
+          <View style={styles.org}>
+            <Image source={{ uri: org.logo }} style={styles.orgLogo} contentFit="cover" />
+            <AppText variant="label" secondary numberOfLines={1} style={styles.orgName}>
+              by{' '}
+              <AppText variant="label" numberOfLines={1}>
+                {org.name}
+              </AppText>
+            </AppText>
+          </View>
+        ) : null}
         <View style={styles.meta}>
           <Icon name="calendar-outline" size={16} color={colors.textSecondary} />
           <AppText variant="label" secondary style={styles.date}>
@@ -114,6 +127,9 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
   },
   attendees: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  org: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  orgLogo: { width: 22, height: 22, borderRadius: 11, backgroundColor: colors.surfaceHigh },
+  orgName: { flexShrink: 1 },
   meta: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   date: { flex: 1 },
   row: { flexDirection: 'row', gap: 12, backgroundColor: colors.surface, borderRadius: radius.lg, padding: 12 },

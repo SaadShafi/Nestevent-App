@@ -51,7 +51,7 @@ export function CameraScreen() {
     try {
       const pic = await cameraRef.current.takePictureAsync({ quality: 0.85 });
       if (pic?.uri) {
-        addMedia([pic.uri]);
+        addMedia([{ uri: pic.uri, kind: 'image' }]);
         router.replace('/create-post/details');
       }
     } catch {

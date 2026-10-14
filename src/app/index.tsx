@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { NestLogo } from '@/components/ui';
+import { useHasOrganization } from '@/features/organizer/organization/hasOrganization';
 import { useAuthStore } from '@/store';
 import { colors } from '@/theme';
 
@@ -11,12 +12,12 @@ import { colors } from '@/theme';
  *   no role           → Select Role
  *   role, no auth     → Onboarding (Google/Apple/Login/Browse)
  *   guest + auth      → guest tabs
- *   organizer + auth  → organizer tabs (or Create Organization first)
+ *   organizer + auth  → organizer tabs, or Create Organization when they have never created one
  */
 export default function Index() {
   const [ready, setReady] = useState(false);
-  const { role, isAuthenticated, browseMode, interestsDone, profileDone, organizationDone, hasSeenWalkthrough, pendingEmail } =
-    useAuthStore();
+  const { role, isAuthenticated, browseMode, interestsDone, profileDone, hasSeenWalkthrough, pendingEmail } = useAuthStore();
+  const hasOrganization = useHasOrganization();
 
   useEffect(() => {
     const t = setTimeout(() => setReady(true), 900);
@@ -44,7 +45,7 @@ export default function Index() {
   }
 
   if (role === 'organizer') {
-    if (!organizationDone) return <Redirect href="/organizer/create-organization" />;
+    if (!hasOrganization) return <Redirect href="/organizer/create-organization" />;
     return <Redirect href="/(organizer)/(tabs)/home" />;
   }
   return <Redirect href="/(guest)/(tabs)/home" />;

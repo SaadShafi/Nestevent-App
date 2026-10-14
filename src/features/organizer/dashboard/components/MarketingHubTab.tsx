@@ -5,14 +5,13 @@ import { AppText, MCIcon, type MCIName } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
 import { colors, radius } from '@/theme';
 
+// Promo codes and tracking links are per-event tools — they live on the organizer's View Event screen, not here.
 const ITEMS: { title: string; caption: string; icon: MCIName; path: string }[] = [
-  { title: 'Promo codes', caption: 'Discount Campaigns', icon: 'ticket-percent-outline', path: '/organizer/marketing/promo-codes' },
-  { title: 'Tracking links', caption: 'Promotional Attribution', icon: 'link-variant', path: '/organizer/marketing/tracking-links' },
   { title: 'SMS blast', caption: 'Past Attendee Messaging', icon: 'email-outline', path: '/organizer/marketing/sms' },
   { title: 'Event boost', caption: 'Paid Discovery Priority', icon: 'flash-outline', path: '/organizer/marketing/boost' },
 ];
 
-/** Dashboard → Marketing Hub tab: 2x2 grid of feature cards. */
+/** Dashboard → Marketing Hub tab: grid of account-wide marketing tools. */
 export function MarketingHubTab() {
   const router = useRouter();
   return (

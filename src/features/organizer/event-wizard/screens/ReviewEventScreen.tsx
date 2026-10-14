@@ -2,13 +2,14 @@ import { useRouter } from 'expo-router';
 import { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { Button, useToast } from '@/components/ui';
+import { AppText, Button, ListRow, useToast } from '@/components/ui';
 import type { EventStatus, TicketType } from '@/data/types';
 import { useMyOrganizations } from '@/features/organizer/hooks';
 import { haptic } from '@/lib/haptics';
 import { useEventsStore, useOrganizerStore } from '@/store';
 
 import { EventOverview } from '../../event-ops/components/EventOverview';
+import { feeSummary } from './CheckoutSetupScreen';
 import { buildEvent } from '../buildEvent';
 
 /** Review Event — final wizard step; previews the event exactly like the guest details page. */
@@ -50,6 +51,13 @@ export function ReviewEventScreen() {
   };
 
   const editTicket = (tt: TicketType) => router.push({ pathname: '/organizer/create-event/ticket-type', params: { id: tt.id } });
+  const editCheckout = () => router.push({ pathname: '/organizer/create-event/checkout', params: { return: '1' } });
+
+  const checkout = draft.checkout;
+  const fees = checkout?.customFees ?? [];
+  const questions = checkout?.questions ?? [];
+  const confirmation = checkout?.confirmationMessage?.trim();
+  const terms = checkout?.termsOfService?.trim();
 
   return (
     <EventOverview
@@ -63,8 +71,31 @@ export function ReviewEventScreen() {
           <Button title="Save draft" variant="white" style={styles.flex} onPress={() => submit('draft')} />
           <Button title="Publish event" style={styles.flex} onPress={() => submit('live')} />
         </View>
-      }
-    />
+      }>
+      {draft.attendance === 'ticketed' ? (
+        <>
+          <AppText variant="h3" style={styles.sectionTitle}>
+            Checkout
+          </AppText>
+          <ListRow
+            title="Custom fees"
+            subtitle={fees.length ? fees.map((f) => `${f.name} (${feeSummary(f)})`).join(', ') : 'None'}
+            icon="cash-outline"
+            chevron
+            onPress={editCheckout}
+          />
+          <ListRow
+            title="Checkout questions"
+            subtitle={questions.length ? `${questions.length} question${questions.length === 1 ? '' : 's'} · ${questions.filter((q) => q.required).length} required` : 'None'}
+            icon="help-circle-outline"
+            chevron
+            onPress={editCheckout}
+          />
+          <ListRow title="Confirmation message" subtitle={confirmation || 'Default message'} icon="chatbox-ellipses-outline" chevron onPress={editCheckout} />
+          <ListRow title="Terms of service" subtitle={terms ? 'Guests must agree at checkout' : 'Not added'} icon="document-text-outline" chevron onPress={editCheckout} />
+        </>
+      ) : null}
+    </EventOverview>
   );
 }
 
@@ -73,4 +104,5 @@ export default ReviewEventScreen;
 const styles = StyleSheet.create({
   footer: { flexDirection: 'row', gap: 12 },
   flex: { flex: 1 },
+  sectionTitle: { marginTop: 12, marginBottom: 10 },
 });

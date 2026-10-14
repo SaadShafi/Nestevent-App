@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AttendeesSheet } from '@/components/AttendeesSheet';
@@ -9,6 +9,7 @@ import { EventMap } from '@/components/EventMap';
 import { AppText, AvatarStack, Header, Icon, IconButton, Toggle } from '@/components/ui';
 import type { EventItem, Organization, TicketType } from '@/data/types';
 import { InfoRow } from '@/features/events/components/InfoRow';
+import { isEventPast } from '@/lib/eventStatus';
 import { formatCompact, formatDateRange, formatTime } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { colors, layout, radius } from '@/theme';
@@ -16,7 +17,16 @@ import { colors, layout, radius } from '@/theme';
 import { TicketTypeCard } from '../../shared/TicketTypeCard';
 import { GUEST_AVATARS } from '../../shared/utils';
 
-const HERO_H = 420;
+/**
+ * Figma View Event (alpha feedback): nearly full-width flyer (16pt margins), square-ish, vertically centered
+ * between the overlay header and the details sheet. contentFit="contain" keeps the whole poster visible.
+ */
+const FLYER_MARGIN = 16;
+const FLYER_ASPECT = 0.85;
+const HEADER_H = 56;
+const FLYER_GAP = 20;
+/** The details sheet's rounded top overlaps the hero by this much. */
+const SHEET_OVERLAP = 36;
 export const GLASS = 'rgba(0,0,0,0.45)';
 
 type Props = {
@@ -37,12 +47,18 @@ type Props = {
  */
 export function EventOverview({ event, org, headerTitle, headerRight, footer, onToggleAttendees, onEditTicket, children }: Props) {
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const [showMap, setShowMap] = useState(true);
   const [attendeesOpen, setAttendeesOpen] = useState(false);
   // Once the hero scrolls away the overlay header gets a solid background so it doesn't collide with content.
   const [scrolled, setScrolled] = useState(false);
   const avatars = event.attendeeAvatars.length ? event.attendeeAvatars : GUEST_AVATARS;
   const guests = event.attendees || 50;
+  const past = isEventPast(event);
+  const flyerW = width - FLYER_MARGIN * 2;
+  const flyerH = flyerW / FLYER_ASPECT;
+  const flyerTop = insets.top + HEADER_H;
+  const heroH = flyerTop + FLYER_GAP + flyerH + FLYER_GAP + SHEET_OVERLAP;
 
   return (
     <View style={styles.root}>
@@ -51,23 +67,40 @@ export function EventOverview({ event, org, headerTitle, headerRight, footer, on
         contentContainerStyle={{ paddingBottom: 120 + insets.bottom }}
         scrollEventThrottle={32}
         onScroll={(e) => {
-          const past = e.nativeEvent.contentOffset.y > HERO_H - 120;
-          if (past !== scrolled) setScrolled(past);
+          const beyond = e.nativeEvent.contentOffset.y > heroH - 120;
+          if (beyond !== scrolled) setScrolled(beyond);
         }}>
-        <View style={styles.hero}>
+        <View style={[styles.hero, { height: heroH }]}>
           <Image source={{ uri: event.cover }} style={StyleSheet.absoluteFill} contentFit="cover" blurRadius={22} transition={200} />
           <View style={[StyleSheet.absoluteFill, styles.scrim]} />
           <LinearGradient colors={['rgba(0,0,0,0.55)', 'transparent']} style={styles.topGrad} />
-          <View style={styles.flyerWrap}>
-            <Image source={{ uri: event.cover }} style={styles.flyer} contentFit="cover" transition={200} />
-          </View>
+          {/* Fades the blurred backdrop (not the flyer) into the sheet. */}
           <LinearGradient colors={['transparent', colors.bg]} style={styles.bottomGrad} />
+          <View style={[styles.flyerWrap, { top: flyerTop, bottom: SHEET_OVERLAP }]}>
+            <Image
+              source={{ uri: event.cover }}
+              style={[styles.flyer, { width: flyerW, height: flyerH }]}
+              contentFit="contain"
+              transition={200}
+              accessibilityLabel={`${event.title} flyer`}
+            />
+          </View>
         </View>
 
         <View style={styles.sheet}>
-          <AppText variant="caption" secondary>
-            {event.category === 'Music' ? 'Music Fest' : event.category}
-          </AppText>
+          <View style={styles.categoryRow}>
+            <AppText variant="caption" secondary style={styles.flex}>
+              {event.category === 'Music' ? 'Music Fest' : event.category}
+            </AppText>
+            {past ? (
+              <View style={styles.pastBadge}>
+                <Icon name="time-outline" size={12} color={colors.textSecondary} />
+                <AppText variant="captionMedium" secondary>
+                  Past event
+                </AppText>
+              </View>
+            ) : null}
+          </View>
           <AppText variant="h1" style={styles.title}>
             {event.title}
           </AppText>
@@ -182,19 +215,29 @@ export function EventOverview({ event, org, headerTitle, headerRight, footer, on
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   flex: { flex: 1 },
-  hero: { height: HERO_H, backgroundColor: colors.surface, overflow: 'hidden' },
+  hero: { backgroundColor: colors.surface, overflow: 'hidden' },
   scrim: { backgroundColor: 'rgba(0,0,0,0.35)' },
   topGrad: { position: 'absolute', top: 0, left: 0, right: 0, height: 140 },
-  flyerWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 70, paddingBottom: 30 },
-  flyer: { width: '60%', aspectRatio: 0.72, borderRadius: radius.md, backgroundColor: colors.surfaceHigh },
+  flyerWrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center', justifyContent: 'center' },
+  flyer: { borderRadius: radius.xs },
   bottomGrad: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 120 },
   sheet: {
-    marginTop: -36,
+    marginTop: -SHEET_OVERLAP,
     backgroundColor: colors.bg,
     borderTopLeftRadius: radius.xxl,
     borderTopRightRadius: radius.xxl,
     paddingHorizontal: layout.screenPadding,
     paddingTop: 24,
+  },
+  categoryRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  pastBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.surfaceHigh,
+    borderRadius: radius.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
   },
   title: { marginTop: 4 },
   orgRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8, marginTop: 12, marginBottom: 4 },

@@ -11,6 +11,7 @@ import type {
   Organization,
   Post,
   PromoCode,
+  Review,
   SmsBlast,
   TeamMember,
   Ticket,
@@ -26,10 +27,73 @@ const iso = (daysFromNow: number, hour = 20, minute = 0) => {
   return d.toISOString();
 };
 
-export const INTERESTS = ['Nightlife', 'House', 'Hip-Hop', 'Live Music', 'Food', 'Art', 'Festivals', 'Rooftops'];
+export const INTERESTS = [
+  'Nightlife',
+  'House',
+  'Techno',
+  'Hip-Hop',
+  'R&B',
+  'Afrobeats',
+  'Latin',
+  'EDM',
+  'Jazz',
+  'Rock',
+  'Pop',
+  'Country',
+  'Live Music',
+  'Concerts',
+  'Festivals',
+  'Rooftops',
+  'Day Parties',
+  'Brunch',
+  'Food',
+  'Wine & Cocktails',
+  'Art',
+  'Comedy',
+  'Theater',
+  'Fashion',
+  'Sports',
+  'Fitness & Wellness',
+  'Networking',
+  'Tech',
+  'Workshops',
+  'Community',
+  'Charity',
+  'Campus',
+  'LGBTQ+',
+  'Family',
+];
 export const CATEGORIES = ['All', 'Rap', 'Jazz', 'Rock', 'House', 'Festivals'];
-export const ORG_TYPES = ['Nightclub', 'Promoter', 'Venue', 'Festival', 'Collective'];
-export const ORG_CATEGORIES = ['Promoter', 'Artist', 'DJ', 'Influencer', 'Photographer', 'Videographer'];
+export const ORG_TYPES = [
+  'Nightclub',
+  'Promoter',
+  'Venue',
+  'Festival',
+  'Collective',
+  'Lounge / Bar',
+  'Restaurant',
+  'Concert Promoter',
+  'Event Planner',
+  'Brand',
+  'Nonprofit',
+  'University / Student Org',
+  'Sports & Fitness',
+  'Community Group',
+];
+export const ORG_CATEGORIES = [
+  'Promoter',
+  'Artist',
+  'DJ',
+  'Influencer',
+  'Photographer',
+  'Videographer',
+  'Host / MC',
+  'Comedian',
+  'Band',
+  'Caterer',
+  'Bartending',
+  'Decor & Production',
+];
 
 export const ME: User = {
   id: 'me',
@@ -92,7 +156,7 @@ export const USERS: User[] = [
     posts: 845,
     followers: 15700,
     following: 256,
-    socials: { instagram: 'kesha', x: 'kesha', youtube: 'kesha' },
+    socials: { instagram: 'kesha', x: 'kesha', youtube: 'kesha', snapchat: 'kesha' },
     interests: ['Art'],
     kind: 'people',
     mutualFriends: 12,
@@ -443,6 +507,7 @@ export const POSTS: Post[] = [
   {
     id: 'p3',
     authorId: 'u_david',
+    organizationId: 'org_cusler',
     eventId: 'ev_sunset',
     media: [IMG.feedDinner],
     caption: 'Landlord Share flats & Villas\nContrary to popular belief, Lorem Ipsum is not simply random text.',
@@ -452,6 +517,20 @@ export const POSTS: Post[] = [
     shares: 120,
     saves: 800,
     createdAt: iso(-2, 15),
+  },
+  {
+    id: 'p_org1',
+    authorId: 'me',
+    organizationId: 'org_nightbloom',
+    eventId: 'ev_sunset',
+    media: [IMG.feedDj],
+    caption: 'Night Bloom presents\nLineup drops this Friday — early bird tickets are almost gone. 🌙',
+    isPublic: true,
+    likes: 1240,
+    comments: 48,
+    shares: 30,
+    saves: 96,
+    createdAt: iso(-1, 18),
   },
   {
     id: 'p4',
@@ -702,14 +781,25 @@ export const PROMO_CODES: PromoCode[] = [
   },
 ];
 
-const link = (id: string, campaign: string, slug: string, created: number, clicks: number, sales: number, revenue: number, conv: number): TrackingLink => ({
+const link = (
+  id: string,
+  name: string,
+  source: TrackingLink['source'],
+  ref: string,
+  created: number,
+  clicks: number,
+  sales: number,
+  revenue: number,
+  conv: number,
+  eventId = 'ev_jazz',
+): TrackingLink => ({
   id,
-  campaign,
-  eventId: 'ev_jazz',
-  promoter: campaign.replace('DJ-', '').toLowerCase(),
-  destination: 'Event page',
-  url: `nest.app/e/${slug}?ref=${campaign.toLowerCase()}`,
+  name,
+  source,
+  eventId,
+  url: `nest.app/e/${eventId.replace('ev_', '')}?ref=${ref}`,
   createdAt: iso(created),
+  lastActivityAt: iso(Math.min(created + 5, -1)),
   clicks,
   sales,
   revenue,
@@ -717,11 +807,32 @@ const link = (id: string, campaign: string, slug: string, created: number, click
 });
 
 export const TRACKING_LINKS: TrackingLink[] = [
-  link('tl1', 'DJ-MAYA', 'midnight', -40, 4820, 184, 8420, 3.8),
-  link('tl2', 'NOVA', 'sunset', -30, 3950, 150, 7300, 3.8),
-  link('tl3', 'DJ-ZYLO', 'dawn', -55, 5100, 210, 9050, 4.1),
-  link('tl4', 'DJ-ECHO', 'twilight', -25, 4450, 175, 8000, 3.9),
-  link('tl5', 'DJ-ORION', 'moonlight', -20, 5300, 195, 8750, 3.7),
+  link('tl1', 'Instagram Story', 'instagram', 'ig-story', -40, 4820, 184, 8420, 3.8),
+  link('tl2', 'TikTok Campaign', 'tiktok', 'tiktok', -30, 3950, 150, 7300, 3.8),
+  link('tl3', 'Snapchat Promo', 'snapchat', 'snap', -55, 5100, 210, 9050, 4.1),
+  link('tl4', 'Blog Feature', 'website', 'blog', -25, 4450, 175, 8000, 3.9),
+  link('tl5', 'Influencer — DJ Maya', 'influencer', 'dj-maya', -6, 120, 0, 0, 0),
+  link('tl6', 'Instagram Bio', 'instagram', 'ig-bio', -12, 2210, 96, 3360, 4.3, 'ev_sunset'),
+  link('tl7', 'Email Newsletter', 'email', 'newsletter', -9, 940, 31, 1085, 3.3, 'ev_sunset'),
+];
+
+/** Event ids each user is attending (shown on their profile's "Joined Events" tab). */
+export const USER_ATTENDING: Record<string, string[]> = {
+  u_kesha: ['ev_sunset', 'ev_urban', 'ev_night'],
+  u_david: ['ev_rock', 'ev_sunset'],
+  u_nina: ['ev_night', 'ev_hula'],
+  u_talan: ['ev_urban'],
+  u_robert: ['ev_sunset', 'ev_rock'],
+};
+
+const REVIEW_TEXT =
+  'Great sound, smooth entry and the staff were friendly. The venue got a little crowded near the bar but overall an amazing night.';
+
+export const REVIEWS: Review[] = [
+  { id: 'rv1', eventId: 'ev_jazz', authorId: 'u_kesha', rating: 5, text: REVIEW_TEXT, anonymous: false, createdAt: iso(-8, 12) },
+  { id: 'rv2', eventId: 'ev_jazz', authorId: 'u_david', rating: 4, text: REVIEW_TEXT, anonymous: true, createdAt: iso(-8, 15) },
+  { id: 'rv3', eventId: 'ev_jazz', authorId: 'u_nina', rating: 4, text: 'Loved the quartet. Would come again!', anonymous: false, createdAt: iso(-9, 10) },
+  { id: 'rv4', eventId: 'ev_jazz', authorId: 'u_talan', rating: 3, text: 'Good music, drinks were pricey.', anonymous: true, createdAt: iso(-9, 18) },
 ];
 
 export const SMS_BLASTS: SmsBlast[] = [

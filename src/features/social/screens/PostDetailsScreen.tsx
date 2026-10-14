@@ -1,48 +1,64 @@
-import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
-import { pickImages } from '@/components/PhotoPicker';
+import { pickMedia } from '@/components/PhotoPicker';
 import { Button, Header, Icon, Screen, useToast } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
 import { useSocialStore } from '@/store';
 import { colors, radius } from '@/theme';
 
 import { PostMetaFields } from '../components/PostMetaFields';
-import { useCreatePostStore } from '../store/createPost.store';
+import { MediaThumb } from '../components/PostVideo';
+import { draftMediaKinds, useCreatePostStore } from '../store/createPost.store';
 
 const CARD_W = 240;
 const CARD_H = 340;
 
-/** Step 3 of Create Post: caption, location, visibility and media carousel, then Confirm & Upload. */
+/**
+ * Step 3 of Create Post: caption, location, organization, visibility and media carousel, then Confirm & Upload.
+ * Also the Edit Post form when the draft carries `editingId` (see EditPostScreen).
+ */
 export function PostDetailsScreen() {
   const router = useRouter();
   const toast = useToast();
   const draft = useCreatePostStore();
   const addPost = useSocialStore((s) => s.addPost);
+  const updatePost = useSocialStore((s) => s.updatePost);
+  const editing = !!draft.editingId;
 
   const addMore = async () => {
     haptic.light();
-    const uris = await pickImages({ multiple: true, videos: true });
-    if (uris.length) draft.addMedia(uris);
+    const picked = await pickMedia({ multiple: true, videos: true });
+    if (picked.length) draft.addMedia(picked);
   };
 
   const remove = (uri: string) => {
+    if (draft.media.length <= 1) return toast('A post needs at least one photo or video', 'info');
     haptic.medium();
     draft.removeMedia(uri);
-    toast('Photo removed', 'info');
+    toast(draft.kinds[uri] === 'video' ? 'Video removed' : 'Photo removed', 'info');
   };
 
   const confirm = () => {
     if (draft.media.length === 0) return;
-    addPost({
-      authorId: 'me',
+    const fields = {
       media: draft.media,
+      mediaKinds: draftMediaKinds(draft),
       caption: draft.caption.trim(),
       location: draft.location || undefined,
       isPublic: draft.isPublic,
-    });
+      organizationId: draft.organizationId ?? undefined,
+    };
     haptic.success();
+    if (draft.editingId) {
+      // EditPostScreen clears the draft on unmount (resetting here would flash the Create Post form).
+      updatePost(draft.editingId, fields);
+      toast('Post updated', 'success');
+      if (router.canGoBack()) router.back();
+      else router.replace('/');
+      return;
+    }
+    addPost({ authorId: 'me', ...fields });
     draft.reset();
     router.replace('/create-post/success');
   };
@@ -53,9 +69,16 @@ export function PostDetailsScreen() {
       keyboard
       glow
       padded={false}
-      footer={<Button title="Confirm & Upload" variant="white" disabled={draft.media.length === 0} onPress={confirm} />}>
+      footer={
+        <Button
+          title={editing ? 'Save Changes' : 'Confirm & Upload'}
+          variant="white"
+          disabled={draft.media.length === 0}
+          onPress={confirm}
+        />
+      }>
       <View style={styles.padded}>
-        <Header title="Create Post" />
+        <Header title={editing ? 'Edit Post' : 'Create Post'} />
         <PostMetaFields />
       </View>
       <ScrollView
@@ -71,7 +94,7 @@ export function PostDetailsScreen() {
             delayLongPress={400}
             style={({ pressed }) => [styles.card, pressed && styles.pressed]}
             accessibilityHint="Long press to remove">
-            <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
+            <MediaThumb uri={uri} kind={draft.kinds[uri]} badgeSize={48} />
           </Pressable>
         ))}
         <View style={styles.addWrap}>

@@ -1,21 +1,28 @@
+import { Image } from 'expo-image';
 import { useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { LocationPicker } from '@/components/LocationPicker';
 import { AppText, BottomSheet, Button, Icon, Toggle } from '@/components/ui';
+import { useMyOrganizations } from '@/hooks/useEvent';
 import { haptic } from '@/lib/haptics';
 import { colors, fonts, radius } from '@/theme';
 
 import { useCreatePostStore } from '../store/createPost.store';
+import { SelectOrganizationSheet, useCanPostAsOrganization } from './SelectOrganization';
 
 export const CAPTION_MAX = 300;
 
-/** Caption / Add Location / Public rows shared by Post Details and Verified Event Post. */
+/** Caption / Add Location / Organization (organizers) / Public rows shared by Post Details and Verified Event Post. */
 export function PostMetaFields() {
   const caption = useCreatePostStore((s) => s.caption);
   const location = useCreatePostStore((s) => s.location);
   const isPublic = useCreatePostStore((s) => s.isPublic);
+  const organizationId = useCreatePostStore((s) => s.organizationId);
   const setDraft = useCreatePostStore((s) => s.set);
+  const canPickOrg = useCanPostAsOrganization();
+  const org = useMyOrganizations().find((o) => o.id === organizationId);
+  const [orgOpen, setOrgOpen] = useState(false);
   const [locOpen, setLocOpen] = useState(false);
   const [locDraft, setLocDraft] = useState(location);
 
@@ -58,6 +65,29 @@ export function PostMetaFields() {
         ) : null}
       </Pressable>
       <View style={styles.hairline} />
+      {canPickOrg ? (
+        <>
+          <Pressable
+            onPress={() => {
+              haptic.light();
+              setOrgOpen(true);
+            }}
+            style={styles.row}
+            accessibilityRole="button"
+            accessibilityLabel="Select organization">
+            {org ? (
+              <Image source={{ uri: org.logo }} style={styles.orgLogo} contentFit="cover" />
+            ) : (
+              <Icon name="business-outline" size={22} color={colors.primary} />
+            )}
+            <AppText style={styles.flex} numberOfLines={1}>
+              {org ? org.name : 'Post as yourself'}
+            </AppText>
+            <Icon name="chevron-down" size={18} color={colors.textSecondary} />
+          </Pressable>
+          <View style={styles.hairline} />
+        </>
+      ) : null}
       <View style={styles.publicRow}>
         <View style={styles.personWrap}>
           <Icon name="person-outline" size={18} color={colors.primary} />
@@ -65,6 +95,16 @@ export function PostMetaFields() {
         <AppText style={styles.flex}>{isPublic ? 'Public' : 'Private'}</AppText>
         <Toggle value={isPublic} onValueChange={(v) => setDraft({ isPublic: v })} />
       </View>
+
+      <SelectOrganizationSheet
+        visible={orgOpen}
+        value={organizationId}
+        onClose={() => setOrgOpen(false)}
+        onContinue={(id) => {
+          setDraft({ organizationId: id });
+          setOrgOpen(false);
+        }}
+      />
 
       <BottomSheet visible={locOpen} onClose={() => setLocOpen(false)} title="Add Location">
         <LocationPicker value={locDraft} onChangeText={setLocDraft} autoFocus />
@@ -94,6 +134,7 @@ const styles = StyleSheet.create({
   },
   hairline: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
   flex: { flex: 1 },
+  orgLogo: { width: 22, height: 22, borderRadius: 11, backgroundColor: colors.surfaceHigh },
   publicRow: {
     flexDirection: 'row',
     alignItems: 'center',

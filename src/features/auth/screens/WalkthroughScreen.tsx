@@ -19,15 +19,43 @@ import { colors, radius } from '@/theme';
 
 import { WalkthroughPage, type WalkthroughSlide } from '../components/WalkthroughPage';
 
-const BODY =
-  'Harmonia brings you closer to the music you love — from intimate gigs to the biggest festival stages.';
+/**
+ * Walkthrough artwork, one entry per slide in order. To swap in the client's new artwork, drop the files into
+ * assets/images and change only this array (slide 4 reuses slide 1's photo until organizer artwork arrives).
+ */
+const WALKTHROUGH_IMAGES = [
+  require('@/assets/images/walkthrough-1.jpg'),
+  require('@/assets/images/walkthrough-2.jpg'),
+  require('@/assets/images/walkthrough-3.jpg'),
+  require('@/assets/images/walkthrough-1.jpg'),
+] as const;
 
-// Backgrounds exported from the Figma Walkthrough 1 / 4 / 5 frames.
-const SLIDES: WalkthroughSlide[] = [
-  { key: '1', image: require('@/assets/images/walkthrough-1.jpg'), title: 'Welcome to\nNest Event', body: BODY },
-  { key: '2', image: require('@/assets/images/walkthrough-2.jpg'), title: 'Search and\nDiscover', body: BODY },
-  { key: '3', image: require('@/assets/images/walkthrough-3.jpg'), title: 'People Connect\nhere on Nest', body: BODY },
+const COPY: Omit<WalkthroughSlide, 'image'>[] = [
+  {
+    key: 'discover',
+    title: 'Discover Events\nNear You',
+    body: 'Find parties, concerts and nights out around you, picked for your interests and your city.',
+  },
+  {
+    key: 'tickets',
+    title: 'Tickets & Guest\nList in a Tap',
+    body: 'Buy tickets or get on the guest list in seconds. Your passes live in the app, ready at the door.',
+  },
+  {
+    key: 'social',
+    title: 'Connect With\nYour People',
+    body: 'Follow friends and organizers, see who is going, and share the night on the Nest feed.',
+  },
+  {
+    key: 'organizers',
+    title: 'Host Events\non Nest',
+    body: 'Organizers create events, sell tickets and track sales and check-ins from one dashboard.',
+  },
 ];
+
+const GUEST_SLIDES: WalkthroughSlide[] = COPY.map((c, i) => ({ ...c, image: WALKTHROUGH_IMAGES[i] ?? WALKTHROUGH_IMAGES[0] }));
+/** Organizers see the hosting slide first. */
+const ORGANIZER_SLIDES: WalkthroughSlide[] = [GUEST_SLIDES[3], ...GUEST_SLIDES.slice(0, 3)];
 
 export function WalkthroughScreen() {
   const router = useRouter();
@@ -36,6 +64,7 @@ export function WalkthroughScreen() {
   const listRef = useRef<FlatList<WalkthroughSlide>>(null);
   const [index, setIndex] = useState(0);
   const setWalkthroughSeen = useAuthStore((s) => s.setWalkthroughSeen);
+  const SLIDES = useAuthStore((s) => s.role) === 'organizer' ? ORGANIZER_SLIDES : GUEST_SLIDES;
 
   const finish = () => {
     haptic.medium();

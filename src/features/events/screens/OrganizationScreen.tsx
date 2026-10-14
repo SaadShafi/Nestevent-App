@@ -8,10 +8,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EventCard } from '@/components/EventCard';
 import { AppText, Button, EmptyState, Header, Icon, IconButton, Screen, SectionHeader } from '@/components/ui';
 import { useOrganization } from '@/hooks/useEvent';
+import { PostThumbGrid } from '@/features/social/components/PostThumbGrid';
+import { isEventPast } from '@/lib/eventStatus';
 import { formatCompact } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { shareContent } from '@/lib/share';
-import { useChatStore, useEventsStore } from '@/store';
+import { useChatStore, useEventsStore, useSocialStore } from '@/store';
 import { colors, layout, radius } from '@/theme';
 
 const HERO_H = 240;
@@ -27,7 +29,15 @@ export function OrganizationScreen() {
   const toggleFollowOrg = useEventsStore((s) => s.toggleFollowOrg);
   const openConversationWith = useChatStore((s) => s.openConversationWith);
 
-  const orgEvents = useMemo(() => events.filter((e) => e.organizationId === id && e.status !== 'draft'), [events, id]);
+  const allPosts = useSocialStore((s) => s.posts);
+
+  const { upcoming, past } = useMemo(() => {
+    const mine = events.filter((e) => e.organizationId === id && e.status !== 'draft');
+    const pastEvents = mine.filter((e) => isEventPast(e));
+    return { upcoming: mine.filter((e) => !isEventPast(e)), past: pastEvents.reverse() };
+  }, [events, id]);
+  // Private posts only show to their author.
+  const orgPosts = useMemo(() => allPosts.filter((p) => p.organizationId === id && (p.isPublic || p.authorId === 'me')), [allPosts, id]);
 
   if (!org) {
     return (
@@ -108,12 +118,34 @@ export function OrganizationScreen() {
             <IconButton name="share-social-outline" size={46} onPress={onShare} accessibilityLabel="Share organization" />
           </View>
 
-          <SectionHeader title="Events" />
-          {orgEvents.length ? (
-            orgEvents.map((e) => <EventCard key={e.id} event={e} />)
+          <SectionHeader title="Upcoming Events" />
+          {upcoming.length ? (
+            upcoming.map((e) => <EventCard key={e.id} event={e} />)
           ) : (
-            <EmptyState icon="calendar-outline" title="No events yet" message="This organizer has not published any events." />
+            <EmptyState
+              icon="calendar-outline"
+              title="No upcoming events"
+              message={past.length ? 'Check back soon for new events.' : 'This organizer has not published any events.'}
+            />
           )}
+
+          <View style={styles.section}>
+            <SectionHeader title="Posts" />
+            {orgPosts.length ? (
+              <PostThumbGrid posts={orgPosts} />
+            ) : (
+              <EmptyState icon="images-outline" title="No posts yet" message={`${org.name} hasn't shared anything yet.`} />
+            )}
+          </View>
+
+          {past.length ? (
+            <View style={styles.section}>
+              <SectionHeader title="Past Events" />
+              {past.map((e) => (
+                <EventCard key={e.id} event={e} />
+              ))}
+            </View>
+          ) : null}
         </View>
       </ScrollView>
 
@@ -141,4 +173,5 @@ const styles = StyleSheet.create({
   description: { marginTop: 16, lineHeight: 22 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 20, marginBottom: 12 },
   header: { position: 'absolute', left: layout.screenPadding, right: layout.screenPadding },
+  section: { marginTop: 16 },
 });

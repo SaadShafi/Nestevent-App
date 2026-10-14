@@ -4,6 +4,7 @@ import { persist } from 'zustand/middleware';
 import { ORDERS, ORGANIZER_TICKETS, TICKETS } from '@/data/mock';
 import type { Order, Ticket } from '@/data/types';
 import { zustandStorage } from '@/lib/storage';
+import { useEventsStore } from './events.store';
 import { uid } from '@/lib/format';
 
 type TicketsState = {
@@ -20,6 +21,11 @@ type TicketsState = {
     holderAvatar?: string;
     total: number;
     tax: number;
+    subtotal?: number;
+    fees?: number;
+    answers?: Order['answers'];
+    termsAccepted?: boolean;
+    needsApproval?: boolean;
   }) => Order;
   scanTicket: (qrValue: string) => { ok: boolean; ticket?: Ticket; reason?: string };
   markScanned: (ticketId: string) => void;
@@ -35,7 +41,7 @@ export const useTicketsStore = create<TicketsState>()(
       orders: ORDERS,
       soldTickets: ORGANIZER_TICKETS,
 
-      purchase: ({ eventId, lines, holderName, holderAvatar, total, tax }) => {
+      purchase: ({ eventId, lines, holderName, holderAvatar, total, tax, subtotal, fees, answers, termsAccepted, needsApproval }) => {
         const orderId = uid('o');
         const now = new Date().toISOString();
         const tickets: Ticket[] = lines.map((l) => {
@@ -62,14 +68,19 @@ export const useTicketsStore = create<TicketsState>()(
           buyerName: holderName,
           buyerAvatar: holderAvatar ?? '',
           lines,
-          subtotal: +(total - tax).toFixed(2),
+          subtotal: subtotal ?? +(total - tax - (fees ?? 0)).toFixed(2),
           tax,
           total,
+          fees,
+          answers,
+          termsAccepted,
+          needsApproval,
           createdAt: now,
           status: 'paid',
           ticketIds: tickets.map((t) => t.id),
         };
         set((s) => ({ myTickets: [...tickets, ...s.myTickets], orders: [order, ...s.orders], soldTickets: [...tickets, ...s.soldTickets] }));
+        useEventsStore.getState().recordSales(eventId, lines);
         return order;
       },
 

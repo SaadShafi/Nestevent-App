@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
@@ -9,7 +10,7 @@ import type { Post } from '@/data/types';
 import { haptic } from '@/lib/haptics';
 import { shareContent } from '@/lib/share';
 import { useEventsStore, useSocialStore } from '@/store';
-import { colors } from '@/theme';
+import { colors, radius } from '@/theme';
 
 import { shortTimeAgo, splitCaption } from '../utils';
 import { ActionRail } from './ActionRail';
@@ -23,15 +24,20 @@ type Props = {
   bottomPadding: number;
   onOpenComments: (post: Post) => void;
   onReport: (post: Post) => void;
+  /** On screen — videos autoplay only while active. */
+  active?: boolean;
+  /** Top offset for the video mute toggle (clears the overlaid header). */
+  controlsTop?: number;
 };
 
 const DOUBLE_TAP_MS = 280;
 
 /** Full-screen feed post: full-bleed media, gradients, author + caption block, event strip and action rail. */
-export function FeedItem({ post, height, bottomPadding, onOpenComments, onReport }: Props) {
+export function FeedItem({ post, height, bottomPadding, onOpenComments, onReport, active = true, controlsTop }: Props) {
   const router = useRouter();
   const author = findUser(post.authorId);
   const event = useEventsStore((s) => (post.eventId ? s.events.find((e) => e.id === post.eventId) : undefined));
+  const org = useEventsStore((s) => (post.organizationId ? s.organizations.find((o) => o.id === post.organizationId) : undefined));
   const following = useSocialStore((s) => s.following.includes(post.authorId));
   const { toggleLike, toggleSave, toggleFollow, share } = useSocialStore();
   const [expanded, setExpanded] = useState(false);
@@ -83,7 +89,15 @@ export function FeedItem({ post, height, bottomPadding, onOpenComments, onReport
 
   return (
     <View style={[styles.item, { height }]}>
-      <MediaCarousel media={post.media} height={height} onPress={onImagePress} onLongPress={() => onReport(post)} />
+      <MediaCarousel
+        media={post.media}
+        kinds={post.mediaKinds}
+        height={height}
+        active={active}
+        controlsTop={controlsTop}
+        onPress={onImagePress}
+        onLongPress={() => onReport(post)}
+      />
       <LinearGradient pointerEvents="none" colors={['rgba(0,0,0,0.75)', 'transparent']} style={styles.topGrad} />
       <LinearGradient
         pointerEvents="none"
@@ -110,6 +124,7 @@ export function FeedItem({ post, height, bottomPadding, onOpenComments, onReport
                   </AppText>
                   <AppText variant="caption" secondary>
                     {shortTimeAgo(post.createdAt)}
+                    {post.editedAt ? ' · Edited' : ''}
                   </AppText>
                 </View>
               </Pressable>
@@ -124,6 +139,7 @@ export function FeedItem({ post, height, bottomPadding, onOpenComments, onReport
                 />
               ) : null}
             </View>
+            {org ? <OrgTag name={org.name} logo={org.logo} onPress={() => router.push({ pathname: '/organization/[id]', params: { id: org.id } })} /> : null}
             <Pressable onPress={() => setExpanded((e) => !e)}>
               {title ? (
                 <AppText variant="h3" numberOfLines={expanded ? undefined : 1}>
@@ -160,7 +176,42 @@ export function FeedItem({ post, height, bottomPadding, onOpenComments, onReport
   );
 }
 
+/** Logo + name pill linking a post to the organization it was published under. */
+export function OrgTag({ name, logo, onPress }: { name: string; logo: string; onPress?: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      hitSlop={6}
+      style={({ pressed }) => [styles.orgTag, pressed && styles.pressed]}
+      accessibilityRole="link"
+      accessibilityLabel={`Organization ${name}`}>
+      <Image source={{ uri: logo }} style={styles.orgLogo} contentFit="cover" />
+      <AppText variant="captionMedium" numberOfLines={1} style={styles.orgName}>
+        {name}
+      </AppText>
+      <Icon name="checkmark-circle" size={12} color={colors.primary} />
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  orgTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    maxWidth: '100%',
+    paddingLeft: 3,
+    paddingRight: 10,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.18)',
+  },
+  orgLogo: { width: 20, height: 20, borderRadius: 10, backgroundColor: colors.surfaceHigh },
+  orgName: { flexShrink: 1 },
+  pressed: { opacity: 0.8 },
   item: { width: '100%', backgroundColor: colors.black, overflow: 'hidden' },
   topGrad: { position: 'absolute', top: 0, left: 0, right: 0, height: 220 },
   bottomGrad: { position: 'absolute', bottom: 0, left: 0, right: 0, height: '55%' },

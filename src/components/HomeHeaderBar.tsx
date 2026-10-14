@@ -13,13 +13,23 @@ type Props = {
   right?: ReactNode;
   /** Replaces the NEST mark (Search tab shows the drawer button there). */
   left?: ReactNode;
+  /** Tapping the NEST mark opens the side drawer (Home headers). */
+  onLogoPress?: () => void;
 };
 
 /** Figma "Tab 2" header: white NEST mark + location column + round glass action buttons. */
-export function HomeHeaderBar({ caption, location, onLocationPress, right, left }: Props) {
+export function HomeHeaderBar({ caption, location, onLocationPress, right, left, onLogoPress }: Props) {
+  const logo = <NestLogo variant="white" size={40} />;
   return (
     <View style={styles.row}>
-      {left ?? <NestLogo variant="white" size={40} />}
+      {left ??
+        (onLogoPress ? (
+          <Pressable onPress={onLogoPress} hitSlop={8} accessibilityRole="button" accessibilityLabel="Open menu">
+            {logo}
+          </Pressable>
+        ) : (
+          logo
+        ))}
       {location ? (
         <Pressable onPress={onLocationPress} style={styles.location} hitSlop={8} accessibilityRole="button" accessibilityLabel="Change location">
           <View style={styles.captionRow}>

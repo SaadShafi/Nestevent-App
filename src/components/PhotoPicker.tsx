@@ -6,12 +6,19 @@ import { AppText, Icon, useToast } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
 import { colors, radius } from '@/theme';
 
-export async function pickImages(opts: { multiple?: boolean; camera?: boolean; videos?: boolean } = {}) {
+type PickOptions = { multiple?: boolean; camera?: boolean; videos?: boolean };
+
+export type PickedMedia = { uri: string; kind: 'image' | 'video' };
+
+/** Like pickImages, but keeps each asset's kind (ImagePicker asset.type) so videos can be played back. */
+export async function pickMedia(opts: PickOptions = {}): Promise<PickedMedia[]> {
+  const toMedia = (assets: ImagePicker.ImagePickerAsset[]) =>
+    assets.map((a): PickedMedia => ({ uri: a.uri, kind: a.type === 'video' ? 'video' : 'image' }));
   if (opts.camera) {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) return [];
     const res = await ImagePicker.launchCameraAsync({ quality: 0.85, allowsEditing: false });
-    return res.canceled ? [] : res.assets.map((a) => a.uri);
+    return res.canceled ? [] : toMedia(res.assets);
   }
   const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
   if (!perm.granted) return [];
@@ -21,7 +28,11 @@ export async function pickImages(opts: { multiple?: boolean; camera?: boolean; v
     quality: 0.85,
     selectionLimit: opts.multiple ? 10 : 1,
   });
-  return res.canceled ? [] : res.assets.map((a) => a.uri);
+  return res.canceled ? [] : toMedia(res.assets);
+}
+
+export async function pickImages(opts: PickOptions = {}) {
+  return (await pickMedia(opts)).map((m) => m.uri);
 }
 
 type Props = {

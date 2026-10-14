@@ -5,6 +5,7 @@ import { Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { AppText, Button, Divider, Input, NestLogo, Screen, useToast } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
 import { isEmail, required } from '@/lib/validation';
+import { hasOrganizationNow } from '@/features/organizer/organization/hasOrganization';
 import { useAuthStore } from '@/store';
 import { colors, fonts } from '@/theme';
 
@@ -15,7 +16,7 @@ import { SocialButton } from '../components/SocialButton';
 export function LoginScreen() {
   const router = useRouter();
   const toast = useToast();
-  const { role, organizationDone, signIn, socialSignIn } = useAuthStore();
+  const { role, signIn, socialSignIn } = useAuthStore();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -25,7 +26,8 @@ export function LoginScreen() {
 
   const routeByRole = () => {
     if (role === 'organizer') {
-      router.replace(organizationDone ? '/(organizer)/(tabs)/home' : '/organizer/create-organization');
+      // Returning organizers (already own an organization) never repeat organization setup.
+      router.replace(hasOrganizationNow() ? '/(organizer)/(tabs)/home' : '/organizer/create-organization');
     } else {
       router.replace('/(guest)/(tabs)/home');
     }

@@ -11,14 +11,17 @@ import { shareContent } from '@/lib/share';
 import { useEventsStore } from '@/store';
 import { colors } from '@/theme';
 
+import { AddTicketTypeSheet } from '../../shared/AddTicketTypeSheet';
 import { EventOverview, GLASS } from '../components/EventOverview';
 
 type Action = { title: string; subtitle: string; icon: IoniconName; path: (id: string) => string };
 
 const ACTIONS: Action[] = [
+  { title: 'Ticket Types', subtitle: 'Edit, duplicate, reorder and hide tickets', icon: 'ticket-outline', path: (id) => `/organizer/event/${id}/ticket-types` },
+  { title: 'Checkout Settings', subtitle: 'Custom fees, questions, confirmation, terms', icon: 'card-outline', path: (id) => `/organizer/event/${id}/checkout-settings` },
   { title: 'View Analytics', subtitle: 'Revenue, Tickets Sold, Page Visits', icon: 'stats-chart-outline', path: (id) => `/organizer/analytics/${id}` },
-  { title: 'Tracking Links', subtitle: 'Track clicks, sales & revenue', icon: 'link-outline', path: () => '/organizer/marketing/tracking-links' },
-  { title: 'Promo Code', subtitle: 'Manage discounts and performance', icon: 'pricetag-outline', path: () => '/organizer/marketing/promo-codes' },
+  { title: 'Tracking Links', subtitle: 'Track clicks, sales & revenue', icon: 'link-outline', path: (id) => `/organizer/marketing/tracking-links?eventId=${id}` },
+  { title: 'Promo Code', subtitle: 'Manage discounts and performance', icon: 'pricetag-outline', path: (id) => `/organizer/marketing/promo-codes?eventId=${id}` },
   { title: 'Scan Tickets', subtitle: 'Check in attendees at the door', icon: 'scan-outline', path: (id) => `/organizer/event/${id}/scan` },
   { title: 'Orders', subtitle: 'View ticket orders', icon: 'receipt-outline', path: (id) => `/organizer/event/${id}/orders` },
   { title: 'Refund Requests', subtitle: 'Approve or decline', icon: 'cash-outline', path: (id) => `/organizer/event/${id}/refunds` },
@@ -35,6 +38,7 @@ export function OrganizerEventScreen() {
   const upsertEvent = useEventsStore((s) => s.upsertEvent);
   const deleteEvent = useEventsStore((s) => s.deleteEvent);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [addTicketOpen, setAddTicketOpen] = useState(false);
 
   if (!event) {
     return (
@@ -87,6 +91,13 @@ export function OrganizerEventScreen() {
             <Button title="Edit" variant="white" style={styles.flex} onPress={edit} />
           </View>
         }>
+        <Button
+          title="Add ticket type"
+          variant="outlinePrimary"
+          left={<Icon name="add" size={18} color={colors.primary} />}
+          onPress={() => setAddTicketOpen(true)}
+          style={styles.addTicket}
+        />
         <AppText variant="h3" style={styles.sectionTitle}>
           Manage
         </AppText>
@@ -94,6 +105,12 @@ export function OrganizerEventScreen() {
           <ListRow key={a.title} title={a.title} subtitle={a.subtitle} icon={a.icon} chevron onPress={() => router.push(a.path(event.id))} />
         ))}
       </EventOverview>
+
+      <AddTicketTypeSheet
+        visible={addTicketOpen}
+        onClose={() => setAddTicketOpen(false)}
+        onPick={(preset) => router.push({ pathname: '/organizer/create-event/ticket-type', params: { preset, eventId: event.id } })}
+      />
 
       <ConfirmDialog
         visible={confirmDelete}
@@ -115,4 +132,5 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   footer: { flexDirection: 'row', gap: 12 },
   sectionTitle: { marginTop: 12, marginBottom: 10 },
+  addTicket: { marginTop: 4, marginBottom: 8 },
 });

@@ -4,24 +4,26 @@ import { StyleSheet, View } from 'react-native';
 
 import { GradientHeader } from '@/components/GradientHeader';
 import { HeaderGlassButton, HomeHeaderBar } from '@/components/HomeHeaderBar';
+import { useAppDrawer } from '@/components/navigation/AppDrawer';
 import { FigmaIcon } from '@/components/icons/FigmaIcon';
 import { Icon, StatCard } from '@/components/ui';
 import { LocationSheet } from '@/features/home/components/LocationSheet';
+import { tabPath } from '@/features/home/utils';
 import { useMyEvents } from '@/features/organizer/hooks';
 import { formatCompact, formatCurrency } from '@/lib/format';
-import { useAuthStore, useChatStore, useOrganizerStore } from '@/store';
+import { useAuthStore, useOrganizerStore } from '@/store';
 import { colors } from '@/theme';
 
 import { StatIcon } from '../../components/StatsRow';
 
-/** Orange gradient header: white logo, location, "+" / chat actions and the three glass stat tiles. */
+/** Orange gradient header: white logo, location, "+" / search actions (chat lives in the Messages tab) and the three glass stat tiles. */
 export function DashboardHeader() {
   const router = useRouter();
   const locationLabel = useAuthStore((s) => s.locationLabel);
   const resetDraft = useOrganizerStore((s) => s.resetDraft);
-  const hasUnreadChats = useChatStore((s) => s.conversations.some((c) => c.unread > 0));
   const events = useMyEvents();
   const [locationOpen, setLocationOpen] = useState(false);
+  const { openDrawer } = useAppDrawer();
 
   const stats = useMemo(() => {
     const tickets = events.reduce((n, e) => n + (e.stats?.ticketsSold ?? 0), 0);
@@ -38,6 +40,7 @@ export function DashboardHeader() {
       <HomeHeaderBar
         caption="Your location"
         location={locationLabel}
+        onLogoPress={openDrawer}
         onLocationPress={() => setLocationOpen(true)}
         right={
           <>
@@ -49,8 +52,8 @@ export function DashboardHeader() {
               accessibilityLabel="Create event">
               <Icon name="add" size={24} color={colors.white} />
             </HeaderGlassButton>
-            <HeaderGlassButton onPress={() => router.push('/messages')} accessibilityLabel="Messages" badge={hasUnreadChats}>
-              <FigmaIcon name="message" size={24} color={colors.white} />
+            <HeaderGlassButton onPress={() => router.push(tabPath('search'))} accessibilityLabel="Search">
+              <FigmaIcon name="search" size={21} color={colors.white} />
             </HeaderGlassButton>
           </>
         }

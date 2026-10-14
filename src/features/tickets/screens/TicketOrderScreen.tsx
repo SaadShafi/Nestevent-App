@@ -11,7 +11,7 @@ import { haptic } from '@/lib/haptics';
 import { useTicketsStore } from '@/store';
 import { colors, radius } from '@/theme';
 
-type Group = { name: string; qty: number; price: number; first: Ticket };
+type Group = { name: string; qty: number; price: number; first: Ticket; pendingApproval: boolean };
 
 /** Modal route: own SafeAreaProvider so the top inset is right both as an iOS sheet and full-screen (see CartScreen). */
 export function TicketOrderScreen() {
@@ -33,10 +33,11 @@ function TicketOrderBody() {
     myTickets
       .filter((t) => t.eventId === id)
       .forEach((t) => {
-        const price = event?.ticketTypes.find((tt) => tt.id === t.ticketTypeId)?.price ?? (t.qty ? t.cost / t.qty : 0);
+        const tt = event?.ticketTypes.find((x) => x.id === t.ticketTypeId);
+        const price = tt?.price ?? (t.qty ? t.cost / t.qty : 0);
         const g = map.get(t.ticketTypeName);
         if (g) g.qty += t.qty;
-        else map.set(t.ticketTypeName, { name: t.ticketTypeName, qty: t.qty, price, first: t });
+        else map.set(t.ticketTypeName, { name: t.ticketTypeName, qty: t.qty, price, first: t, pendingApproval: !!tt?.options?.requireApproval && !t.scanned });
       });
     return [...map.values()];
   }, [myTickets, id, event]);
@@ -53,8 +54,13 @@ function TicketOrderBody() {
               <View style={styles.flex}>
                 <AppText variant="h2">{g.name}</AppText>
                 <AppText variant="caption" secondary style={styles.meta}>
-                  {formatCurrency(g.price)} · {event ? formatEventDate(event.startDate) : ''}
+                  {g.price > 0 ? formatCurrency(g.price) : 'Free'} · {event ? formatEventDate(event.startDate) : ''}
                 </AppText>
+                {g.pendingApproval ? (
+                  <AppText variant="captionMedium" color={colors.info} style={styles.meta}>
+                    Awaiting organizer approval
+                  </AppText>
+                ) : null}
               </View>
               <View style={styles.pill}>
                 <AppText variant="captionMedium">{g.qty} Tickets</AppText>

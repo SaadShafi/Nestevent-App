@@ -5,9 +5,11 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { EventCard } from '@/components/EventCard';
 import { GradientHeader } from '@/components/GradientHeader';
 import { HeaderGlassButton, HomeHeaderBar } from '@/components/HomeHeaderBar';
+import { useAppDrawer } from '@/components/navigation/AppDrawer';
 import { FigmaIcon } from '@/components/icons/FigmaIcon';
 import { AppText, EmptyState, Screen, SearchBar, SectionHeader, SegmentTabs } from '@/components/ui';
 import { CATEGORIES } from '@/data/mock';
+import { isEventUpcoming } from '@/lib/eventStatus';
 import { haptic } from '@/lib/haptics';
 import { useAuthStore, useChatStore, useEventsStore } from '@/store';
 import { colors, layout } from '@/theme';
@@ -30,7 +32,8 @@ export function HomeScreen() {
 
   const isBrowse = browseMode && !isAuthenticated;
 
-  const visibleEvents = useMemo(() => (isBrowse ? events : events.filter((e) => e.status === 'live')), [events, isBrowse]);
+  // Home only promotes what guests can still attend: completed events drop out once their end date passes.
+  const visibleEvents = useMemo(() => events.filter((e) => isEventUpcoming(e)), [events]);
 
   const categoryItems = useMemo(
     () =>
@@ -47,6 +50,8 @@ export function HomeScreen() {
     [visibleEvents, category],
   );
 
+  const { openDrawer } = useAppDrawer();
+
   const goSearch = (params?: Record<string, string>) => {
     haptic.light();
     router.push({ pathname: tabPath('search'), params });
@@ -55,16 +60,16 @@ export function HomeScreen() {
   const header = (
     <GradientHeader>
       <HomeHeaderBar
+        onLogoPress={isBrowse ? undefined : openDrawer}
         caption="You location"
         location={isBrowse ? undefined : locationLabel}
         onLocationPress={() => setLocationOpen(true)}
         right={
           <>
-            {!isBrowse ? (
-              <HeaderGlassButton onPress={() => goSearch()} accessibilityLabel="Search">
-                <FigmaIcon name="search" size={21} color={colors.white} />
-              </HeaderGlassButton>
-            ) : null}
+            {/* Search is no longer a tab — this button is its entry point, so it shows in browse mode too. */}
+            <HeaderGlassButton onPress={() => goSearch()} accessibilityLabel="Search">
+              <FigmaIcon name="search" size={21} color={colors.white} />
+            </HeaderGlassButton>
             <HeaderGlassButton onPress={() => router.push('/notifications')} accessibilityLabel="Notifications" badge={hasUnread}>
               <FigmaIcon name="bell" size={20} color={colors.white} />
             </HeaderGlassButton>

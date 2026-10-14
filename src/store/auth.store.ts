@@ -5,6 +5,8 @@ import { ME } from '@/data/mock';
 import type { Role, User } from '@/data/types';
 import { zustandStorage } from '@/lib/storage';
 
+import { useEventsStore } from './events.store';
+
 type Permissions = { contacts: boolean; bluetooth: boolean; notifications: boolean; location: boolean };
 
 type AuthState = {
@@ -17,7 +19,10 @@ type AuthState = {
   user: User;
   permissions: Permissions;
   pendingEmail: string | null;
-  /** organizer role has an organization set up */
+  /**
+   * The user has created an organization. Kept across sign-out / role switches so returning organizers
+   * never repeat organization setup; prefer useHasOrganization() (also checks the persisted orgs) to read it.
+   */
   organizationDone: boolean;
   pushEnabled: boolean;
   locationLabel: string;
@@ -38,6 +43,7 @@ type AuthState = {
   setOrganizationDone: (v: boolean) => void;
   setPushEnabled: (v: boolean) => void;
   setLocation: (label: string, coords: { latitude: number; longitude: number } | null) => void;
+  /** Flip to the organizer role — call only once an organization exists (Create Organization → Success). */
   becomeOrganizer: () => void;
   signOut: () => void;
   deleteAccount: () => void;
@@ -74,10 +80,13 @@ export const useAuthStore = create<AuthState>()(
       setOrganizationDone: (v) => set({ organizationDone: v }),
       setPushEnabled: (v) => set({ pushEnabled: v }),
       setLocation: (label, coords) => set({ locationLabel: label, coords }),
-      becomeOrganizer: () => set((s) => ({ role: 'organizer', user: { ...s.user, role: 'organizer' } })),
+      becomeOrganizer: () => set((s) => ({ role: 'organizer', organizationDone: true, user: { ...s.user, role: 'organizer' } })),
       signOut: () =>
         set({ isAuthenticated: false, browseMode: false, role: null, interestsDone: false, profileDone: false, pendingEmail: null }),
-      deleteAccount: () =>
+      deleteAccount: () => {
+        // Organizations/events the account created live in the events store; leaving them would make the next
+        // sign-up on this device look like it already has an organization.
+        useEventsStore.getState().resetCatalog();
         set({
           isAuthenticated: false,
           role: null,
@@ -86,7 +95,8 @@ export const useAuthStore = create<AuthState>()(
           organizationDone: false,
           user: ME,
           pendingEmail: null,
-        }),
+        });
+      },
     }),
     { name: 'nest.auth', storage: zustandStorage },
   ),

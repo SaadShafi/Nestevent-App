@@ -2,20 +2,34 @@ import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { FlatList, StyleSheet, View } from 'react-native';
 
-import { EmptyState, Header, IconButton, Screen, SearchBar, useToast } from '@/components/ui';
+import { HeaderGlassButton, HomeHeaderBar } from '@/components/HomeHeaderBar';
+import { FigmaIcon } from '@/components/icons/FigmaIcon';
+import { useAppDrawer } from '@/components/navigation/AppDrawer';
+import { Button, EmptyState, Header, Icon, IconButton, Screen, SearchBar, useToast } from '@/components/ui';
 import { findUser } from '@/data/mock';
-import { useChatStore } from '@/store';
+import { LocationSheet } from '@/features/home/components/LocationSheet';
+import { useAuthStore, useChatStore } from '@/store';
 import { colors } from '@/theme';
 
 import { ConversationRow } from '../components/ConversationRow';
 
-/** Conversation list with search. */
-export function MessagesScreen() {
+type Props = {
+  /** Rendered as the Messages tab: drawer + location + bell header, no back button, tab bar padding. */
+  asTab?: boolean;
+};
+
+/** Conversation list with search. Pushed at `/messages`, and the Messages tab (`inbox`) of both roles. */
+export function MessagesScreen({ asTab = false }: Props) {
   const router = useRouter();
   const toast = useToast();
+  const { openDrawer, drawer } = useAppDrawer();
   const conversations = useChatStore((s) => s.conversations);
   const markRead = useChatStore((s) => s.markRead);
+  const hasUnreadNotifications = useChatStore((s) => s.notifications.some((n) => !n.read));
+  const locationLabel = useAuthStore((s) => s.locationLabel);
+  const isBrowse = useAuthStore((s) => s.browseMode && !s.isAuthenticated);
   const [query, setQuery] = useState('');
+  const [locationOpen, setLocationOpen] = useState(false);
 
   const data = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -24,18 +38,55 @@ export function MessagesScreen() {
       .sort((a, b) => new Date(b.lastAt).getTime() - new Date(a.lastAt).getTime());
   }, [conversations, query]);
 
-  return (
-    <Screen glow>
-      <Header
-        title="Messages"
+  // Figma "Messages" tab: same bar as Search (drawer button + location + bell) on black.
+  const header = asTab ? (
+    <View style={styles.topBar}>
+      <HomeHeaderBar
+        caption="Your location"
+        location={locationLabel}
+        onLocationPress={() => setLocationOpen(true)}
+        left={
+          <HeaderGlassButton dark onPress={openDrawer} accessibilityLabel="Open menu">
+            <Icon name="menu-outline" size={22} color={colors.white} />
+          </HeaderGlassButton>
+        }
         right={
-          <IconButton
-            name="information-circle"
-            onPress={() => toast('Messages are end-to-end private between you and the organizer.', 'info')}
-            accessibilityLabel="About messages"
-          />
+          <HeaderGlassButton dark onPress={() => router.push('/notifications')} accessibilityLabel="Notifications" badge={hasUnreadNotifications}>
+            <FigmaIcon name="bell" size={20} color={colors.white} />
+          </HeaderGlassButton>
         }
       />
+    </View>
+  ) : (
+    <Header
+      title="Messages"
+      right={
+        <IconButton
+          name="information-circle"
+          onPress={() => toast('Messages are end-to-end private between you and the organizer.', 'info')}
+          accessibilityLabel="About messages"
+        />
+      }
+    />
+  );
+
+  if (asTab && isBrowse) {
+    return (
+      <Screen withTabBar glow>
+        {header}
+        <View style={styles.center}>
+          <EmptyState icon="chatbubbles-outline" title="Sign in to see your messages" message="Chat with organizers and friends once you have an account." />
+          <Button title="Sign In" variant="white" fullWidth={false} onPress={() => router.push('/(auth)/login')} />
+        </View>
+        <LocationSheet visible={locationOpen} onClose={() => setLocationOpen(false)} />
+        {drawer}
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen glow withTabBar={asTab}>
+      {header}
       <SearchBar tone="dark" value={query} onChangeText={setQuery} containerStyle={styles.search} />
       <FlatList
         data={data}
@@ -55,13 +106,26 @@ export function MessagesScreen() {
           />
         )}
       />
+      {asTab ? (
+        <>
+          <LocationSheet visible={locationOpen} onClose={() => setLocationOpen(false)} />
+          {drawer}
+        </>
+      ) : null}
     </Screen>
   );
+}
+
+/** Route component for the `inbox` tab of both tab groups. */
+export function MessagesTabScreen() {
+  return <MessagesScreen asTab />;
 }
 
 export default MessagesScreen;
 
 const styles = StyleSheet.create({
+  topBar: { marginTop: 8, marginBottom: 20 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 },
   search: { marginBottom: 8 },
   list: { paddingBottom: 32 },
   sep: { height: StyleSheet.hairlineWidth, backgroundColor: colors.borderSoft },

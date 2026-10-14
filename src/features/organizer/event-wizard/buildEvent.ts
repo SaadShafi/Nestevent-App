@@ -4,6 +4,7 @@ import { DEFAULT_COORDS } from '@/lib/location';
 import type { EventDraft } from '@/store';
 
 import { combineDateTime } from '../shared/utils';
+import { lowestTicketPrice } from '@/lib/tickets';
 
 /**
  * Turn the Create Event wizard draft into a publishable `EventItem`.
@@ -11,9 +12,8 @@ import { combineDateTime } from '../shared/utils';
  */
 export function buildEvent(draft: EventDraft, org: Organization | undefined, status: EventStatus, existing?: EventItem): EventItem {
   const cover = draft.flyer ?? draft.photos[0] ?? existing?.cover ?? IMG.flyerUrban;
-  const priced = draft.ticketTypes.filter((t) => t.enabled && !t.isGuestList);
-  const pool = priced.length ? priced : draft.ticketTypes;
-  const priceFrom = pool.length ? Math.min(...pool.map((t) => t.price)) : 0;
+  // "From" price = cheapest ticket a guest can actually see and buy online.
+  const priceFrom = lowestTicketPrice(draft.ticketTypes);
 
   return {
     id: draft.id,
@@ -49,6 +49,8 @@ export function buildEvent(draft: EventDraft, org: Organization | undefined, sta
       marketingConsent: draft.guestList.marketingConsent,
     },
     status,
+    // Older persisted drafts predate checkout settings — fall back to the event's own.
+    checkout: draft.checkout ?? existing?.checkout,
     boosted: !!draft.boost || !!existing?.boosted,
     stats: existing?.stats ?? { revenue: 0, ticketsSold: 0, pageVisits: 0 },
   };

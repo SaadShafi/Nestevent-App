@@ -4,6 +4,7 @@ import { persist } from 'zustand/middleware';
 import { EVENTS, ORGANIZATIONS } from '@/data/mock';
 import type { EventItem, Organization, TicketType } from '@/data/types';
 import { zustandStorage } from '@/lib/storage';
+import { lowestTicketPrice } from '@/lib/tickets';
 
 export type EventFilters = {
   category: 'Events' | 'Organizations' | 'Users';
@@ -25,6 +26,9 @@ export const DEFAULT_FILTERS: EventFilters = {
   distanceMax: 40,
 };
 
+const MOCK_EVENTS = new Map(EVENTS.map((e) => [e.id, e]));
+const MOCK_ORGS = new Map(ORGANIZATIONS.map((o) => [o.id, o]));
+
 type EventsState = {
   events: EventItem[];
   organizations: Organization[];
@@ -42,9 +46,15 @@ type EventsState = {
 
   // Organizer mutations
   upsertEvent: (event: EventItem) => void;
+  /** Ids of deleted mock-catalog events, so they stay deleted across reloads. */
+  deletedEventIds: string[];
   deleteEvent: (id: string) => void;
+  /** Drop everything the user created or edited (account deletion). */
+  resetCatalog: () => void;
   setEventStatus: (id: string, status: EventItem['status']) => void;
   upsertTicketType: (eventId: string, tt: TicketType) => void;
+  /** Bump `sold` on purchased ticket types so limits / sold-out states reflect real sales. */
+  recordSales: (eventId: string, lines: { ticketTypeId: string; qty: number }[]) => void;
   removeTicketType: (eventId: string, ttId: string) => void;
   upsertOrganization: (org: Organization) => void;
   getEvent: (id: string) => EventItem | undefined;
@@ -80,22 +90,38 @@ export const useEventsStore = create<EventsState>()(
           const exists = s.events.some((e) => e.id === event.id);
           return { events: exists ? s.events.map((e) => (e.id === event.id ? event : e)) : [event, ...s.events] };
         }),
-      deleteEvent: (id) => set((s) => ({ events: s.events.filter((e) => e.id !== id) })),
+      deletedEventIds: [],
+      deleteEvent: (id) =>
+        set((s) => ({
+          events: s.events.filter((e) => e.id !== id),
+          deletedEventIds: MOCK_EVENTS.has(id) ? [...s.deletedEventIds, id] : s.deletedEventIds,
+        })),
+      resetCatalog: () => set({ events: EVENTS, organizations: ORGANIZATIONS, deletedEventIds: [] }),
       setEventStatus: (id, status) => set((s) => ({ events: s.events.map((e) => (e.id === id ? { ...e, status } : e)) })),
       upsertTicketType: (eventId, tt) =>
         set((s) => ({
           events: s.events.map((e) => {
             if (e.id !== eventId) return e;
             const exists = e.ticketTypes.some((t) => t.id === tt.id);
-            return {
-              ...e,
-              ticketTypes: exists ? e.ticketTypes.map((t) => (t.id === tt.id ? tt : t)) : [...e.ticketTypes, tt],
-            };
+            const ticketTypes = exists ? e.ticketTypes.map((t) => (t.id === tt.id ? tt : t)) : [...e.ticketTypes, tt];
+            return { ...e, ticketTypes, priceFrom: lowestTicketPrice(ticketTypes, e.priceFrom) };
+          }),
+        })),
+      recordSales: (eventId, lines) =>
+        set((s) => ({
+          events: s.events.map((e) => {
+            if (e.id !== eventId) return e;
+            const qty = new Map(lines.map((l) => [l.ticketTypeId, l.qty]));
+            return { ...e, ticketTypes: e.ticketTypes.map((t) => (qty.has(t.id) ? { ...t, sold: t.sold + qty.get(t.id)! } : t)) };
           }),
         })),
       removeTicketType: (eventId, ttId) =>
         set((s) => ({
-          events: s.events.map((e) => (e.id === eventId ? { ...e, ticketTypes: e.ticketTypes.filter((t) => t.id !== ttId) } : e)),
+          events: s.events.map((e) => {
+            if (e.id !== eventId) return e;
+            const ticketTypes = e.ticketTypes.filter((t) => t.id !== ttId);
+            return { ...e, ticketTypes, priceFrom: lowestTicketPrice(ticketTypes, e.priceFrom) };
+          }),
         })),
       upsertOrganization: (org) =>
         set((s) => {
@@ -110,8 +136,39 @@ export const useEventsStore = create<EventsState>()(
     {
       name: 'nest.events',
       storage: zustandStorage,
-      // Only persist user-generated state; mock catalog always comes from code so updates ship.
-      partialize: (s) => ({ favorites: s.favorites, followedOrgs: s.followedOrgs, recentSearches: s.recentSearches, filters: s.filters }),
+      // Untouched mock items always come from code so catalog updates ship. Persisted: user-created events and
+      // organizations, edited mock items (store updates replace the object, so `!==` the mock means edited — e.g.
+      // ticket types, checkout settings, sold counts) and deleted mock event ids.
+      partialize: (s) => ({
+        favorites: s.favorites,
+        followedOrgs: s.followedOrgs,
+        recentSearches: s.recentSearches,
+        filters: s.filters,
+        deletedEventIds: s.deletedEventIds,
+        userEvents: s.events.filter((e) => MOCK_EVENTS.get(e.id) !== e),
+        userOrganizations: s.organizations.filter((o) => MOCK_ORGS.get(o.id) !== o),
+      }),
+      merge: (persisted, current) => {
+        const { userEvents = [], userOrganizations = [], ...rest } = (persisted ?? {}) as Partial<EventsState> & {
+          userEvents?: EventItem[];
+          userOrganizations?: Organization[];
+        };
+        const deleted = new Set(rest.deletedEventIds ?? []);
+        const eventOverrides = new Map(userEvents.map((e) => [e.id, e]));
+        const orgOverrides = new Map(userOrganizations.map((o) => [o.id, o]));
+        return {
+          ...current,
+          ...rest,
+          events: [
+            ...userEvents.filter((e) => !MOCK_EVENTS.has(e.id)),
+            ...current.events.filter((e) => !deleted.has(e.id)).map((e) => eventOverrides.get(e.id) ?? e),
+          ],
+          organizations: [
+            ...userOrganizations.filter((o) => !MOCK_ORGS.has(o.id)),
+            ...current.organizations.map((o) => orgOverrides.get(o.id) ?? o),
+          ],
+        };
+      },
     },
   ),
 );

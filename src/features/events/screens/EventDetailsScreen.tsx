@@ -12,20 +12,26 @@ import { AppText, AvatarStack, Button, EmptyState, Header, Icon, IconButton, Scr
 import { useEvent, useOrganization } from '@/hooks/useEvent';
 import { useRequireAuth } from '@/hooks/useRequireAuth';
 import { formatCurrency, formatDateRange, formatTime } from '@/lib/format';
+import { isEventPast } from '@/lib/eventStatus';
 import { haptic } from '@/lib/haptics';
-import { useCartStore, useTicketsStore } from '@/store';
+import { useCartStore, useReviewsStore, useTicketsStore } from '@/store';
 import { colors, layout, radius } from '@/theme';
+import { isPubliclyPurchasable, lowestTicketPrice } from '@/lib/tickets';
 
 import { InfoRow } from '../components/InfoRow';
 import { OrganizerRow } from '../components/OrganizerRow';
 import { addEventToCalendar, shareEvent } from '../utils';
 
 const GLASS = 'rgba(0,0,0,0.45)';
-/** Figma View Event flyer: ~76% of the screen width, 4:5, starting ~83pt below the status bar. */
-const FLYER_W = 0.76;
-const FLYER_ASPECT = 0.8;
-const FLYER_TOP = 83;
-const FLYER_BOTTOM_GAP = 56;
+/**
+ * Figma View Event (alpha feedback): the flyer is nearly full-width (16pt side margins), square-ish, and sits
+ * vertically centered in the band between the overlay header and the wave instead of hugging the top.
+ */
+const FLYER_MARGIN = 16;
+const FLYER_ASPECT = 0.85;
+/** Overlay header row height (back button + title). */
+const HEADER_H = 56;
+const FLYER_GAP = 20;
 /** Collapsed description length before the inline "Read More.." link. */
 const DESC_PREVIEW = 135;
 
@@ -39,6 +45,7 @@ export function EventDetailsScreen() {
   const event = useEvent(id);
   const org = useOrganization(event?.organizationId);
   const hasTicket = useTicketsStore((s) => s.myTickets.some((t) => t.eventId === id));
+  const hasReviewed = useReviewsStore((s) => s.reviews.some((r) => r.eventId === id && r.authorId === 'me'));
   const setCartEvent = useCartStore((s) => s.setEvent);
 
   const [expanded, setExpanded] = useState(false);
@@ -48,8 +55,7 @@ export function EventDetailsScreen() {
 
   const lowestPrice = useMemo(() => {
     if (!event) return 0;
-    const prices = event.ticketTypes.filter((t) => t.enabled).map((t) => t.price);
-    return prices.length ? Math.min(...prices) : event.priceFrom;
+    return event.ticketTypes.some(isPubliclyPurchasable) ? lowestTicketPrice(event.ticketTypes) : event.priceFrom;
   }, [event]);
 
   if (!event) {
@@ -88,9 +94,12 @@ export function EventDetailsScreen() {
     });
 
   const isRsvp = event.attendance === 'rsvp';
-  const flyerW = width * FLYER_W;
+  const past = isEventPast(event);
+  const flyerW = width - FLYER_MARGIN * 2;
   const flyerH = flyerW / FLYER_ASPECT;
-  const heroH = insets.top + FLYER_TOP + flyerH + FLYER_BOTTOM_GAP;
+  const flyerTop = insets.top + HEADER_H;
+  // The wave overlaps the hero's last WAVE_H points, so the flyer is centered in the band above it.
+  const heroH = flyerTop + FLYER_GAP + flyerH + FLYER_GAP + WAVE_H;
   const longDesc = event.description.length > DESC_PREVIEW;
   const shownDesc =
     expanded || !longDesc ? event.description : `${event.description.slice(0, DESC_PREVIEW).replace(/\s+\S*$/, '')} `;
@@ -102,8 +111,15 @@ export function EventDetailsScreen() {
           <Image source={{ uri: event.cover }} style={StyleSheet.absoluteFill} contentFit="cover" blurRadius={22} transition={200} />
           <View style={[StyleSheet.absoluteFill, styles.scrim]} />
           <LinearGradient colors={['rgba(0,0,0,0.55)', 'transparent']} style={styles.topGrad} />
-          <View style={[styles.flyerWrap, { paddingTop: insets.top + FLYER_TOP }]}>
-            <Image source={{ uri: event.cover }} style={[styles.flyer, { width: flyerW, height: flyerH }]} contentFit="cover" transition={200} />
+          <View style={[styles.flyerWrap, { top: flyerTop, bottom: WAVE_H }]}>
+            {/* contain: the whole poster stays visible; any letterbox shows the blurred copy behind it. */}
+            <Image
+              source={{ uri: event.cover }}
+              style={[styles.flyer, { width: flyerW, height: flyerH }]}
+              contentFit="contain"
+              transition={200}
+              accessibilityLabel={`${event.title} flyer`}
+            />
           </View>
         </View>
 
@@ -126,7 +142,7 @@ export function EventDetailsScreen() {
 
           {org ? (
             <View style={styles.block}>
-              <OrganizerRow org={org} />
+              <OrganizerRow org={org} eventId={event.id} />
             </View>
           ) : null}
 
@@ -205,7 +221,9 @@ export function EventDetailsScreen() {
             hasTicket ? undefined : (
               <>
                 <IconButton name="share-social-outline" backgroundColor={GLASS} onPress={onShare} accessibilityLabel="Share" />
-                <IconButton name="calendar-outline" backgroundColor={GLASS} onPress={onCalendar} accessibilityLabel="Add to calendar" />
+                {past ? null : (
+                  <IconButton name="calendar-outline" backgroundColor={GLASS} onPress={onCalendar} accessibilityLabel="Add to calendar" />
+                )}
               </>
             )
           }
@@ -219,7 +237,32 @@ export function EventDetailsScreen() {
           locations={[0, 0.35, 1]}
           style={StyleSheet.absoluteFill}
         />
-        {hasTicket ? (
+        {past ? (
+          // Completed events can't be bought any more; ticket holders are invited to review instead.
+          <View style={styles.footerRow}>
+            <View style={styles.flex}>
+              <View style={styles.endedRow}>
+                <Icon name="checkmark-circle" size={16} color={colors.textSecondary} />
+                <AppText variant="title">Event ended</AppText>
+              </View>
+              <AppText variant="caption" secondary numberOfLines={1}>
+                {hasTicket ? (hasReviewed ? 'Thanks for your review' : 'How was it?') : 'Tickets are no longer available'}
+              </AppText>
+            </View>
+            {hasTicket ? (
+              <Button
+                title={hasReviewed ? 'See Reviews' : 'Leave a Review'}
+                variant={hasReviewed ? 'white' : 'primary'}
+                fullWidth={false}
+                onPress={() => {
+                  haptic.light();
+                  router.push(hasReviewed ? `/event/${event.id}/reviews` : `/event/${event.id}/review`);
+                }}
+                style={styles.cta}
+              />
+            ) : null}
+          </View>
+        ) : hasTicket ? (
           <Button title="Ticket Order" variant="white" onPress={() => router.push(`/event/${event.id}/ticket-order`)} />
         ) : (
           <View style={styles.footerRow}>
@@ -255,8 +298,8 @@ const styles = StyleSheet.create({
   hero: { backgroundColor: colors.surface, overflow: 'hidden' },
   scrim: { backgroundColor: 'rgba(0,0,0,0.35)' },
   topGrad: { position: 'absolute', top: 0, left: 0, right: 0, height: 140 },
-  flyerWrap: { alignItems: 'center' },
-  flyer: { borderRadius: radius.xs, backgroundColor: colors.surfaceHigh },
+  flyerWrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center', justifyContent: 'center' },
+  flyer: { borderRadius: radius.xs },
   waveWrap: { marginTop: -WAVE_H },
   sheet: {
     backgroundColor: colors.bg,
@@ -284,6 +327,7 @@ const styles = StyleSheet.create({
     paddingTop: 12,
   },
   footerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  endedRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   priceRow: { flexDirection: 'row', alignItems: 'baseline', gap: 4 },
   cta: { paddingHorizontal: 36 },
 });

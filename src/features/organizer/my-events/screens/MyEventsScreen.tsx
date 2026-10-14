@@ -4,34 +4,45 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { EventCard } from '@/components/EventCard';
 import { AppText, Button, EmptyState, Icon, IconButton, NestLogo, Screen, SegmentTabs } from '@/components/ui';
-import type { EventStatus } from '@/data/types';
+import type { EventItem } from '@/data/types';
+import { inboxPath } from '@/features/chat/utils';
 import { LocationSheet } from '@/features/home/components/LocationSheet';
 import { useMyEvents } from '@/features/organizer/hooks';
+import { isEventPast, isEventUpcoming } from '@/lib/eventStatus';
 import { useAuthStore, useOrganizerStore } from '@/store';
 import { colors } from '@/theme';
 
-const TABS: { key: EventStatus; label: string }[] = [
-  { key: 'live', label: 'Live' },
+type Tab = 'upcoming' | 'draft' | 'past';
+
+const TABS: { key: Tab; label: string }[] = [
+  { key: 'upcoming', label: 'Upcoming' },
   { key: 'draft', label: 'Drafts' },
   { key: 'past', label: 'Past' },
 ];
 
-const EMPTY: Record<EventStatus, { title: string; message: string }> = {
-  live: { title: 'No live events', message: 'Publish an event and it will show up here for guests to discover.' },
+/** Tab membership by date, not stored status: a live event whose end date has passed is Past. */
+const IN_TAB: Record<Tab, (e: EventItem) => boolean> = {
+  upcoming: (e) => isEventUpcoming(e),
+  draft: (e) => e.status === 'draft',
+  past: (e) => e.status !== 'draft' && isEventPast(e),
+};
+
+const EMPTY: Record<Tab, { title: string; message: string }> = {
+  upcoming: { title: 'No upcoming events', message: 'Publish an event and it will show up here for guests to discover.' },
   draft: { title: 'No drafts', message: 'Start creating an event — you can save it as a draft and finish later.' },
   past: { title: 'No past events', message: 'Events that have already happened will be archived here.' },
 };
 
-/** My Events tab — Live / Drafts / Past events for the organizer's organizations. */
+/** My Events tab — Upcoming / Drafts / Past events for the organizer's organizations. */
 export function MyEventsScreen() {
   const router = useRouter();
   const locationLabel = useAuthStore((s) => s.locationLabel);
   const resetDraft = useOrganizerStore((s) => s.resetDraft);
   const events = useMyEvents();
-  const [tab, setTab] = useState<EventStatus>('live');
+  const [tab, setTab] = useState<Tab>('upcoming');
   const [locationOpen, setLocationOpen] = useState(false);
 
-  const rows = useMemo(() => events.filter((e) => e.status === tab), [events, tab]);
+  const rows = useMemo(() => events.filter(IN_TAB[tab]), [events, tab]);
 
   const createEvent = () => {
     resetDraft();
@@ -58,7 +69,7 @@ export function MyEventsScreen() {
         </Pressable>
         <View style={styles.actions}>
           <IconButton name="add" iconSize={24} onPress={createEvent} accessibilityLabel="Create event" />
-          <IconButton name="chatbubble-ellipses-outline" onPress={() => router.push('/messages')} accessibilityLabel="Messages" />
+          <IconButton name="chatbubble-ellipses-outline" onPress={() => router.navigate(inboxPath() as never)} accessibilityLabel="Messages" />
         </View>
       </View>
 

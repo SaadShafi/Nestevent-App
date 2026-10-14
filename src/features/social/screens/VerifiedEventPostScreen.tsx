@@ -46,6 +46,7 @@ export function VerifiedEventPostScreen() {
       caption: draft.caption.trim() || event.title,
       location: draft.location || event.city,
       isPublic: draft.isPublic,
+      organizationId: draft.organizationId ?? undefined,
     });
     haptic.success();
     draft.reset();

@@ -10,17 +10,26 @@ import {
   type NativeSyntheticEvent,
 } from 'react-native';
 
+import type { MediaKind } from '@/data/types';
 import { colors } from '@/theme';
+
+import { PostVideo } from './PostVideo';
 
 type Props = {
   media: string[];
+  /** Parallel to media; missing entries are images. */
+  kinds?: MediaKind[];
   height: number;
+  /** Whether the post is on screen — videos only autoplay while active. */
+  active?: boolean;
+  /** Top offset for the video mute toggle (clears overlaid headers). */
+  controlsTop?: number;
   onPress?: () => void;
   onLongPress?: () => void;
 };
 
-/** Full-bleed, horizontally paged post media with page dots when there is more than one item. */
-export function MediaCarousel({ media, height, onPress, onLongPress }: Props) {
+/** Full-bleed, horizontally paged post media (images + videos) with page dots when there is more than one item. */
+export function MediaCarousel({ media, kinds, height, active = true, controlsTop, onPress, onLongPress }: Props) {
   const { width } = useWindowDimensions();
   const [page, setPage] = useState(0);
   const onEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -30,7 +39,11 @@ export function MediaCarousel({ media, height, onPress, onLongPress }: Props) {
   if (media.length <= 1) {
     return (
       <Pressable onPress={onPress} onLongPress={onLongPress} delayLongPress={450} style={[styles.fill, { height }]}>
-        <Image source={{ uri: media[0] }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
+        {kinds?.[0] === 'video' ? (
+          <PostVideo uri={media[0]} active={active} controls controlsTop={controlsTop} />
+        ) : (
+          <Image source={{ uri: media[0] }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
+        )}
       </Pressable>
     );
   }
@@ -45,7 +58,11 @@ export function MediaCarousel({ media, height, onPress, onLongPress }: Props) {
         style={StyleSheet.absoluteFill}>
         {media.map((uri, i) => (
           <Pressable key={`${uri}-${i}`} onPress={onPress} onLongPress={onLongPress} delayLongPress={450} style={{ width, height }}>
-            <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
+            {kinds?.[i] === 'video' ? (
+              <PostVideo uri={uri} active={active && page === i} controls controlsTop={controlsTop} />
+            ) : (
+              <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
+            )}
           </Pressable>
         ))}
       </ScrollView>

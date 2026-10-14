@@ -6,9 +6,13 @@ import { Animated, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText, Button, NestLogo } from '@/components/ui';
+import { useEvent } from '@/hooks/useEvent';
 import { haptic } from '@/lib/haptics';
 import { useTicketsStore } from '@/store';
 import { colors, layout } from '@/theme';
+
+/** Shown when the organizer left Confirmation message blank (Checkout setup). */
+const DEFAULT_CONFIRMATION = 'Your order has been submitted. Your tickets are waiting in My Tickets.';
 
 /**
  * "Checkout Successfully" — shown right after Place Order (Figma: Guest Flow, frame between Checkout and Ticket Order).
@@ -17,7 +21,10 @@ import { colors, layout } from '@/theme';
 export function CheckoutSuccessScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, approval } = useLocalSearchParams<{ id: string; approval?: string }>();
+  const event = useEvent(id);
+  const needsApproval = approval === '1';
+  const message = event?.checkout?.confirmationMessage?.trim() || DEFAULT_CONFIRMATION;
   const myTickets = useTicketsStore((s) => s.myTickets);
 
   const scale = useRef(new Animated.Value(0.6)).current;
@@ -67,10 +74,15 @@ export function CheckoutSuccessScreen() {
       <Animated.View style={[styles.center, { opacity, transform: [{ scale }] }]}>
         <NestLogo size={80} style={styles.logo} />
         <AppText variant="h1" center style={styles.title}>
-          Checkout{'\n'}Successfully
+          {needsApproval ? 'Request\nSubmitted' : 'Checkout\nSuccessfully'}
         </AppText>
-        <AppText center secondary style={styles.copy}>
-          Enjoy Events picked based on your interests and location
+        {needsApproval ? (
+          <AppText center variant="bodyMedium" style={styles.copy}>
+            The organizer will review your request. You'll be notified once it's approved.
+          </AppText>
+        ) : null}
+        <AppText center secondary style={[styles.copy, needsApproval && styles.copyGap]}>
+          {message}
         </AppText>
       </Animated.View>
 
@@ -90,7 +102,8 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: layout.screenPadding },
   logo: { marginBottom: 28 },
   title: { fontSize: 32, lineHeight: 38, marginBottom: 14 },
-  copy: { maxWidth: 240 },
+  copy: { maxWidth: 280 },
+  copyGap: { marginTop: 12 },
   footer: { flexDirection: 'row', gap: 12, paddingHorizontal: layout.screenPadding },
   btn: { flex: 1 },
 });

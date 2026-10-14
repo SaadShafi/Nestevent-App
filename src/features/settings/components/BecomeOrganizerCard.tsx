@@ -7,13 +7,15 @@ import { colors, radius, shadows } from '@/theme';
 type Props = {
   /** 'guest' → "Become Organizer"; 'organizer' → "Switch to Guest view" */
   mode: 'guest' | 'organizer';
+  /** Guest who already created an organization — the card switches back instead of starting setup. */
+  hasOrganization?: boolean;
   onPress: () => void;
 };
 
 const DOTS = 5;
 
 /** Surface card with orange border, dark circular badge and dotted pattern (Settings). */
-export function BecomeOrganizerCard({ mode, onPress }: Props) {
+export function BecomeOrganizerCard({ mode, hasOrganization, onPress }: Props) {
   const organizer = mode === 'organizer';
   return (
     <Pressable
@@ -43,7 +45,11 @@ export function BecomeOrganizerCard({ mode, onPress }: Props) {
         )}
         <View style={styles.underline} />
         <AppText variant="caption" secondary>
-          {organizer ? 'Browse and buy tickets the way your guests do.' : 'Create events, manage guests, and grow your audience.'}
+          {organizer
+            ? 'Browse and buy tickets the way your guests do.'
+            : hasOrganization
+              ? 'Switch back to your organizer dashboard.'
+              : 'Create events, manage guests, and grow your audience.'}
         </AppText>
       </View>
     </Pressable>

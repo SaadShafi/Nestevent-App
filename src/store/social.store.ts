@@ -20,6 +20,9 @@ type SocialState = {
   toggleSave: (postId: string) => void;
   share: (postId: string) => void;
   addPost: (p: Omit<Post, 'id' | 'likes' | 'comments' | 'shares' | 'saves' | 'createdAt'>) => Post;
+  /** Edit caption / location / visibility / organization tag of one of my posts. */
+  updatePost: (id: string, patch: Partial<Pick<Post, 'caption' | 'location' | 'isPublic' | 'organizationId' | 'eventId' | 'media' | 'mediaKinds'>>) => void;
+  deletePost: (id: string) => void;
   addComment: (postId: string, text: string, parentId?: string) => void;
   toggleCommentLike: (commentId: string) => void;
   toggleFollow: (userId: string) => void;
@@ -60,6 +63,9 @@ export const useSocialStore = create<SocialState>()(
         set((s) => ({ posts: [post, ...s.posts] }));
         return post;
       },
+      updatePost: (id, patch) =>
+        set((s) => ({ posts: s.posts.map((p) => (p.id === id ? { ...p, ...patch, editedAt: new Date().toISOString() } : p)) })),
+      deletePost: (id) => set((s) => ({ posts: s.posts.filter((p) => p.id !== id) })),
       addComment: (postId, text, parentId) => {
         const c: Comment = { id: uid('c'), postId, authorId: 'me', text, likes: 0, createdAt: new Date().toISOString() };
         set((s) => ({
@@ -87,6 +93,19 @@ export const useSocialStore = create<SocialState>()(
       report: (postId, reason, comment) =>
         set((s) => ({ reports: [...s.reports, { id: uid('r'), postId, reason, comment, at: new Date().toISOString() }] })),
     }),
-    { name: 'nest.social', storage: zustandStorage },
+    {
+      name: 'nest.social',
+      storage: zustandStorage,
+      version: 1,
+      // v1: seed mock posts added since (e.g. organization posts) into existing installs.
+      migrate: (persisted, version) => {
+        const s = persisted as SocialState;
+        if (version < 1 && s?.posts) {
+          const have = new Set(s.posts.map((p) => p.id));
+          s.posts = [...s.posts, ...POSTS.filter((p) => !have.has(p.id))];
+        }
+        return s;
+      },
+    },
   ),
 );

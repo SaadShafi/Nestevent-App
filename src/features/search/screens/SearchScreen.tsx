@@ -10,6 +10,7 @@ import { AppText, Button, EmptyState, Header, Icon, Screen, SearchBar, SegmentTa
 import { USERS, findUser } from '@/data/mock';
 import type { EventItem, Organization, User } from '@/data/types';
 import { formatCompact } from '@/lib/format';
+import { isEventPast, isEventUpcoming } from '@/lib/eventStatus';
 import { haptic } from '@/lib/haptics';
 import { DEFAULT_COORDS, distanceKm } from '@/lib/location';
 import { useAuthStore, useChatStore, useEventsStore } from '@/store';
@@ -99,11 +100,13 @@ export function SearchScreen() {
 
   const orgName = (id: string) => organizations.find((o) => o.id === id)?.name;
 
+  const matchesEvent = (e: EventItem) =>
+    matches(q, e.title, e.subtitle, e.city, e.genre, e.category, e.venueName, orgName(e.organizationId));
+
   const eventResults = useMemo<EventItem[]>(() => {
     const now = new Date();
-    let list = events.filter(
-      (e) => e.status !== 'draft' && matches(q, e.title, e.subtitle, e.city, e.genre, e.category, e.venueName, orgName(e.organizationId)),
-    );
+    // Upcoming only — past events get their own section below a typed search.
+    let list = events.filter((e) => isEventUpcoming(e) && matchesEvent(e));
     if (active === 'Tonight') list = list.filter((e) => sameDay(e.startDate, now));
     if (applyFilters) {
       list = list.filter((e) => e.priceFrom >= filters.priceMin && e.priceFrom <= filters.priceMax);
@@ -126,6 +129,13 @@ export function SearchScreen() {
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [events, organizations, q, active, applyFilters, filters, myCoords]);
+
+  /** Completed events matching a typed query, listed separately from upcoming results. */
+  const pastResults = useMemo<EventItem[]>(
+    () => (q.length && active === 'Events' && !applyFilters ? events.filter((e) => e.status !== 'draft' && isEventPast(e) && matchesEvent(e)) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [events, organizations, q, active, applyFilters],
+  );
 
   const orgResults = useMemo(
     () => organizations.filter((o) => matches(q, o.name, o.type, o.category, ...o.categories)),
@@ -188,7 +198,25 @@ export function SearchScreen() {
         <EmptyState icon="people-outline" title="No users found" message="Check the spelling or try another name." />
       );
     }
-    if (eventResults.length) return eventResults.map((e) => <EventCard key={e.id} event={e} />);
+    const past = pastResults.length ? (
+      <>
+        <AppText variant="h3" style={styles.label}>
+          Past Events
+        </AppText>
+        {pastResults.map((e) => (
+          <EventCard key={e.id} event={e} favoritable={false} />
+        ))}
+      </>
+    ) : null;
+    if (eventResults.length)
+      return (
+        <>
+          {eventResults.map((e) => (
+            <EventCard key={e.id} event={e} />
+          ))}
+          {past}
+        </>
+      );
     return (
       <View>
         <EmptyState
@@ -202,6 +230,7 @@ export function SearchScreen() {
                 : 'Try another keyword or quick filter.'
           }
         />
+        {past}
       </View>
     );
   };

@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
-import { pickImages } from '@/components/PhotoPicker';
+import { pickMedia } from '@/components/PhotoPicker';
 import { AppText, Button, Header, Icon, Screen, useToast } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
 import { colors, radius } from '@/theme';
@@ -14,16 +14,16 @@ export function SocialUploadScreen() {
   const toast = useToast();
   const { height } = useWindowDimensions();
   const media = useCreatePostStore((s) => s.media);
-  const setDraft = useCreatePostStore((s) => s.set);
+  const setMedia = useCreatePostStore((s) => s.setMedia);
 
   const pick = async () => {
     haptic.light();
-    const uris = await pickImages({ multiple: true, videos: true });
-    if (uris.length === 0) {
+    const picked = await pickMedia({ multiple: true, videos: true });
+    if (picked.length === 0) {
       if (media.length === 0) toast('No media selected', 'info');
       return;
     }
-    setDraft({ media: uris });
+    setMedia(picked);
     router.push('/create-post/gallery');
   };
 

@@ -11,6 +11,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { DrawerHost } from '@/components/navigation/SideDrawer';
 import { BlurTargetRoot, ShareSheetHost, ToastProvider } from '@/components/ui';
 import { colors } from '@/theme';
 
@@ -59,6 +60,7 @@ export default function RootLayout() {
             <ToastProvider>
               <StatusBar style="light" />
               <BlurTargetRoot>
+                <DrawerHost>
                 <Stack
                   screenOptions={{
                     headerShown: false,
@@ -78,9 +80,11 @@ export default function RootLayout() {
                   <Stack.Screen name="event/[id]/checkout" options={{ presentation: 'modal' }} />
                   <Stack.Screen name="event/[id]/checkout-success" options={{ presentation: 'fullScreenModal', animation: 'fade', gestureEnabled: false }} />
                   <Stack.Screen name="event/[id]/ticket-order" options={{ presentation: 'modal' }} />
+                  <Stack.Screen name="event/[id]/review" options={{ animation: 'slide_from_bottom' }} />
                   <Stack.Screen name="delivery-address" options={{ presentation: 'modal' }} />
                   <Stack.Screen name="organizer/event/[id]/scan" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
                 </Stack>
+                </DrawerHost>
                 <ShareSheetHost />
               </BlurTargetRoot>
             </ToastProvider>

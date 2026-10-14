@@ -5,7 +5,8 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { pickImages, ProfilePhotoPicker, UploadDropzone } from '@/components/PhotoPicker';
 import { SocialLinksEditor, type Socials } from '@/components/SocialLinksEditor';
-import { AppText, Button, Chip, Header, Icon, Input, PhoneInput, Screen, Select, useToast } from '@/components/ui';
+import { AppText, Button, Chip, ConfirmDialog, Header, Icon, Input, PhoneInput, Screen, Select, useToast } from '@/components/ui';
+import { AddCustomChip } from '@/features/auth/components/AddCustomChip';
 import { IMG } from '@/data/images';
 import { ORG_CATEGORIES, ORG_TYPES } from '@/data/mock';
 import type { Organization } from '@/data/types';
@@ -18,10 +19,17 @@ import { colors, radius } from '@/theme';
 
 import { EventLocationPicker } from '../../shared/EventLocationPicker';
 import { WizardHeading } from '../../shared/WizardHeading';
+import { mergeOptions, useOrgCustomOptions } from '../customOptions.store';
+import { hasOrganizationNow } from '../hasOrganization';
 
-const TYPE_OPTIONS = ORG_TYPES.map((t) => ({ value: t, label: t }));
-
-/** Create Organization (organizer onboarding) — also edits an existing org via ?id=. */
+/**
+ * Create Organization (organizer onboarding) — also edits an existing org via ?id=.
+ *
+ * Onboarding (the user has never created an organization) is reached from Settings → Become Organizer
+ * (role still 'guest') or from sign-up as an organizer (role already 'organizer'). There is no Skip: an
+ * organizer needs an organization. Backing out returns a Settings guest to Settings unchanged, and offers a
+ * sign-up organizer to continue as a guest, so nobody is left as an organizer without an organization.
+ */
 export function CreateOrganizationScreen() {
   const router = useRouter();
   const toast = useToast();
@@ -30,8 +38,20 @@ export function CreateOrganizationScreen() {
   const editing = !!existing;
 
   const user = useAuthStore((s) => s.user);
+  const role = useAuthStore((s) => s.role);
+  const setRole = useAuthStore((s) => s.setRole);
   const setOrganizationDone = useAuthStore((s) => s.setOrganizationDone);
   const upsertOrganization = useEventsStore((s) => s.upsertOrganization);
+  const customTypes = useOrgCustomOptions((s) => s.types);
+  const customCategories = useOrgCustomOptions((s) => s.categories);
+  const addCustomType = useOrgCustomOptions((s) => s.addType);
+  const addCustomCategory = useOrgCustomOptions((s) => s.addCategory);
+
+  // Fixed on mount: saving below creates the org, which must not flip the screen out of onboarding mode.
+  const [onboarding] = useState(() => !editing && !hasOrganizationNow());
+  // Stable id so coming back from Team & Roles and saving again updates the same org instead of duplicating it.
+  const [orgId] = useState(() => existing?.id ?? uid('org'));
+  const [confirmGuest, setConfirmGuest] = useState(false);
 
   const [cover, setCover] = useState<string | null>(existing?.cover ?? null);
   const [photo, setPhoto] = useState<string | null>(existing?.logo ?? null);
@@ -60,9 +80,39 @@ export function CreateOrganizationScreen() {
   const toggleCategory = (c: string) =>
     setCategories((cur) => (cur.includes(c) ? cur.filter((x) => x !== c) : [...cur, c]));
 
-  const skip = () => {
-    setOrganizationDone(true);
-    router.replace('/(organizer)/(tabs)/home');
+  // Built-in lists + this session's custom entries + whatever the org being edited already uses.
+  const typeOptions = mergeOptions(ORG_TYPES, customTypes, type ? [type] : []).map((t) => ({ value: t, label: t }));
+  const categoryOptions = mergeOptions(ORG_CATEGORIES, customCategories, categories);
+
+  const addType = (v: string) => {
+    const match = typeOptions.find((o) => o.value.toLowerCase() === v.toLowerCase())?.value;
+    if (!match) addCustomType(v);
+    setType(match ?? v);
+    clearError('type');
+  };
+
+  const addCategory = (v: string) => {
+    const match = categoryOptions.find((c) => c.toLowerCase() === v.toLowerCase());
+    if (!match) addCustomCategory(v);
+    const value = match ?? v;
+    setCategories((cur) => (cur.includes(value) ? cur : [...cur, value]));
+  };
+
+  const continueAsGuest = () => {
+    setRole('guest');
+    toast('You can become an organizer anytime from Settings', 'info');
+    if (router.canDismiss()) router.dismissAll();
+    router.replace('/(guest)/(tabs)/home');
+  };
+
+  const onBack = () => {
+    // Signed up as an organizer but no organization yet: leaving means continuing as a guest.
+    if (onboarding && role === 'organizer' && !hasOrganizationNow()) {
+      setConfirmGuest(true);
+      return;
+    }
+    if (router.canGoBack()) router.back();
+    else router.replace(role === 'organizer' ? '/(organizer)/(tabs)/home' : '/(guest)/(tabs)/home');
   };
 
   const save = () => {
@@ -79,7 +129,7 @@ export function CreateOrganizationScreen() {
       return;
     }
     const org: Organization = {
-      id: existing?.id ?? uid('org'),
+      id: orgId,
       name: name.trim(),
       logo: photo ?? existing?.logo ?? user.avatar,
       cover: cover ?? existing?.cover ?? IMG.orgTulips,
@@ -101,6 +151,7 @@ export function CreateOrganizationScreen() {
       ownerId: 'me',
     };
     upsertOrganization(org);
+    setOrganizationDone(true);
     haptic.success();
     if (editing) {
       toast('Organization updated', 'success');
@@ -115,10 +166,7 @@ export function CreateOrganizationScreen() {
       scroll
       keyboard
       footer={<Button title="Save & Continue" variant="white" onPress={save} />}>
-      <Header
-        left="back"
-        right={editing ? undefined : <Button title="Skip" variant="outlinePrimary" size="sm" fullWidth={false} onPress={skip} />}
-      />
+      <Header left="back" onBack={onBack} />
       <WizardHeading
         title={editing ? 'Edit Organization' : 'Create Organization'}
         subtitle={editing ? 'Update your organization details.' : 'Start organization inside existing account.'}
@@ -149,13 +197,16 @@ export function CreateOrganizationScreen() {
           clearError('name');
         }}
         error={errors.name} autoCapitalize="words" />
-      <Select label="Organization Type" options={TYPE_OPTIONS}
+      <Select label="Organization Type" options={typeOptions}
         value={type}
         onChange={(v) => {
           setType(v);
           clearError('type');
         }}
         error={errors.type} sheetTitle="Organization Type" />
+      <View style={styles.customType}>
+        <AddCustomChip label="Add custom type" placeholder="e.g. Rooftop Bar" onAdd={addType} />
+      </View>
       <Input
         label="Description"
         placeholder="Brand Bio And Purpose"
@@ -169,9 +220,10 @@ export function CreateOrganizationScreen() {
         Categories
       </AppText>
       <View style={styles.chips}>
-        {ORG_CATEGORIES.map((c) => (
+        {categoryOptions.map((c) => (
           <Chip key={c} label={c} selected={categories.includes(c)} removable onPress={() => toggleCategory(c)} />
         ))}
+        <AddCustomChip placeholder="e.g. Drag Performer" onAdd={addCategory} />
       </View>
 
       <Input
@@ -217,6 +269,18 @@ export function CreateOrganizationScreen() {
         }}
       />
       <Input label="Zipcode" placeholder="Enter" value={zipcode} onChangeText={setZipcode} keyboardType="number-pad" />
+
+      <ConfirmDialog
+        visible={confirmGuest}
+        onClose={() => setConfirmGuest(false)}
+        icon={<Icon name="people" size={56} color={colors.primary} />}
+        title="Continue as Guest?"
+        message="Organizer tools need an organization. You can create one anytime from Settings → Become Organizer."
+        cancelLabel="Stay"
+        confirmLabel="Continue as Guest"
+        confirmVariant="primary"
+        onConfirm={continueAsGuest}
+      />
     </Screen>
   );
 }
@@ -225,6 +289,7 @@ export default CreateOrganizationScreen;
 
 const styles = StyleSheet.create({
   label: { marginBottom: 10 },
+  customType: { flexDirection: 'row', marginTop: -6, marginBottom: 16 },
   coverWrap: { height: 150, borderRadius: radius.xl, overflow: 'hidden', marginBottom: 16, backgroundColor: colors.surface },
   cover: { ...StyleSheet.absoluteFill },
   remove: {

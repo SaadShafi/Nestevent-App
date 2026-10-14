@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FigmaIcon, type FigmaIconName } from '@/components/icons/FigmaIcon';
 import { AppText } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
-import { colors, layout, radius } from '@/theme';
+import { colors, fonts, layout, radius } from '@/theme';
 
 export type TabConfig = {
   name: string;
@@ -15,6 +15,8 @@ export type TabConfig = {
   icon: FigmaIconName;
   /** Render as the "+" action tile (guest create) */
   action?: boolean;
+  /** Unread count shown as a small orange badge on the inactive icon (0 / undefined hides it). */
+  badge?: number;
 };
 
 type Props = BottomTabBarProps & { tabs: TabConfig[]; onAction?: () => void; profileLabel?: string };
@@ -22,7 +24,8 @@ type Props = BottomTabBarProps & { tabs: TabConfig[]; onAction?: () => void; pro
 /**
  * Bottom Nav from the Figma: translucent dark pill (rgba(29,29,29,0.5) over blur), 70pt tall,
  * with the active tab as an orange gradient pill (#FF8800 → #D83E00) holding a 20pt icon and a
- * 14pt bold label; inactive tabs are 24pt vuesax line icons spread evenly.
+ * 14pt bold label; inactive tabs are 24pt vuesax line icons spread evenly. Spacing is tightened so
+ * six tabs plus the active pill fit a 375pt screen; the pill label truncates rather than overflow.
  */
 export function FloatingTabBar({ state, navigation, tabs, onAction, profileLabel }: Props) {
   const insets = useSafeAreaInsets();
@@ -68,7 +71,13 @@ export function FloatingTabBar({ state, navigation, tabs, onAction, profileLabel
 
           if (focused) {
             return (
-              <Pressable key={tab.name} accessibilityRole="tab" accessibilityState={{ selected: true }} accessibilityLabel={tab.label} onPress={onPress}>
+              <Pressable
+                key={tab.name}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: true }}
+                accessibilityLabel={tab.label}
+                onPress={onPress}
+                style={styles.activeWrap}>
                 <LinearGradient colors={['#FF8800', '#D83E00']} start={{ x: 0.5, y: 0 }} end={{ x: 0.5, y: 1 }} style={styles.active}>
                   <FigmaIcon name={tab.icon} size={20} color={colors.white} />
                   <AppText variant="label" style={styles.activeLabel} numberOfLines={1}>
@@ -84,11 +93,16 @@ export function FloatingTabBar({ state, navigation, tabs, onAction, profileLabel
               key={tab.name}
               accessibilityRole="tab"
               accessibilityState={{ selected: false }}
-              accessibilityLabel={tab.label}
+              accessibilityLabel={tab.badge ? `${tab.label}, ${tab.badge} unread` : tab.label}
               hitSlop={8}
               onPress={onPress}
               style={styles.item}>
               <FigmaIcon name={tab.icon} size={24} color={colors.white} />
+              {tab.badge ? (
+                <View style={styles.badge}>
+                  <AppText style={styles.badgeText}>{tab.badge > 9 ? '9+' : tab.badge}</AppText>
+                </View>
+              ) : null}
             </Pressable>
           );
         })}
@@ -105,21 +119,35 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingLeft: 15,
-    paddingRight: 20,
+    paddingLeft: 12,
+    paddingRight: 14,
     overflow: 'hidden',
     alignSelf: 'stretch',
   },
   tint: { backgroundColor: Platform.OS === 'ios' ? 'rgba(29,29,29,0.5)' : 'rgba(29,29,29,0.92)' },
-  item: { height: 44, minWidth: 40, alignItems: 'center', justifyContent: 'center' },
+  item: { height: 44, minWidth: 36, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  activeWrap: { flexShrink: 1, minWidth: 0 },
   active: {
     height: 40,
-    paddingHorizontal: 12,
+    paddingHorizontal: 11,
     borderRadius: radius.pill,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 5,
   },
-  activeLabel: { color: colors.white, flexShrink: 0 },
+  activeLabel: { color: colors.white, flexShrink: 1 },
+  badge: {
+    position: 'absolute',
+    top: 4,
+    right: -2,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    paddingHorizontal: 4,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeText: { color: colors.white, fontFamily: fonts.bold, fontSize: 10, lineHeight: 12 },
 });

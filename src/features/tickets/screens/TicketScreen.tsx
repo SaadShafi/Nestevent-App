@@ -2,26 +2,29 @@ import { File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as MediaLibrary from 'expo-media-library/legacy';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 
 import { AppText, Button, EmptyState, Header, Icon, IconButton, Screen, useToast } from '@/components/ui';
 import { useEvent } from '@/hooks/useEvent';
+import { isEventPast } from '@/lib/eventStatus';
 import { formatCurrency } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { shareContent } from '@/lib/share';
-import { useTicketsStore } from '@/store';
+import { useReviewsStore, useTicketsStore } from '@/store';
 import { colors, radius } from '@/theme';
 
 type QrRef = { toDataURL: (cb: (base64: string) => void) => void } | null;
 
 export function TicketScreen() {
+  const router = useRouter();
   const toast = useToast();
   const { id } = useLocalSearchParams<{ id: string }>();
   const ticket = useTicketsStore((s) => s.myTickets.find((t) => t.id === id));
   const event = useEvent(ticket?.eventId);
+  const reviewed = useReviewsStore((s) => s.reviews.some((r) => r.eventId === ticket?.eventId && r.authorId === 'me'));
   const qrRef = useRef<QrRef>(null);
   const [saving, setSaving] = useState(false);
 
@@ -105,6 +108,11 @@ export function TicketScreen() {
                 </AppText>
               </View>
             ) : null}
+            {isEventPast(event) ? (
+              <View style={[styles.pill, styles.ended]}>
+                <AppText variant="captionMedium">Ended</AppText>
+              </View>
+            ) : null}
           </View>
           <View style={styles.titleRow}>
             <AppText variant="h1" numberOfLines={2} style={styles.title}>
@@ -150,6 +158,19 @@ export function TicketScreen() {
           />
         </View>
       </View>
+
+      {isEventPast(event) ? (
+        <Button
+          title={reviewed ? 'View Reviews' : 'Leave a Review'}
+          variant="white"
+          size="md"
+          style={styles.review}
+          left={<Icon name={reviewed ? 'star' : 'star-outline'} size={18} color={colors.textInverse} />}
+          onPress={() =>
+            router.push({ pathname: reviewed ? '/event/[id]/reviews' : '/event/[id]/review', params: { id: event.id } })
+          }
+        />
+      ) : null}
     </Screen>
   );
 }
@@ -187,6 +208,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
   },
   scanned: { backgroundColor: 'rgba(34,197,94,0.2)' },
+  ended: { backgroundColor: 'rgba(0,0,0,0.6)' },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   title: { flexShrink: 1 },
   stub: { marginTop: 16, backgroundColor: colors.surface, borderRadius: radius.xl, padding: 16, overflow: 'hidden' },
@@ -200,4 +222,5 @@ const styles = StyleSheet.create({
   notchLeft: { marginLeft: -NOTCH / 2 },
   notchRight: { marginRight: -NOTCH / 2 },
   qr: { alignItems: 'center', paddingVertical: 20 },
+  review: { marginTop: 16 },
 });

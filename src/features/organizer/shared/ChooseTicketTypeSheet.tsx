@@ -37,6 +37,7 @@ export function ChooseTicketTypeSheet({ visible, onClose, ticketTypes, onSend, l
             key={t.id}
             ticket={t}
             selected={active}
+            showStatus={false}
             onPress={() => {
               setSelectedId(t.id);
               setQty(1);

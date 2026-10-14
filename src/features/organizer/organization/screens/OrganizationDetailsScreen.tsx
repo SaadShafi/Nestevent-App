@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -10,7 +10,8 @@ import { useOrganization } from '@/hooks/useEvent';
 import { formatCompact } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { shareContent } from '@/lib/share';
-import { useEventsStore, useOrganizerStore } from '@/store';
+import { PostThumbGrid } from '@/features/social/components/PostThumbGrid';
+import { useEventsStore, useOrganizerStore, useSocialStore } from '@/store';
 import { colors, layout, radius } from '@/theme';
 
 import { StatIcon } from '../../components/StatsRow';
@@ -41,6 +42,8 @@ export function OrganizationDetailsScreen() {
   const team = useOrganizerStore((s) => s.team);
   const removeTeamMember = useOrganizerStore((s) => s.removeTeamMember);
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const allPosts = useSocialStore((s) => s.posts);
+  const orgPosts = useMemo(() => allPosts.filter((p) => p.organizationId === id), [allPosts, id]);
 
   if (!org) {
     return (
@@ -183,6 +186,26 @@ export function OrganizationDetailsScreen() {
             </>
           ) : null}
 
+          <View style={styles.postsHeader}>
+            <AppText variant="h3">Posts</AppText>
+            <Button
+              title="Create Post"
+              variant="outlinePrimary"
+              size="sm"
+              fullWidth={false}
+              left={<Icon name="add" size={16} color={colors.primary} />}
+              onPress={() => {
+                haptic.light();
+                router.push(`/create-post?organizationId=${org.id}`);
+              }}
+            />
+          </View>
+          {orgPosts.length ? (
+            <PostThumbGrid posts={orgPosts} />
+          ) : (
+            <EmptyState icon="images-outline" title="No posts yet" message={`Share photos and videos as ${org.name}.`} />
+          )}
+
           <AppText variant="h3" style={styles.sectionTitle}>
             Team List
           </AppText>
@@ -255,6 +278,7 @@ const styles = StyleSheet.create({
   contactItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   stats: { flexDirection: 'row', gap: 10, marginTop: 18 },
   sectionTitle: { marginTop: 22, marginBottom: 12 },
+  postsHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 22, marginBottom: 12 },
   socials: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
   social: { alignItems: 'center', gap: 8, flex: 1 },
   socialIcon: { width: 30, height: 30, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },

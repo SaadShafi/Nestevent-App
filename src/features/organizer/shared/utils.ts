@@ -43,7 +43,7 @@ export function dateToTimeLabel(d: Date | null): string | undefined {
 
 /** "$35 · Qty 1,000 · Max 4 · 21+" / "$25 · Qty 300 · Sale ends Aug 15" */
 export function ticketSummary(tt: TicketType, opts: { qty?: boolean } = {}) {
-  const parts = [`$${tt.price}`];
+  const parts = [tt.price > 0 ? `$${tt.price}` : 'Free'];
   if (opts.qty !== false) parts.push(`Qty ${tt.quantity.toLocaleString('en-US')}`);
   if (tt.saleEnds) parts.push(`Sale ends ${tt.saleEnds}`);
   else parts.push(`Max ${tt.maxPerOrder}`);
@@ -68,7 +68,139 @@ export function defaultTicketTypes(): TicketType[] {
   ];
 }
 
-export const GUEST_AVATARS = [avatar(5), avatar(9), avatar(16), avatar(25)];
+export type TicketPresetKey =
+  | 'blank'
+  | 'general'
+  | 'vip'
+  | 'early_bird'
+  | 'phase2'
+  | 'table'
+  | 'group'
+  | 'guest_list'
+  | 'door'
+  | 'donation';
+
+export type TicketPreset = {
+  key: TicketPresetKey;
+  label: string;
+  subtitle: string;
+  icon: import('@/components/ui').IoniconName;
+  /** Prefill for the Add ticket form; everything else falls back to the form defaults. */
+  values: Partial<Omit<TicketType, 'id' | 'sold'>>;
+};
+
+/** Quick starting points shown when the organizer taps "+ Add ticket type". */
+export const TICKET_PRESETS: TicketPreset[] = [
+  { key: 'blank', label: 'Blank ticket', subtitle: 'Start from scratch', icon: 'add-circle-outline', values: {} },
+  {
+    key: 'general',
+    label: 'General Admission',
+    subtitle: 'Standard entry ticket',
+    icon: 'ticket-outline',
+    values: { name: 'General Admission', price: 25, quantity: 300, maxPerOrder: 6, accessArea: 'General' },
+  },
+  {
+    key: 'vip',
+    label: 'VIP',
+    subtitle: 'Premium access, limited quantity',
+    icon: 'diamond-outline',
+    values: { name: 'VIP', price: 85, quantity: 50, maxPerOrder: 4, accessArea: 'VIP', ageRestriction: '21+', description: 'Priority entry and VIP area access.' },
+  },
+  {
+    key: 'early_bird',
+    label: 'Early Bird',
+    subtitle: 'Discounted, sales end early',
+    icon: 'alarm-outline',
+    values: { name: 'Early Bird', price: 15, quantity: 100, maxPerOrder: 4, accessArea: 'General', options: { groups: ['Early Bird'] } },
+  },
+  {
+    key: 'phase2',
+    label: 'Tier / Phase 2',
+    subtitle: 'Goes on sale when the tier before sells out',
+    icon: 'layers-outline',
+    values: { name: 'Phase 2', price: 30, quantity: 200, maxPerOrder: 6, accessArea: 'General', options: { groups: ['Tiers'] } },
+  },
+  {
+    key: 'table',
+    label: 'Table / Bottle service',
+    subtitle: 'One ticket per table, requires approval',
+    icon: 'wine-outline',
+    values: {
+      name: 'Table Service',
+      price: 500,
+      quantity: 10,
+      minPerOrder: 1,
+      maxPerOrder: 1,
+      accessArea: 'VIP',
+      ageRestriction: '21+',
+      description: 'Reserved table for up to 6 guests with bottle service.',
+      options: { groups: ['Tables'], requireApproval: true, limitQuantity: true },
+    },
+  },
+  {
+    key: 'group',
+    label: 'Group bundle',
+    subtitle: 'Sold in groups of 4+',
+    icon: 'people-outline',
+    values: { name: 'Group of 4', price: 90, quantity: 50, minPerOrder: 4, maxPerOrder: 8, accessArea: 'General', options: { limitQuantity: true } },
+  },
+  {
+    key: 'guest_list',
+    label: 'Guest list / Free RSVP',
+    subtitle: 'Free entry, approval optional',
+    icon: 'person-add-outline',
+    values: { name: 'Guest List', price: 0, quantity: 100, maxPerOrder: 2, accessArea: 'General', options: { allowTransfers: false } },
+  },
+  {
+    key: 'door',
+    label: 'Door price',
+    subtitle: 'Sold in person at the door',
+    icon: 'storefront-outline',
+    values: { name: 'Door Price', price: 40, quantity: 100, maxPerOrder: 4, accessArea: 'General', options: { availableOnline: false, availableInPerson: true } },
+  },
+  {
+    key: 'donation',
+    label: 'Donation / Supporter',
+    subtitle: 'Optional extra to support the event',
+    icon: 'heart-outline',
+    values: { name: 'Supporter', price: 10, quantity: 1000, maxPerOrder: 10, description: 'Pay a little extra to support the organizers.', options: { absorbFees: true } },
+  },
+];
+
+/** Status chips for a ticket type (organizer cards). */
+export function ticketStatusChips(tt: TicketType): { label: string; tone: 'muted' | 'danger' | 'warning' | 'info' | 'success' }[] {
+  const o = tt.options ?? {};
+  const chips: { label: string; tone: 'muted' | 'danger' | 'warning' | 'info' | 'success' }[] = [];
+  if (o.hidden) chips.push({ label: 'Hidden', tone: 'muted' });
+  if (o.disabled) chips.push({ label: 'Disabled', tone: 'danger' });
+  if (o.markedSoldOut || tt.sold >= tt.quantity) chips.push({ label: 'Sold out', tone: 'danger' });
+  if (o.password) chips.push({ label: 'Password', tone: 'warning' });
+  if (o.requireApproval) chips.push({ label: 'Approval', tone: 'info' });
+  if (o.link) chips.push({ label: 'Linked', tone: 'info' });
+  if (o.waitlist) chips.push({ label: 'Waitlist', tone: 'muted' });
+  const online = o.availableOnline !== false;
+  const door = !!o.availableInPerson;
+  if (online && door) chips.push({ label: 'Online + Door', tone: 'success' });
+  else if (door) chips.push({ label: 'Door only', tone: 'success' });
+  else if (!online) chips.push({ label: 'Not online', tone: 'muted' });
+  return chips;
+}
+
+/** Copy of a ticket type with a fresh id, no sales and "(copy)" suffix. */
+export function duplicateTicketType(tt: TicketType): TicketType {
+  return { ...tt, id: uid('tt'), name: `${tt.name} (copy)`, sold: 0, options: tt.options ? { ...tt.options, link: undefined } : undefined };
+}
+
+export function moveItem<T>(list: T[], index: number, delta: -1 | 1): T[] {
+  const to = index + delta;
+  if (to < 0 || to >= list.length) return list;
+  const next = [...list];
+  const [item] = next.splice(index, 1);
+  next.splice(to, 0, item as T);
+  return next;
+}
+
+export const GUEST_AVATARS =[avatar(5), avatar(9), avatar(16), avatar(25)];
 
 /** Build a publishable EventItem out of the wizard draft. */
 export function draftToEvent(draft: EventDraft, org: Organization | undefined, status: EventStatus, existing?: EventItem): EventItem {
@@ -104,6 +236,7 @@ export function draftToEvent(draft: EventDraft, org: Organization | undefined, s
     showAttendeesPublic: draft.showAttendeesPublic,
     guestList: { ...draft.guestList, capacity: parseInt(draft.guestList.capacity, 10) || 0 },
     status,
+    checkout: draft.checkout ?? existing?.checkout,
     boosted: existing?.boosted || !!draft.boost,
     stats: existing?.stats,
   };

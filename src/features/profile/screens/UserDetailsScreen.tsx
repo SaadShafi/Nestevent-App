@@ -1,13 +1,15 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { EventCard } from '@/components/EventCard';
 import { AppText, Avatar, EmptyState, Header, Icon, Screen } from '@/components/ui';
 import { IMG } from '@/data/images';
-import { findUser } from '@/data/mock';
+import { USER_ATTENDING, findUser } from '@/data/mock';
+import { isEventPast } from '@/lib/eventStatus';
 import { haptic } from '@/lib/haptics';
+import { shareContent } from '@/lib/share';
 import { useAuthStore, useChatStore, useEventsStore, useSocialStore } from '@/store';
 import { colors, fonts, radius } from '@/theme';
 
@@ -18,11 +20,11 @@ import { StatsRow } from '../components/StatsRow';
 
 type Tab = 'posts' | 'events';
 
-/** Two equal-width orange pill tabs (Posts / Events) — the ui-kit SegmentTabs pills don't stretch. */
+/** Two equal-width tabs (Posts / Joined Events); the active one is the orange gradient pill. */
 function HalfTabs({ value, onChange }: { value: Tab; onChange: (t: Tab) => void }) {
   const items: { key: Tab; label: string }[] = [
     { key: 'posts', label: 'Posts' },
-    { key: 'events', label: 'Events' },
+    { key: 'events', label: 'Joined Events' },
   ];
   return (
     <View style={styles.tabs}>
@@ -37,7 +39,8 @@ function HalfTabs({ value, onChange }: { value: Tab; onChange: (t: Tab) => void 
             }}
             accessibilityRole="tab"
             accessibilityState={{ selected: active }}
-            style={[styles.tab, active && styles.tabActive]}>
+            style={styles.tab}>
+            {active ? <LinearGradient colors={['#FB8100', '#DC4600']} style={StyleSheet.absoluteFill} /> : null}
             <AppText variant={active ? 'title' : 'bodyMedium'} color={active ? colors.text : colors.textSecondary}>
               {it.label}
             </AppText>
@@ -79,7 +82,7 @@ function Stars({ rating }: { rating: number }) {
   );
 }
 
-/** Another user's profile: Follow / Message beside the counts, then Posts / Events tabs. */
+/** Another user's profile: Follow / Message beside the counts, then Posts / Joined Events tabs. */
 export function UserDetailsScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -88,20 +91,35 @@ export function UserDetailsScreen() {
   const toggleFollow = useSocialStore((s) => s.toggleFollow);
   const openConversationWith = useChatStore((s) => s.openConversationWith);
   const events = useEventsStore((s) => s.events);
-  const organizations = useEventsStore((s) => s.organizations);
+  const posts = useSocialStore((s) => s.posts);
   const [tab, setTab] = useState<Tab>('posts');
 
   const userId = id ?? 'me';
+
+  // Public posts by this user (organization posts they made on an org's behalf live on the org page).
+  const userPosts = useMemo(
+    () => posts.filter((p) => p.authorId === userId && p.isPublic && !p.organizationId),
+    [posts, userId],
+  );
+
+  // Events the user is attending: upcoming soonest first, then past (most recent first).
+  const { upcoming, past } = useMemo(() => {
+    const ids = USER_ATTENDING[userId] ?? [];
+    const joined = events.filter((e) => ids.includes(e.id));
+    const byDate = (a: { startDate: string }, b: { startDate: string }) =>
+      new Date(a.startDate).getTime() - new Date(b.startDate).getTime();
+    return {
+      upcoming: joined.filter((e) => !isEventPast(e)).sort(byDate),
+      past: joined.filter((e) => isEventPast(e)).sort((a, b) => byDate(b, a)),
+    };
+  }, [events, userId]);
+
   if (userId === 'me') {
     return <Redirect href={role === 'organizer' ? '/(organizer)/(tabs)/profile' : '/(guest)/(tabs)/profile'} />;
   }
 
   const user = findUser(userId);
   const isFollowing = following.includes(user.id);
-
-  const ownedOrgIds = organizations.filter((o) => o.ownerId === user.id).map((o) => o.id);
-  const ownEvents = events.filter((e) => ownedOrgIds.includes(e.organizationId));
-  const userEvents = ownEvents.length ? ownEvents : events.slice(0, 2);
 
   const onFollow = () => {
     isFollowing ? haptic.selection() : haptic.success();
@@ -111,6 +129,15 @@ export function UserDetailsScreen() {
   const onMessage = () => {
     const convId = openConversationWith(user.id);
     router.push(`/messages/${convId}` as never);
+  };
+
+  const onShare = () => {
+    haptic.light();
+    shareContent({
+      title: user.displayName,
+      message: `Check out ${user.displayName} on Nest Event`,
+      url: `https://nest.app/u/${user.id}`,
+    });
   };
 
   const overlay = <Header title="Details" overlay titleColor={colors.white} style={styles.header} />;
@@ -126,6 +153,14 @@ export function UserDetailsScreen() {
                 {user.displayName}
               </AppText>
               {user.verified ? <Icon name="checkmark-circle" size={20} color={colors.primary} /> : null}
+              <Pressable
+                onPress={onShare}
+                accessibilityRole="button"
+                accessibilityLabel="Share profile"
+                style={({ pressed }) => [styles.sharePill, pressed && styles.pressed]}>
+                <Icon name="arrow-redo-outline" size={14} color={colors.text} />
+                <AppText variant="captionMedium">Share</AppText>
+              </Pressable>
             </View>
             {user.title ? (
               <AppText variant="caption" secondary>
@@ -166,13 +201,31 @@ export function UserDetailsScreen() {
 
         <HalfTabs value={tab} onChange={setTab} />
         {tab === 'posts' ? (
-          <PostGrid />
+          userPosts.length ? (
+            <PostGrid posts={userPosts} />
+          ) : (
+            <EmptyState icon="images-outline" title="No posts yet" message={`${user.firstName} hasn't posted anything yet.`} />
+          )
         ) : (
           <View style={styles.events}>
-            {userEvents.length ? (
-              userEvents.map((e) => <EventCard key={e.id} event={e} />)
+            {upcoming.length || past.length ? (
+              <>
+                {upcoming.map((e) => (
+                  <EventCard key={e.id} event={e} />
+                ))}
+                {past.length ? (
+                  <>
+                    <AppText variant="h3" style={[styles.pastTitle, !upcoming.length && styles.pastTitleFirst]}>
+                      Past
+                    </AppText>
+                    {past.map((e) => (
+                      <EventCard key={e.id} event={e} height={400} style={styles.pastCard} />
+                    ))}
+                  </>
+                ) : null}
+              </>
             ) : (
-              <EmptyState icon="calendar-outline" title="No events yet" message="This user hasn't shared any events." />
+              <EmptyState icon="calendar-outline" title="No joined events" message={`${user.firstName} isn't attending any events yet.`} />
             )}
           </View>
         )}
@@ -206,9 +259,21 @@ const styles = StyleSheet.create({
   pillText: { fontFamily: fonts.semibold, fontSize: 14, lineHeight: 18, color: colors.white },
   pressed: { opacity: 0.85 },
   tabs: { flexDirection: 'row', marginTop: 20, gap: 8 },
-  tab: { flex: 1, height: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
-  tabActive: { backgroundColor: colors.primary },
+  tab: { flex: 1, height: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   events: { marginTop: 20 },
+  pastTitle: { marginTop: 8, marginBottom: 12 },
+  pastTitleFirst: { marginTop: 0 },
+  pastCard: { opacity: 0.7 },
+  sharePill: {
+    marginLeft: 'auto',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 12,
+    height: 30,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceHigh,
+  },
 });
 
 export default UserDetailsScreen;

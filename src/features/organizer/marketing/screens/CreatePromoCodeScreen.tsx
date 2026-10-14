@@ -1,10 +1,14 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 
+import { StyleSheet } from 'react-native';
+
 import { Button, DateTimeField, Header, Input, Screen, Select, useToast } from '@/components/ui';
 import type { PromoCode } from '@/data/types';
 import { haptic } from '@/lib/haptics';
-import { useOrganizerStore } from '@/store';
+import { useEventsStore, useOrganizerStore } from '@/store';
+
+import { MarketingEventCard } from '../components/MarketingEventCard';
 
 type DiscountType = PromoCode['discountType'];
 type AppliesTo = 'all' | 'selected';
@@ -21,12 +25,16 @@ const APPLIES_TO: { value: AppliesTo; label: string }[] = [
 const appliesValue = (label: string): AppliesTo => (label === 'All tickets' ? 'all' : 'selected');
 const appliesLabel = (v: AppliesTo) => (v === 'all' ? 'All tickets' : 'Selected ticket types');
 
-/** Create / edit (?id=) a promo code. */
+/** Create / edit (?id=) a promo code. `?eventId=` locks the code to that event (shown on top, no selector). */
 export function CreatePromoCodeScreen() {
   const router = useRouter();
   const toast = useToast();
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, eventId } = useLocalSearchParams<{ id?: string; eventId?: string }>();
   const existing = useOrganizerStore((s) => s.promoCodes.find((p) => p.id === id));
+  const event = useEventsStore((s) => {
+    const target = eventId ?? existing?.eventId;
+    return target ? s.events.find((e) => e.id === target) : undefined;
+  });
   const addPromo = useOrganizerStore((s) => s.addPromo);
   const updatePromo = useOrganizerStore((s) => s.updatePromo);
 
@@ -78,14 +86,15 @@ export function CreatePromoCodeScreen() {
       router.back();
       return;
     }
-    const promo = addPromo({ ...base, eventId: undefined });
+    const promo = addPromo({ ...base, eventId: event?.id });
     toast('Promo code created', 'success');
-    router.replace(`/organizer/marketing/promo-codes/${promo.id}`);
+    router.replace(`/organizer/marketing/promo-codes/${promo.id}${eventId ? `?eventId=${eventId}` : ''}`);
   };
 
   return (
     <Screen scroll keyboard footer={<Button title={existing ? 'Save changes' : 'Create promo'} variant="white" onPress={submit} />}>
       <Header title={existing ? 'Edit Promo Code' : 'Create Promo Code'} />
+      {event ? <MarketingEventCard event={event} style={styles.event} /> : null}
       <Input
         outlined
         label="Code"
@@ -174,3 +183,7 @@ export function CreatePromoCodeScreen() {
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  event: { marginBottom: 16 },
+});

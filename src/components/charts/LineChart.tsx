@@ -15,7 +15,8 @@ type Props = {
   color?: string;
 };
 
-function smoothPath(points: { x: number; y: number }[]) {
+/** Catmull-Rom → cubic Bézier path through the points. */
+export function smoothPath(points: { x: number; y: number }[]) {
   if (points.length < 2) return '';
   let d = `M ${points[0].x} ${points[0].y}`;
   for (let i = 0; i < points.length - 1; i++) {

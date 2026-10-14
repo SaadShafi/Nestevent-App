@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { StyleSheet } from 'react-native';
 
 import { ConfirmDialog, Header, Icon, ListRow, Screen, Toggle, useToast } from '@/components/ui';
+import { useHasOrganization } from '@/features/organizer/organization/hasOrganization';
 import { haptic } from '@/lib/haptics';
 import { requestPushPermission } from '@/lib/notifications';
 import { useAuthStore } from '@/store';
@@ -22,6 +23,10 @@ export function SettingsScreen() {
   const deleteAccount = useAuthStore((s) => s.deleteAccount);
   const becomeOrganizer = useAuthStore((s) => s.becomeOrganizer);
   const setRole = useAuthStore((s) => s.setRole);
+  const setBrowseMode = useAuthStore((s) => s.setBrowseMode);
+  const browseMode = useAuthStore((s) => s.browseMode);
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const hasOrganization = useHasOrganization();
 
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [passwordStep, setPasswordStep] = useState(false);
@@ -56,19 +61,41 @@ export function SettingsScreen() {
     router.replace('/');
   };
 
+  /** Drop the guest/organizer stack under Settings and land on the other role's tabs. */
+  const resetTo = (href: '/(guest)/(tabs)/home' | '/(organizer)/(tabs)/home') => {
+    if (router.canDismiss()) router.dismissAll();
+    router.replace(href);
+  };
+
   const onOrganizerCard = () => {
     if (isOrganizer) {
       setRole('guest');
       toast('Switched to Guest view', 'info');
-      router.replace('/');
+      resetTo('/(guest)/(tabs)/home');
+    } else if (hasOrganization) {
+      // Already set up an organization earlier — switch straight back, no second setup.
+      becomeOrganizer();
+      toast('Switched to Organizer view', 'info');
+      resetTo('/(organizer)/(tabs)/home');
     } else {
       setConfirmOrganizer(true);
     }
   };
 
+  /**
+   * The role stays 'guest' until the organization exists (it flips on Organization Success), so backing out of
+   * Create Organization returns here as a guest instead of leaving a half-organizer account behind.
+   */
   const onBecomeOrganizer = () => {
-    becomeOrganizer();
-    router.replace('/organizer/create-organization' as never);
+    if (browseMode && !isAuthenticated) {
+      // Browsing without an account: sign in / sign up as an organizer first (index → Create Organization).
+      setBrowseMode(false);
+      setRole('organizer');
+      if (router.canDismiss()) router.dismissAll();
+      router.replace('/(auth)/onboarding');
+      return;
+    }
+    router.push('/organizer/create-organization');
   };
 
   return (
@@ -97,7 +124,7 @@ export function SettingsScreen() {
       ) : null}
       <ListRow title="Delete Account" icon="trash-outline" iconBg="transparent" danger onPress={() => setConfirmDelete(true)} />
 
-      <BecomeOrganizerCard mode={isOrganizer ? 'organizer' : 'guest'} onPress={onOrganizerCard} />
+      <BecomeOrganizerCard mode={isOrganizer ? 'organizer' : 'guest'} hasOrganization={hasOrganization} onPress={onOrganizerCard} />
 
       <ConfirmDialog
         visible={confirmDelete}
@@ -117,7 +144,11 @@ export function SettingsScreen() {
         onClose={() => setConfirmOrganizer(false)}
         icon={<Icon name="people" size={56} color={colors.primary} />}
         title="Become an Organizer?"
-        message="You'll set up an organization and unlock event creation, guest management and analytics."
+        message={
+          browseMode && !isAuthenticated
+            ? 'Sign in or create an account, then set up your organization to start hosting events.'
+            : "You'll set up an organization and unlock event creation, guest management and analytics."
+        }
         cancelLabel="Not now"
         confirmLabel="Continue"
         confirmVariant="primary"

@@ -67,6 +67,60 @@ export type TicketType = {
   saleEnds?: string;
   isGuestList?: boolean;
   enabled: boolean;
+  /** Posh-style advanced options, all optional so older data keeps working. */
+  options?: TicketTypeOptions;
+};
+
+/** Gate a ticket type on another ticket type's sales (e.g. Door Price can't be bought until Tier 3 sells out). */
+export type TicketLink = {
+  ticketTypeId: string;
+  mode: 'cant_buy_until' | 'hidden_until';
+  condition: 'sells_out' | 'sales_end';
+};
+
+export type TicketTypeOptions = {
+  /** Ticket groups this type belongs to (e.g. "Early Bird", "Tables"). */
+  groups?: string[];
+  /** Organizer absorbs the service fee instead of passing it to the guest. */
+  absorbFees?: boolean;
+  /** Limit ticket sales period. */
+  salesStart?: string; // ISO
+  salesEnd?: string; // ISO
+  /** Limit ticket validity — tickets stop scanning after this time. */
+  validUntil?: string; // ISO
+  /** Limit purchase quantity toggle; min/max live on minPerOrder/maxPerOrder. */
+  limitQuantity?: boolean;
+  link?: TicketLink;
+  password?: string;
+  hidden?: boolean;
+  /** Keep visible but stop sales. Mirrors !enabled for older code paths. */
+  disabled?: boolean;
+  availableOnline?: boolean;
+  availableInPerson?: boolean;
+  allowTransfers?: boolean;
+  requireApproval?: boolean;
+  markedSoldOut?: boolean;
+  waitlist?: boolean;
+};
+
+export type CustomFee = { id: string; name: string; type: 'fixed' | 'percentage'; amount: number; perTicket: boolean };
+
+export type CheckoutQuestionKind = 'text' | 'single' | 'multi' | 'file';
+
+export type CheckoutQuestion = {
+  id: string;
+  kind: CheckoutQuestionKind;
+  question: string;
+  options: string[]; // single / multi only
+  required: boolean;
+};
+
+/** Event-level checkout setup (Posh "Custom fees / Checkout questions / Confirmation / Terms"). */
+export type CheckoutSettings = {
+  customFees: CustomFee[];
+  questions: CheckoutQuestion[];
+  confirmationMessage: string;
+  termsOfService: string;
 };
 
 export type EventVisibility = 'public' | 'private' | 'invite' | 'password';
@@ -106,7 +160,9 @@ export type EventItem = {
     contactCapture: string;
     marketingConsent: string;
   };
+  /** 'past' is also derived from endDate — use isEventPast() rather than reading this directly. */
   status: EventStatus;
+  checkout?: CheckoutSettings;
   boosted?: boolean;
   stats?: { revenue: number; ticketsSold: number; pageVisits: number };
 };
@@ -163,12 +219,25 @@ export type Order = {
   createdAt: string;
   status: 'paid' | 'refund_requested' | 'refunded' | 'declined';
   refundReason?: string;
+  /** Service + custom fees charged on top of the subtotal. */
+  fees?: number;
+  /** Checkout question id → answer (text, selected option(s) or uploaded file name). */
+  answers?: Record<string, unknown>;
+  termsAccepted?: boolean;
+  /** Contains a ticket type that requires organizer approval. */
+  needsApproval?: boolean;
   ticketIds: string[];
 };
+
+export type MediaKind = 'image' | 'video';
 
 export type Post = {
   id: string;
   authorId: string;
+  /** Set when an organizer posts on behalf of one of their organizations. */
+  organizationId?: string;
+  /** Parallel to media; missing entries are images. */
+  mediaKinds?: MediaKind[];
   eventId?: string; // verified event post
   media: string[];
   caption: string;
@@ -181,6 +250,17 @@ export type Post = {
   createdAt: string;
   likedByMe?: boolean;
   savedByMe?: boolean;
+  editedAt?: string;
+};
+
+export type Review = {
+  id: string;
+  eventId: string;
+  authorId: string; // 'me' or user id
+  rating: number; // 1-5
+  text: string;
+  anonymous: boolean;
+  createdAt: string;
 };
 
 export type Comment = {
@@ -261,18 +341,34 @@ export type PromoCode = {
   eventId?: string;
 };
 
+/** Where a tracking link will be shared — external channels only (on-platform traffic is already attributed). */
+export type TrackingSource =
+  | 'instagram'
+  | 'tiktok'
+  | 'snapchat'
+  | 'facebook'
+  | 'x'
+  | 'youtube'
+  | 'email'
+  | 'sms'
+  | 'website'
+  | 'influencer'
+  | 'qr'
+  | 'other';
+
+/** Tracking links always belong to one event and point at that event's page. */
 export type TrackingLink = {
   id: string;
-  campaign: string;
+  name: string; // e.g. "Instagram Story"
+  source: TrackingSource;
   eventId: string;
-  promoter: string;
-  destination: string;
   url: string;
   createdAt: string;
+  lastActivityAt?: string;
   clicks: number;
-  sales: number;
+  sales: number; // tickets sold through the link
   revenue: number;
-  conversion: number;
+  conversion: number; // %
 };
 
 export type SmsBlast = {

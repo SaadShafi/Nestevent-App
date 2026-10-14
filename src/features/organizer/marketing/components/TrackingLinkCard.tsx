@@ -1,39 +1,71 @@
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
-import { AppText, Button, IconButton } from '@/components/ui';
+import { AppText, Icon, IconButton } from '@/components/ui';
 import type { TrackingLink } from '@/data/types';
-import { formatCurrency, formatNumericDate } from '@/lib/format';
+import { formatCurrency } from '@/lib/format';
+import { haptic } from '@/lib/haptics';
 import { colors, radius } from '@/theme';
 
 import { formatNumber } from '../../utils';
+import { TRACKING_SOURCES, TrackingSourceLogo } from './TrackingSourceLogo';
 
-type Props = { link: TrackingLink; onCopy: () => void; onMore: () => void };
+type Props = {
+  link: TrackingLink;
+  onCopy: () => void;
+  onMore: () => void;
+  /** Tapping the card opens Link Performance (list only). */
+  onPress?: () => void;
+  /** Shows a pencil next to the name (Link Performance header card). */
+  onRename?: () => void;
+};
 
-/** Tracking link card: initials badge, campaign + url + created, Copy link / more, 4-column stats. */
-export function TrackingLinkCard({ link, onCopy, onMore }: Props) {
-  const initials = link.campaign.replace(/^DJ-/i, '').slice(0, 2).toUpperCase();
+/** Tracking link card: source logo, name + channel, url + Copy Link, ··· menu, Clicks / Sales / Revenue / Conversion. */
+export function TrackingLinkCard({ link, onCopy, onMore, onPress, onRename }: Props) {
   return (
-    <View style={styles.card}>
+    <Pressable
+      disabled={!onPress}
+      onPress={() => {
+        haptic.light();
+        onPress?.();
+      }}
+      style={({ pressed }) => [styles.card, pressed && styles.pressed]}>
       <View style={styles.top}>
-        <View style={styles.badge}>
-          <AppText variant="h3" color={colors.primary}>
-            {initials}
-          </AppText>
-        </View>
+        <TrackingSourceLogo source={link.source} size={50} />
         <View style={styles.flex}>
-          <AppText variant="h3" numberOfLines={1}>
-            {link.campaign}
+          <View style={styles.nameRow}>
+            <AppText variant="h3" numberOfLines={1} style={styles.shrink}>
+              {link.name}
+            </AppText>
+            {onRename ? (
+              <Pressable onPress={onRename} hitSlop={10} accessibilityLabel="Rename tracking link">
+                <Icon name="pencil" size={15} color={colors.text} />
+              </Pressable>
+            ) : null}
+          </View>
+          <AppText variant="caption" secondary>
+            {TRACKING_SOURCES[link.source].group}
           </AppText>
-          <AppText variant="caption" secondary numberOfLines={1}>
-            {link.url}
-          </AppText>
-          <AppText variant="caption" muted>
-            Created: {formatNumericDate(link.createdAt)}
-          </AppText>
+          <View style={styles.urlRow}>
+            <AppText variant="caption" secondary numberOfLines={1} style={styles.shrink}>
+              {link.url}
+            </AppText>
+            <Pressable onPress={onCopy} hitSlop={6} style={({ pressed }) => [styles.copy, pressed && styles.pressed]}>
+              <AppText variant="captionMedium" style={styles.copyText}>
+                Copy Link
+              </AppText>
+            </Pressable>
+          </View>
         </View>
-        <Button title="Copy link" variant="white" size="sm" fullWidth={false} onPress={onCopy} />
-        <IconButton name="ellipsis-horizontal" size={32} iconSize={18} backgroundColor="transparent" onPress={onMore} accessibilityLabel="More" />
       </View>
+      <IconButton
+        name="ellipsis-horizontal"
+        size={30}
+        iconSize={18}
+        backgroundColor="transparent"
+        onPress={onMore}
+        accessibilityLabel="More options"
+        style={styles.more}
+      />
       <View style={styles.stats}>
         <Stat value={formatNumber(link.clicks)} label="Clicks" />
         <View style={styles.sep} />
@@ -43,14 +75,16 @@ export function TrackingLinkCard({ link, onCopy, onMore }: Props) {
         <View style={styles.sep} />
         <Stat value={`${link.conversion.toFixed(1)}%`} label="Conversion" />
       </View>
-    </View>
+    </Pressable>
   );
 }
 
 function Stat({ value, label }: { value: string; label: string }) {
   return (
     <View style={styles.stat}>
-      <AppText variant="title">{value}</AppText>
+      <AppText variant="title" numberOfLines={1} adjustsFontSizeToFit>
+        {value}
+      </AppText>
       <AppText variant="caption" muted>
         {label}
       </AppText>
@@ -59,18 +93,32 @@ function Stat({ value, label }: { value: string; label: string }) {
 }
 
 const styles = StyleSheet.create({
-  card: { backgroundColor: colors.surface, borderRadius: radius.xl, padding: 16, marginBottom: 12, gap: 16 },
-  top: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  flex: { flex: 1, gap: 2 },
-  badge: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: 'rgba(255,107,0,0.18)',
-    alignItems: 'center',
-    justifyContent: 'center',
+  card: {
+    backgroundColor: colors.bgElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    padding: 14,
+    marginBottom: 12,
+    gap: 16,
   },
+  pressed: { opacity: 0.85 },
+  top: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingRight: 24 },
+  flex: { flex: 1, gap: 1 },
+  shrink: { flexShrink: 1 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  urlRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  copy: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.bg,
+    borderRadius: radius.pill,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  copyText: { fontSize: 10, lineHeight: 14 },
+  more: { position: 'absolute', top: 4, right: 4 },
   stats: { flexDirection: 'row', alignItems: 'center' },
-  stat: { flex: 1, gap: 2 },
-  sep: { width: StyleSheet.hairlineWidth, height: 30, backgroundColor: colors.border, marginRight: 12 },
+  stat: { flex: 1, gap: 2, alignItems: 'center' },
+  sep: { width: StyleSheet.hairlineWidth, height: 26, backgroundColor: colors.border },
 });

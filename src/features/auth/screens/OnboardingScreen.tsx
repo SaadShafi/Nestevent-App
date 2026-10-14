@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText, Button } from '@/components/ui';
 import { IMG } from '@/data/images';
 import { haptic } from '@/lib/haptics';
+import { hasOrganizationNow } from '@/features/organizer/organization/hasOrganization';
 import { useAuthStore } from '@/store';
 import { colors, fonts } from '@/theme';
 
@@ -78,7 +79,7 @@ export function OnboardingScreen() {
   const { role, hasSeenWalkthrough, socialSignIn, setBrowseMode } = useAuthStore();
 
   const afterSocial = () => {
-    if (role === 'organizer') router.replace('/organizer/create-organization');
+    if (role === 'organizer') router.replace(hasOrganizationNow() ? '/(organizer)/(tabs)/home' : '/organizer/create-organization');
     else router.replace('/(guest)/(tabs)/home');
   };
 
@@ -121,7 +122,11 @@ export function OnboardingScreen() {
       <View style={[styles.top, { paddingTop: insets.top + 8 }]}>
         <Wordmark />
         <AppText variant="bodyMedium" style={styles.tagline}>
-          Discover events. Meet your people.{'\n'}Make memories
+          {role === 'organizer' ? (
+            <>Host events. Sell tickets.{'\n'}Grow your crowd.</>
+          ) : (
+            <>Discover events. Meet your people.{'\n'}Make memories.</>
+          )}
         </AppText>
       </View>
 

@@ -1,11 +1,12 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { EventCard } from '@/components/EventCard';
-import { useAppDrawer } from '@/components/navigation/AppDrawer';
-import { Button, ConfirmDialog, EmptyState, Icon, Screen, SegmentTabs, useToast } from '@/components/ui';
+import { AppText, Button, ConfirmDialog, EmptyState, Icon, Screen, SegmentTabs, useToast } from '@/components/ui';
+import type { EventItem } from '@/data/types';
 import { useMyEvents, useMyOrganizations } from '@/features/organizer/hooks';
+import { isEventPast } from '@/lib/eventStatus';
 import { haptic } from '@/lib/haptics';
 import { useOrganizerStore } from '@/store';
 import { colors, layout } from '@/theme';
@@ -33,7 +34,6 @@ export function OrganizerHomeScreen() {
   const router = useRouter();
   const toast = useToast();
   const params = useLocalSearchParams<{ tab?: string }>();
-  const { drawer } = useAppDrawer();
 
   const events = useMyEvents();
   const organizations = useMyOrganizations();
@@ -49,6 +49,16 @@ export function OrganizerHomeScreen() {
 
   const pendingDelete = team.find((m) => m.id === deleteId);
 
+  // Completed events sit in their own "Past Events" section under the current ones (drafts stay current).
+  const [currentEvents, pastEvents] = useMemo(() => {
+    const current: EventItem[] = [];
+    const past: EventItem[] = [];
+    events.forEach((e) => (e.status !== 'draft' && isEventPast(e) ? past : current).push(e));
+    return [current, past];
+  }, [events]);
+
+  const openEvent = (e: EventItem) => router.push(`/organizer/event/${e.id}`);
+
   return (
     <Screen padded={false} withTabBar scroll edges={[]} header={<DashboardHeader />}>
 
@@ -59,9 +69,21 @@ export function OrganizerHomeScreen() {
           events.length === 0 ? (
             <EmptyState icon="calendar-outline" title="No events yet" message="Tap + to create your first event." />
           ) : (
-            events.map((e) => (
-              <EventCard key={e.id} event={e} favoritable={false} onPress={() => router.push(`/organizer/event/${e.id}`)} />
-            ))
+            <>
+              {currentEvents.map((e) => (
+                <EventCard key={e.id} event={e} favoritable={false} onPress={() => openEvent(e)} />
+              ))}
+              {pastEvents.length ? (
+                <>
+                  <AppText variant="h3" style={styles.sectionTitle}>
+                    Past Events
+                  </AppText>
+                  {pastEvents.map((e) => (
+                    <EventCard key={e.id} event={e} favoritable={false} onPress={() => openEvent(e)} />
+                  ))}
+                </>
+              ) : null}
+            </>
           )
         ) : null}
 
@@ -121,7 +143,6 @@ export function OrganizerHomeScreen() {
           toast('Team member removed', 'success');
         }}
       />
-      {drawer}
     </Screen>
   );
 }
@@ -130,4 +151,5 @@ const styles = StyleSheet.create({
   tabs: { paddingHorizontal: layout.screenPadding, paddingVertical: 16 },
   body: { paddingHorizontal: layout.screenPadding },
   addTeam: { marginTop: 4 },
+  sectionTitle: { marginTop: 8, marginBottom: 12 },
 });

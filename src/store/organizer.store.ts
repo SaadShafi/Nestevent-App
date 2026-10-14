@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
 import { BANK_ACCOUNTS, BOOSTS, PROMO_CODES, SMS_BLASTS, TEAM, TRACKING_LINKS, TRANSACTIONS } from '@/data/mock';
-import type { BankAccount, Boost, PromoCode, SmsBlast, TeamMember, TrackingLink, Transaction } from '@/data/types';
+import type { BankAccount, Boost, CheckoutSettings, PromoCode, SmsBlast, TeamMember, TrackingLink, Transaction } from '@/data/types';
 import { uid } from '@/lib/format';
 import { zustandStorage } from '@/lib/storage';
 
@@ -32,7 +32,10 @@ export type EventDraft = {
   guestList: { enabled: boolean; capacity: string; eligibility: string; contactCapture: string; marketingConsent: string };
   boost: { duration: string; budget: string; start: string } | null;
   showAttendeesPublic: boolean;
+  checkout: CheckoutSettings;
 };
+
+export const emptyCheckout = (): CheckoutSettings => ({ customFees: [], questions: [], confirmationMessage: '', termsOfService: '' });
 
 export const emptyDraft = (): EventDraft => ({
   id: uid('ev'),
@@ -65,6 +68,7 @@ export const emptyDraft = (): EventDraft => ({
   },
   boost: null,
   showAttendeesPublic: true,
+  checkout: emptyCheckout(),
 });
 
 type OrganizerState = {
@@ -90,14 +94,16 @@ type OrganizerState = {
   togglePromo: (id: string) => void;
   updatePromo: (p: PromoCode) => void;
 
-  addTrackingLink: (l: Omit<TrackingLink, 'id' | 'url' | 'createdAt' | 'clicks' | 'sales' | 'revenue' | 'conversion'>) => TrackingLink;
+  addTrackingLink: (l: Pick<TrackingLink, 'name' | 'source' | 'eventId'>) => TrackingLink;
+  updateTrackingLink: (id: string, patch: Partial<Pick<TrackingLink, 'name' | 'source'>>) => void;
 
   addSmsBlast: (b: Omit<SmsBlast, 'id' | 'sentAt' | 'status'>) => void;
   addBoost: (b: Omit<Boost, 'id' | 'createdAt' | 'status'>) => void;
 
   addBankAccount: (holder: string, number: string, extra?: { bankName?: string; routing?: string; isDefault?: boolean }) => void;
   removeBankAccount: (id: string) => void;
-  removeTrackingLink: (id: string) => void;
+  /** Only links that have not generated sales can be deleted; returns false when refused. */
+  removeTrackingLink: (id: string) => boolean;
   setDefaultBank: (id: string) => void;
   requestDeposit: (amount: number) => void;
   withdraw: (amount: number) => void;
@@ -105,7 +111,7 @@ type OrganizerState = {
 
 export const useOrganizerStore = create<OrganizerState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       team: TEAM,
       promoCodes: PROMO_CODES,
       trackingLinks: TRACKING_LINKS,
@@ -145,6 +151,7 @@ export const useOrganizerStore = create<OrganizerState>()(
             ticketTypes: e.ticketTypes,
             guestList: { ...e.guestList, capacity: String(e.guestList.capacity) },
             showAttendeesPublic: e.showAttendeesPublic,
+            checkout: e.checkout ?? emptyCheckout(),
           },
         }),
 
@@ -161,7 +168,7 @@ export const useOrganizerStore = create<OrganizerState>()(
       updatePromo: (p) => set((s) => ({ promoCodes: s.promoCodes.map((x) => (x.id === p.id ? p : x)) })),
 
       addTrackingLink: (l) => {
-        const slug = l.campaign.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+        const slug = l.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || l.source;
         const link: TrackingLink = {
           ...l,
           id: uid('tl'),
@@ -175,6 +182,8 @@ export const useOrganizerStore = create<OrganizerState>()(
         set((s) => ({ trackingLinks: [link, ...s.trackingLinks] }));
         return link;
       },
+      updateTrackingLink: (id, patch) =>
+        set((s) => ({ trackingLinks: s.trackingLinks.map((l) => (l.id === id ? { ...l, ...patch } : l)) })),
 
       addSmsBlast: (b) =>
         set((s) => ({ smsBlasts: [{ ...b, id: uid('s'), sentAt: new Date().toISOString(), status: 'active' }, ...s.smsBlasts] })),
@@ -197,7 +206,12 @@ export const useOrganizerStore = create<OrganizerState>()(
           if (rest.length && !rest.some((b) => b.isDefault)) rest[0] = { ...rest[0], isDefault: true };
           return { bankAccounts: rest };
         }),
-      removeTrackingLink: (id) => set((s) => ({ trackingLinks: s.trackingLinks.filter((l) => l.id !== id) })),
+      removeTrackingLink: (id) => {
+        const link = get().trackingLinks.find((l) => l.id === id);
+        if (!link || link.sales > 0) return false;
+        set((s) => ({ trackingLinks: s.trackingLinks.filter((l) => l.id !== id) }));
+        return true;
+      },
       setDefaultBank: (id) => set((s) => ({ bankAccounts: s.bankAccounts.map((b) => ({ ...b, isDefault: b.id === id })) })),
       requestDeposit: (amount) =>
         set((s) => ({
@@ -215,6 +229,19 @@ export const useOrganizerStore = create<OrganizerState>()(
           ],
         })),
     }),
-    { name: 'nest.organizer', storage: zustandStorage },
+    {
+      name: 'nest.organizer',
+      storage: zustandStorage,
+      version: 1,
+      // v1: tracking links became event-scoped {name, source}; the draft gained checkout settings.
+      migrate: (persisted, version) => {
+        const s = persisted as OrganizerState;
+        if (version < 1 && s) {
+          s.trackingLinks = TRACKING_LINKS;
+          s.draft = { ...emptyDraft(), ...s.draft, checkout: s.draft?.checkout ?? emptyCheckout() };
+        }
+        return s;
+      },
+    },
   ),
 );

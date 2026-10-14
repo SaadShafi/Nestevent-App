@@ -5,6 +5,7 @@ import { Platform, StyleSheet, View } from 'react-native';
 
 import { AppText, Avatar, Button, Icon } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
+import { hasOrganizationNow } from '@/features/organizer/organization/hasOrganization';
 import { useAuthStore } from '@/store';
 import { colors, radius } from '@/theme';
 
@@ -25,7 +26,7 @@ export function RegisterSuccessScreen() {
 
   const start = () => {
     haptic.success();
-    if (role === 'organizer') router.replace('/organizer/create-organization');
+    if (role === 'organizer') router.replace(hasOrganizationNow() ? '/(organizer)/(tabs)/home' : '/organizer/create-organization');
     else router.replace('/(guest)/(tabs)/home');
   };
 

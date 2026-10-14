@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
-import type { CartLine, DeliveryAddress, PaymentMethod } from '@/data/types';
+import type { CartLine, DeliveryAddress, EventItem, PaymentMethod, TicketType } from '@/data/types';
 import { zustandStorage } from '@/lib/storage';
 
 export const TAX_RATE = 0.0102; // matches "$2.55 tax on $250" in Figma
@@ -96,4 +96,75 @@ export function cartTotals(lines: CartLine[], priceOf: (ttId: string) => number,
   const tax = +((subtotal - discountAmt) * TAX_RATE).toFixed(2);
   const total = +(subtotal - discountAmt + tax).toFixed(2);
   return { quantity, subtotal, discountAmt, tax, total };
+}
+
+/** Nest service fee on paid tickets: 10% + $1.29 per ticket (free tickets carry no fee). */
+export const SERVICE_FEE_RATE = 0.1;
+export const SERVICE_FEE_FIXED = 1.29;
+
+export const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Per-ticket service fee for a ticket price, before any absorb-fees decision. */
+export function serviceFeeFor(price: number) {
+  return price > 0 ? round2(price * SERVICE_FEE_RATE + SERVICE_FEE_FIXED) : 0;
+}
+
+/** Service fee the guest actually pays for one ticket (0 when the organizer absorbs fees). */
+export function guestServiceFee(tt: TicketType) {
+  return tt.options?.absorbFees ? 0 : serviceFeeFor(tt.price);
+}
+
+/** "What guests see" — ticket price plus the passed-on service fee. */
+export function displayPrice(tt: TicketType) {
+  return round2(tt.price + guestServiceFee(tt));
+}
+
+export type FeeLine = { id: string; name: string; amount: number };
+
+export type OrderTotals = {
+  quantity: number;
+  subtotal: number;
+  discountAmt: number;
+  serviceFee: number;
+  customFees: FeeLine[];
+  tax: number;
+  total: number;
+};
+
+/**
+ * Event-aware totals: ticket subtotal, promo discount, Nest service fee (skipped for absorb-fee tickets),
+ * organizer custom fees (fixed per paid ticket / per paid order, or a percentage of the subtotal) and tax.
+ */
+export function orderTotals(event: Pick<EventItem, 'ticketTypes' | 'checkout'> | undefined, lines: CartLine[], discount = 0): OrderTotals {
+  const types = new Map((event?.ticketTypes ?? []).map((t) => [t.id, t]));
+  let quantity = 0;
+  let paidQty = 0;
+  let subtotal = 0;
+  let serviceFee = 0;
+  lines.forEach((l) => {
+    const tt = types.get(l.ticketTypeId);
+    if (!tt) return;
+    quantity += l.qty;
+    subtotal += l.qty * tt.price;
+    serviceFee += l.qty * guestServiceFee(tt);
+    if (tt.price > 0) paidQty += l.qty;
+  });
+  subtotal = round2(subtotal);
+  serviceFee = round2(serviceFee);
+  const discountAmt = round2(subtotal * discount);
+
+  const customFees: FeeLine[] = [];
+  (event?.checkout?.customFees ?? []).forEach((f) => {
+    let amount = 0;
+    if (f.type === 'percentage') amount = (subtotal - discountAmt) * (f.amount / 100);
+    else if (f.perTicket) amount = f.amount * paidQty;
+    else amount = paidQty > 0 ? f.amount : 0;
+    amount = round2(amount);
+    if (amount > 0) customFees.push({ id: f.id, name: f.name, amount });
+  });
+  const customTotal = customFees.reduce((n, f) => n + f.amount, 0);
+
+  const tax = round2((subtotal - discountAmt) * TAX_RATE);
+  const total = round2(subtotal - discountAmt + serviceFee + customTotal + tax);
+  return { quantity, subtotal, discountAmt, serviceFee, customFees, tax, total };
 }

@@ -1,15 +1,19 @@
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { EventCard } from '@/components/EventCard';
 import { TabHeader, useAppDrawer } from '@/components/navigation/AppDrawer';
-import { Button, EmptyState, IconButton, Screen, SegmentTabs } from '@/components/ui';
+import { AppText, Button, EmptyState, Icon, IconButton, Screen, SegmentTabs } from '@/components/ui';
 import type { EventItem } from '@/data/types';
+import { isEventPast } from '@/lib/eventStatus';
 import { haptic } from '@/lib/haptics';
-import { useAuthStore, useEventsStore, useTicketsStore } from '@/store';
+import { useAuthStore, useEventsStore, useReviewsStore, useTicketsStore } from '@/store';
+import { colors, radius } from '@/theme';
 
+import { inboxPath } from '../../chat/utils';
 import { tabPath } from '../../home/utils';
+import { STAR_ON } from '../../reviews/components/StarRating';
 
 type Tab = 'upcoming' | 'past';
 const TABS: { key: Tab; label: string }[] = [
@@ -24,12 +28,12 @@ export function MyTicketsScreen() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const myTickets = useTicketsStore((s) => s.myTickets);
   const events = useEventsStore((s) => s.events);
+  const reviews = useReviewsStore((s) => s.reviews);
   const [tab, setTab] = useState<Tab>('upcoming');
 
   const isBrowse = browseMode && !isAuthenticated;
 
   const rows = useMemo(() => {
-    const now = Date.now();
     const seen = new Set<string>();
     const out: { event: EventItem }[] = [];
     myTickets.forEach((t) => {
@@ -37,10 +41,12 @@ export function MyTicketsScreen() {
       const event = events.find((e) => e.id === t.eventId);
       if (!event) return;
       seen.add(t.eventId);
-      const upcoming = new Date(event.startDate).getTime() >= now;
-      if ((tab === 'upcoming') === upcoming) out.push({ event });
+      // Ended events move to Past by date, whatever their stored status says.
+      if ((tab === 'past') === isEventPast(event)) out.push({ event });
     });
-    return out;
+    // Upcoming: soonest first. Past: most recent first.
+    const dir = tab === 'upcoming' ? 1 : -1;
+    return out.sort((a, b) => dir * (new Date(a.event.startDate).getTime() - new Date(b.event.startDate).getTime()));
   }, [myTickets, events, tab]);
 
   const header = (
@@ -49,7 +55,7 @@ export function MyTicketsScreen() {
       right={
         <>
           <IconButton name="search-outline" onPress={() => router.push(tabPath('search'))} accessibilityLabel="Search" />
-          <IconButton name="chatbubble-ellipses-outline" onPress={() => router.push('/messages')} accessibilityLabel="Messages" />
+          <IconButton name="chatbubble-ellipses-outline" onPress={() => router.navigate(inboxPath() as never)} accessibilityLabel="Messages" />
         </>
       }
     />
@@ -79,16 +85,49 @@ export function MyTicketsScreen() {
           message={tab === 'upcoming' ? 'Grab a ticket from an event to see it here.' : 'Events you attended will show up here.'}
         />
       ) : (
-        rows.map(({ event }) => (
-          <EventCard
-            key={event.id}
-            event={event}
-            onPress={() => {
-              haptic.light();
-              router.push(`/event/${event.id}`);
-            }}
-          />
-        ))
+        rows.map(({ event }) => {
+          const open = () => {
+            haptic.light();
+            router.push(`/event/${event.id}`);
+          };
+          if (tab === 'upcoming') return <EventCard key={event.id} event={event} onPress={open} />;
+          const myReview = reviews.find((r) => r.eventId === event.id && r.authorId === 'me');
+          return (
+            <View key={event.id} style={styles.pastItem}>
+              <View>
+                <EventCard event={event} onPress={open} height={400} style={styles.pastCard} />
+                <View style={styles.endedChip} pointerEvents="none">
+                  <Icon name="checkmark-done" size={14} color={colors.white} />
+                  <AppText variant="captionMedium">Ended</AppText>
+                </View>
+              </View>
+              {myReview ? (
+                <Pressable
+                  onPress={() => {
+                    haptic.light();
+                    router.push({ pathname: '/event/[id]/reviews', params: { id: event.id } });
+                  }}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [styles.reviewed, pressed && styles.pressed]}>
+                  <AppText variant="bodyMedium">View your review</AppText>
+                  <View style={styles.reviewedRating}>
+                    <Icon name="star" size={16} color={STAR_ON} />
+                    <AppText variant="title">{myReview.rating}</AppText>
+                    <Icon name="chevron-forward" size={16} color={colors.textSecondary} />
+                  </View>
+                </Pressable>
+              ) : (
+                <Button
+                  title="Leave a Review"
+                  variant="white"
+                  size="md"
+                  left={<Icon name="star-outline" size={18} color={colors.textInverse} />}
+                  onPress={() => router.push({ pathname: '/event/[id]/review', params: { id: event.id } })}
+                />
+              )}
+            </View>
+          );
+        })
       )}
       {drawer}
     </Screen>
@@ -98,4 +137,31 @@ export function MyTicketsScreen() {
 const styles = StyleSheet.create({
   tabs: { marginBottom: 16 },
   center: { alignItems: 'center', paddingTop: 40 },
+  pastItem: { marginBottom: 24, gap: 10 },
+  pastCard: { marginBottom: 0, opacity: 0.6 },
+  endedChip: {
+    position: 'absolute',
+    top: 18,
+    left: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
+  },
+  reviewed: {
+    height: 46,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+  },
+  reviewedRating: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  pressed: { opacity: 0.8 },
 });

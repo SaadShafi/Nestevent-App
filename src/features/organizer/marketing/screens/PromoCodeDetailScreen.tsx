@@ -7,10 +7,11 @@ import { useMyEvents } from '@/features/organizer/hooks';
 import { formatCurrency } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { shareContent } from '@/lib/share';
-import { useOrganizerStore } from '@/store';
+import { useEventsStore, useOrganizerStore } from '@/store';
 import { colors, radius } from '@/theme';
 
 import { StatsRow } from '../../components/StatsRow';
+import { MarketingEventCard } from '../components/MarketingEventCard';
 import { promoDiscountLabel } from '../components/PromoCard';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -23,12 +24,14 @@ function schedule(starts: string, expires: string) {
   return `${MONTHS[s.getMonth()]} ${s.getDate()} – ${MONTHS[e.getMonth()]} ${e.getDate()}`;
 }
 
-/** Promo Code Detail: stats, eligibility / schedule / usage, edit + pause, event assignment. */
+/** Promo Code Detail: stats, eligibility / schedule / usage, edit + pause, event assignment (or the fixed event). */
 export function PromoCodeDetailScreen() {
   const router = useRouter();
   const toast = useToast();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, eventId } = useLocalSearchParams<{ id: string; eventId?: string }>();
   const promo = useOrganizerStore((s) => s.promoCodes.find((p) => p.id === id));
+  // Opened from an event's promo list → the event is fixed, so show it instead of the selector.
+  const lockedEvent = useEventsStore((s) => (eventId ? s.events.find((e) => e.id === eventId) : undefined));
   const togglePromo = useOrganizerStore((s) => s.togglePromo);
   const updatePromo = useOrganizerStore((s) => s.updatePromo);
   const events = useMyEvents();
@@ -89,7 +92,7 @@ export function PromoCodeDetailScreen() {
           variant="surface"
           size="sm"
           fullWidth={false}
-          onPress={() => router.push(`/organizer/marketing/promo-codes/create?id=${promo.id}`)}
+          onPress={() => router.push(`/organizer/marketing/promo-codes/create?id=${promo.id}${lockedEvent ? `&eventId=${lockedEvent.id}` : ''}`)}
         />
         <Button
           title={promo.active ? 'Pause promo' : 'Resume promo'}
@@ -104,20 +107,26 @@ export function PromoCodeDetailScreen() {
         />
       </View>
 
-      <AppText variant="label" style={styles.selectLabel}>
-        Select Event
-      </AppText>
-      <Select
-        options={eventOptions}
-        value={promo.eventId ?? null}
-        placeholder="Select event"
-        sheetTitle="Assign to event"
-        onChange={(eventId) => {
-          updatePromo({ ...promo, eventId });
-          haptic.selection();
-          toast('Promo assigned to event', 'success');
-        }}
-      />
+      {lockedEvent ? (
+        <MarketingEventCard event={lockedEvent} />
+      ) : (
+        <>
+          <AppText variant="label" style={styles.selectLabel}>
+            Select Event
+          </AppText>
+          <Select
+            options={eventOptions}
+            value={promo.eventId ?? null}
+            placeholder="Select event"
+            sheetTitle="Assign to event"
+            onChange={(eventId) => {
+              updatePromo({ ...promo, eventId });
+              haptic.selection();
+              toast('Promo assigned to event', 'success');
+            }}
+          />
+        </>
+      )}
     </Screen>
   );
 }

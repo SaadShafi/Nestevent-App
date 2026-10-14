@@ -1,14 +1,14 @@
-import { useRouter } from 'expo-router';
-import { useState, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { AppText, Avatar, ConfirmDialog, IconButton } from '@/components/ui';
+import { AppText, Avatar, IconButton } from '@/components/ui';
 import { useAuthStore } from '@/store';
 
-import { SideDrawer } from './SideDrawer';
+import { useDrawerApi } from './SideDrawer';
 
 /**
- * Hamburger drawer + logout confirmation, shared by every tab screen.
+ * Side menu shared by every tab screen. The drawer itself (and its logout confirmation) is rendered once by
+ * <DrawerHost> in the root layout; `drawer` is kept for existing call sites and renders nothing.
  *
  *   const { openDrawer, drawer } = useAppDrawer();
  *   ...
@@ -16,30 +16,8 @@ import { SideDrawer } from './SideDrawer';
  *   {drawer}
  */
 export function useAppDrawer() {
-  const router = useRouter();
-  const signOut = useAuthStore((s) => s.signOut);
-  const [open, setOpen] = useState(false);
-  const [confirm, setConfirm] = useState(false);
-
-  const drawer = (
-    <>
-      <SideDrawer visible={open} onClose={() => setOpen(false)} onLogout={() => setConfirm(true)} />
-      <ConfirmDialog
-        visible={confirm}
-        onClose={() => setConfirm(false)}
-        placement="bottom"
-        title="Logout"
-        message="Are you sure you want to log out?"
-        confirmLabel="Yes Logout"
-        onConfirm={() => {
-          signOut();
-          router.replace('/');
-        }}
-      />
-    </>
-  );
-
-  return { openDrawer: () => setOpen(true), drawer };
+  const { openDrawer } = useDrawerApi();
+  return { openDrawer, drawer: null };
 }
 
 /**
