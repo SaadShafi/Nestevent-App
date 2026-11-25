@@ -1,0 +1,36 @@
+# 879:14022 Add Custom Fee 375x812
+frame 'StatusBar' x=-1 y=-1 w=375 h=47
+  frame 'Notch' x=101 y=-1 w=172 h=32
+  frame 'Left Side' x=24 y=13 w=54 h=21
+    instance '_StatusBar-time' x=49 y=27 w=54 h=21
+  frame 'Right Side' x=273 y=18 w=77 h=13
+    instance '_StatusBar-battery' x=597 y=37 w=27 h=13
+    vector 'Icon / Mobile Signal' x=547 y=38 w=18 h=12
+instance 'Tab 2' x=16 y=53 w=341 h=38
+frame 'Frame 2147240684' x=16 y=112 w=343 h=446
+  frame 'Group 1686555937' x=16 y=112 w=343 h=81
+    text 'Ticket Type to Be Controlled' x=16 y=112 w=170 h=16
+    frame 'Group 1686555298' x=16 y=138 w=343 h=55
+      frame 'Auto Complete Textfield' x=16 y=164 w=343 h=55
+        vector 'Vector' x=333 y=217 w=8 h=4
+        text 'Tier 3 Tickets' x=36 y=209 w=81 h=16
+  frame 'Group 1686555620' x=16 y=219 w=343 h=81
+    text 'Dependency On' x=16 y=326 w=99 h=16
+    frame 'Group 1686555298' x=16 y=352 w=343 h=55
+      frame 'Auto Complete Textfield' x=16 y=485 w=343 h=55
+        vector 'Vector' x=333 y=645 w=8 h=4
+        text 'Door Price Tickets' x=36 y=637 w=114 h=16
+  frame 'Group 1686555934' x=16 y=326 w=341 h=87
+    text 'Condition' x=16 y=540 w=59 h=16
+    frame 'Frame 2147240651' x=16 y=572 w=341 h=55
+      frame 'Frame 1290' x=16 y=572 w=167 h=55
+        text 'Sells Out' x=31 y=591 w=58 h=17
+        frame 'Group 324' x=150 y=590 w=18 h=18
+      frame 'Frame 1308' x=193 y=572 w=165 h=55
+        text 'Can't Buy Until' x=207 y=592 w=94 h=16
+        frame 'Group 324' x=324 y=590 w=18 h=18
+  frame 'Frame 2147240646' x=16 y=439 w=343 h=119
+    frame 'Frame 2147240682' x=31 y=454 w=313 h=89
+      frame 'bx:lock-open-alt' x=31 y=454 w=18 h=18
+      text 'Rule Preview Tier 3 tickets will be available automatically once Door Price tickets sell out.' x=59 y=454 w=285 h=89
+instance 'Button' x=16 y=745 w=343 h=50

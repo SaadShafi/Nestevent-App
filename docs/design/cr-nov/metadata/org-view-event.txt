@@ -1,0 +1,173 @@
+# 69:11429 View Event 375x2497
+frame 'Frame 25' x=0 y=19 w=375 h=662
+frame 'StatusBar' x=-0 y=0 w=375 h=47
+  frame 'Notch' x=102 y=0 w=172 h=32
+  frame 'Left Side' x=25 y=14 w=54 h=21
+    instance '_StatusBar-time' x=50 y=28 w=54 h=21
+  frame 'Right Side' x=274 y=19 w=77 h=13
+    instance '_StatusBar-battery' x=598 y=38 w=27 h=13
+    vector 'Icon / Mobile Signal' x=548 y=39 w=18 h=12
+instance 'Tab 2' x=17 y=54 w=341 h=38
+vector 'Rectangle 240647699' x=-0 y=659 w=375 h=2084
+frame 'Frame 2147239204' x=-0 y=700 w=375 h=1073
+  frame 'Title' x=-0 y=700 w=375 h=84
+    frame 'Frame 1' x=18 y=706 w=222 h=71
+      text 'Music Fest' x=18 y=706 w=63 h=17
+      text 'NY Rap Music Fest' x=18 y=726 w=201 h=29
+      text 'Eminem, Dr. Dre, Shoop Dogg...' x=18 y=758 w=222 h=19
+  frame 'Frame 2147239203' x=16 y=799 w=343 h=974
+    frame 'Description' x=16 y=799 w=343 h=263
+      frame 'Frame 1686556884' x=16 y=799 w=149 h=40
+        ellipse 'Ellipse 1781' x=16 y=799 w=40 h=40
+        frame 'Frame 1686556885' x=63 y=800 w=102 h=38
+          text 'Night Bloom' x=63 y=800 w=102 h=22
+          frame 'Frame 1597882745' x=63 y=822 w=81 h=16
+            vector 'Vector' x=63 y=823 w=13 h=12
+            text '4.6 (3k+)' x=82 y=822 w=61 h=16
+      frame 'Frame 2147240594' x=16 y=859 w=331 h=90
+        frame 'Frame 2147240593' x=16 y=859 w=331 h=90
+          frame 'Group 2147226697' x=16 y=859 w=331 h=40
+            frame 'Icon' x=16 y=859 w=40 h=39
+              frame 'Frame' x=24 y=867 w=24 h=24
+            frame 'Title' x=68 y=859 w=279 h=40
+              text 'August 21 - August 23 2026 7:30 PM' x=68 y=862 w=167 h=34
+          frame 'Group 2147226698' x=16 y=909 w=298 h=40
+            frame 'Image' x=16 y=959 w=40 h=39
+              frame 'Frame' x=24 y=966 w=24 h=24
+            frame 'Title' x=68 y=959 w=246 h=40
+              text 'NightBloom Club' x=68 y=970 w=103 h=17
+      frame 'Frame 2147239206' x=16 y=969 w=343 h=93
+        text 'Event Details' x=16 y=969 w=94 h=21
+        text 'Get ready for an unforgettable experience at New York’s biggest rap celebration. From legendary MCs to rising stars, witness electrifying Read More..' x=16 y=1002 w=343 h=60
+    frame 'Location' x=16 y=1088 w=343 h=96
+      frame 'Frame 2147240601' x=16 y=1088 w=343 h=61
+        frame 'Frame 2147240602' x=16 y=1088 w=174 h=61
+          text 'Attendees' x=16 y=1088 w=75 h=19
+          frame 'Frame 2147239207' x=16 y=1119 w=174 h=30
+            frame 'Group 34053' x=16 y=1119 w=89 h=30
+              ellipse 'Ellipse 326' x=16 y=1119 w=30 h=30
+              ellipse 'Ellipse 327' x=31 y=1119 w=30 h=30
+              ellipse 'Ellipse 328' x=46 y=1119 w=30 h=30
+              ellipse 'Ellipse 329' x=61 y=1119 w=30 h=30
+              ellipse 'Ellipse 330' x=75 y=1119 w=30 h=30
+            text '50 + Guests' x=117 y=1125 w=73 h=17
+      frame 'Frame 2147240600' x=16 y=1160 w=343 h=23
+        text 'Show Attendees List to Public' x=16 y=1165 w=154 h=14
+        instance 'Switch' x=319 y=1160 w=40 h=23
+    frame 'Location' x=16 y=1210 w=343 h=204
+      text 'Location' x=16 y=1210 w=343 h=19
+      frame 'Group 1686557189' x=16 y=1241 w=344 h=173
+        frame 'Group 1686555453' x=16 y=1317 w=343 h=127
+          frame 'Group 1686555199' x=324 y=1484 w=29 h=29
+            ellipse 'Ellipse 10' x=632 y=1651 w=29 h=29
+            instance 'place_16' x=639 y=1659 w=15 h=15
+        frame 'Group 5780' x=31 y=1289 w=251 h=15
+          frame 'Group 5815' x=46 y=1337 w=251 h=15
+            frame 'Group 1686555632' x=62 y=1386 w=251 h=15
+              text '77 A Reade St, New York, NY 10007, USA' x=99 y=1434 w=228 h=15
+              vector 'Vector' x=77 y=1434 w=13 h=15
+        frame 'Group 1597882338' x=324 y=1288 w=18 h=18
+    frame 'Location' x=16 y=1439 w=343 h=334
+      text 'Choose Ticket Type' x=16 y=1439 w=343 h=19
+      frame 'Group 2147226667' x=16 y=1470 w=346 h=303
+        frame 'Group 2147226638' x=16 y=1501 w=346 h=89
+          frame 'Group 1686555302' x=16 y=1532 w=346 h=89
+            frame 'Frame 2095585256' x=117 y=1581 w=56 h=24
+              frame 'Group 33967' x=127 y=1586 w=36 h=13
+                frame 'Group 1597885675' x=137 y=1591 w=36 h=13
+                  text 'Edit' x=164 y=1597 w=19 h=13
+                  frame 'ci:edit-pencil-01' x=147 y=1597 w=12 h=12
+          frame 'Group 2147226636' x=38 y=1551 w=288 h=48
+            frame 'Group 2147226663' x=61 y=1600 w=288 h=48
+              text 'General' x=83 y=1649 w=68 h=22
+              text '$35 · Qty 1,000 · Max 4' x=83 y=1680 w=288 h=17
+        frame 'Group 2147226663' x=16 y=1608 w=346 h=89
+          frame 'Group 1686555302' x=16 y=1746 w=346 h=89
+            frame 'Frame 2095585256' x=71 y=1902 w=56 h=24
+              frame 'Group 33967' x=81 y=1907 w=36 h=13
+                frame 'Group 1597885675' x=91 y=1912 w=36 h=13
+                  text 'Edit' x=118 y=1918 w=19 h=13
+                  frame 'ci:edit-pencil-01' x=101 y=1918 w=12 h=12
+          frame 'Group 2147226636' x=38 y=1765 w=288 h=48
+            frame 'Group 2147226663' x=61 y=1921 w=288 h=48
+              text 'VIP' x=83 y=2077 w=28 h=22
+              text '$85 · Qty 150 · Max 2 · 21+' x=83 y=2108 w=288 h=17
+        frame 'Group 2147226664' x=16 y=1715 w=346 h=89
+          frame 'Group 1686555302' x=16 y=1960 w=346 h=89
+            frame 'Frame 2095585256' x=126 y=2223 w=56 h=24
+              frame 'Group 33967' x=136 y=2228 w=36 h=13
+                frame 'Group 1597885675' x=146 y=2233 w=36 h=13
+                  text 'Edit' x=173 y=2239 w=19 h=13
+                  frame 'ci:edit-pencil-01' x=156 y=2239 w=12 h=12
+          frame 'Group 2147226636' x=38 y=1979 w=288 h=48
+            frame 'Group 2147226663' x=61 y=2242 w=288 h=48
+              text 'Early Bird' x=83 y=2505 w=79 h=22
+              text '$25 · Qty 300 · Sale ends Aug 15' x=83 y=2536 w=288 h=17
+frame 'Button' x=16 y=1866 w=343 h=50
+  frame 'Button' x=16 y=1866 w=343 h=50
+    vector 'Vector' x=120 y=1882 w=18 h=18
+    text 'Previous' x=148 y=1880 w=106 h=21
+  frame 'Button' x=193 y=1866 w=166 h=50
+    text 'Next' x=228 y=1880 w=96 h=21
+instance 'Button' x=16 y=1798 w=343 h=50
+frame 'Frame 2147240581' x=225 y=61 w=135 h=24
+  frame 'Frame 2095585256' x=225 y=61 w=56 h=24
+    frame 'Group 33967' x=235 y=66 w=36 h=13
+      frame 'Group 1597885675' x=245 y=72 w=36 h=13
+        text 'Edit' x=272 y=77 w=19 h=13
+        frame 'ci:edit-pencil-01' x=255 y=77 w=12 h=12
+  frame 'Frame 2147239207' x=288 y=61 w=72 h=24
+    frame 'Group 1686555896' x=298 y=66 w=52 h=14
+      frame 'Frame 2147240569' x=308 y=71 w=52 h=14
+        frame 'Bin' x=308 y=71 w=14 h=14
+        text 'Delete' x=327 y=71 w=34 h=14
+frame 'Frame 2147240642' x=16 y=1934 w=343 h=544
+  frame 'Location' x=16 y=1934 w=343 h=64
+    frame 'Image' x=28 y=1947 w=40 h=39
+      frame 'majesticons:analytics' x=36 y=1954 w=24 h=24
+    frame 'Title' x=80 y=1946 w=223 h=40
+      text 'View Analytics' x=80 y=1946 w=223 h=17
+      text 'Revenue, Tickets Sold, Page Visits' x=80 y=1967 w=223 h=17
+    frame 'Icon' x=315 y=1954 w=24 h=24
+  frame 'Location' x=16 y=2014 w=343 h=64
+    frame 'Image' x=28 y=2027 w=40 h=39
+      frame 'dashicons:admin-links' x=36 y=2034 w=24 h=24
+    frame 'Title' x=80 y=2026 w=223 h=40
+      text 'Tracking Links' x=80 y=2026 w=223 h=17
+      text 'Track clicks, sales & revenue' x=80 y=2047 w=172 h=17
+    frame 'Icon' x=315 y=2034 w=24 h=24
+  frame 'Location' x=16 y=2094 w=343 h=64
+    frame 'Image' x=28 y=2107 w=40 h=39
+      frame 'streamline:discount-percent-coupon-solid' x=36 y=2114 w=24 h=24
+    frame 'Title' x=80 y=2106 w=223 h=40
+      text 'Promo Code' x=80 y=2106 w=223 h=17
+      text 'Manage discounts and performance' x=80 y=2127 w=224 h=17
+    frame 'Icon' x=315 y=2114 w=24 h=24
+  frame 'Location' x=16 y=2174 w=343 h=64
+    frame 'Image' x=28 y=2187 w=40 h=39
+      frame 'uix-solid:checkout-receipt-total' x=36 y=2194 w=24 h=24
+    frame 'Title' x=80 y=2186 w=223 h=40
+      text 'Custom Checkout Fees' x=80 y=2186 w=223 h=17
+      text 'Hosts can add checkout fees' x=80 y=2207 w=176 h=17
+    frame 'Icon' x=315 y=2194 w=24 h=24
+  frame 'Location' x=16 y=2254 w=343 h=64
+    frame 'Image' x=28 y=2267 w=40 h=39
+      frame 'bi:question-circle-fill' x=36 y=2274 w=24 h=24
+    frame 'Title' x=80 y=2266 w=223 h=40
+      text 'Checkout Questions' x=80 y=2266 w=223 h=17
+      text 'Let hosts collect info via custom forms' x=80 y=2287 w=232 h=17
+    frame 'Icon' x=315 y=2274 w=24 h=24
+  frame 'Location' x=16 y=2334 w=343 h=64
+    frame 'Image' x=28 y=2347 w=40 h=39
+      frame 'ant-design:message-filled' x=36 y=2354 w=24 h=24
+    frame 'Title' x=80 y=2346 w=223 h=40
+      text 'Confirmation Message' x=80 y=2346 w=223 h=17
+      text 'Set a custom message' x=80 y=2367 w=223 h=17
+    frame 'Icon' x=315 y=2354 w=24 h=24
+  frame 'Location' x=16 y=2414 w=343 h=64
+    frame 'Image' x=28 y=2427 w=40 h=39
+      frame 'ant-design:message-filled' x=36 y=2434 w=24 h=24
+    frame 'Title' x=80 y=2426 w=223 h=40
+      text 'Door Sales (In-Persson)' x=80 y=2426 w=223 h=17
+      text 'Sell Ticktes at the vanue' x=80 y=2447 w=223 h=17
+    frame 'Icon' x=315 y=2434 w=24 h=24

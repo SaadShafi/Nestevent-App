@@ -1,0 +1,45 @@
+# 843:12694 Custom Checkout Fees 375x813
+frame 'StatusBar' x=-1 y=-1 w=375 h=47
+  frame 'Notch' x=101 y=-1 w=172 h=32
+  frame 'Left Side' x=24 y=13 w=54 h=21
+    instance '_StatusBar-time' x=49 y=27 w=54 h=21
+  frame 'Right Side' x=273 y=18 w=77 h=13
+    instance '_StatusBar-battery' x=597 y=37 w=27 h=13
+    vector 'Icon / Mobile Signal' x=547 y=38 w=18 h=12
+instance 'Tab 2' x=16 y=53 w=341 h=38
+text 'Add additional fees that will be charged during ticket checkout.' x=16 y=112 w=324 h=40
+instance 'Button' x=16 y=172 w=343 h=50
+frame 'Frame 2147240650' x=14 y=242 w=346 h=298
+  frame 'Frame 2147240646' x=14 y=242 w=346 h=89
+    frame 'Frame 2147240645' x=31 y=262 w=315 h=48
+      frame 'Frame 2147240648' x=31 y=262 w=156 h=48
+        frame 'Image' x=31 y=262 w=48 h=48
+          frame 'uix-solid:account-fee' x=41 y=272 w=29 h=29
+        frame 'Frame 2147240647' x=92 y=262 w=95 h=48
+          text 'Facility Fee' x=92 y=262 w=95 h=22
+          text '$5.00 (Fixed)' x=92 y=293 w=95 h=17
+      frame 'Frame 2147240644' x=276 y=275 w=70 h=23
+        instance 'Switch' x=276 y=275 w=40 h=23
+        frame 'bi:three-dots-vertical' x=326 y=276 w=20 h=20
+  frame 'Frame 2147240647' x=14 y=347 w=346 h=89
+    frame 'Frame 2147240645' x=31 y=367 w=315 h=48
+      frame 'Frame 2147240648' x=31 y=367 w=156 h=48
+        frame 'Image' x=31 y=367 w=48 h=48
+          frame 'uix-solid:account-fee' x=41 y=376 w=29 h=29
+        frame 'Frame 2147240647' x=92 y=367 w=95 h=48
+          text 'Event Service Fee' x=92 y=367 w=148 h=22
+          text '3% (Percentage)' x=92 y=398 w=95 h=17
+      frame 'Frame 2147240644' x=276 y=379 w=70 h=23
+        instance 'Switch' x=276 y=379 w=40 h=23
+        frame 'bi:three-dots-vertical' x=326 y=381 w=20 h=20
+  frame 'Frame 2147240648' x=14 y=451 w=346 h=89
+    frame 'Frame 2147240645' x=31 y=471 w=315 h=48
+      frame 'Frame 2147240648' x=31 y=471 w=156 h=48
+        frame 'Image' x=31 y=471 w=48 h=48
+          frame 'uix-solid:account-fee' x=41 y=481 w=29 h=29
+        frame 'Frame 2147240647' x=92 y=471 w=95 h=48
+          text 'Security Fee' x=92 y=471 w=104 h=22
+          text '$2.00 (Fixed)' x=92 y=502 w=95 h=17
+      frame 'Frame 2147240644' x=276 y=484 w=70 h=23
+        instance 'Switch' x=276 y=484 w=40 h=23
+        frame 'bi:three-dots-vertical' x=326 y=485 w=20 h=20

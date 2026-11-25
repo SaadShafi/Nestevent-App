@@ -1,0 +1,34 @@
+# 899:13454 Create Ticket Group 375x812
+instance 'iPhone X' x=1 y=0 w=375 h=44
+instance 'Tab 2' x=17 y=54 w=341 h=38
+text 'Create Ticket Group' x=16 y=110 w=313 h=84
+instance 'Button' x=16 y=738 w=343 h=50
+frame 'Frame 2147240572' x=16 y=221 w=343 h=469
+  frame 'Group 1686555933' x=16 y=221 w=343 h=81
+    text 'Group Name' x=16 y=221 w=77 h=16
+    frame 'Group 1686555298' x=16 y=247 w=343 h=55
+      frame 'Auto Complete Textfield' x=16 y=273 w=343 h=55
+        text 'VIP Experience' x=37 y=319 w=95 h=16
+  frame 'Group 1686555935' x=16 y=324 w=344 h=167
+    frame 'Group 1686554723' x=17 y=453 w=343 h=141
+      frame 'Auto Complete Textfield' x=17 y=582 w=343 h=141
+        text 'Premium access with exclusive perks.' x=38 y=727 w=235 h=16
+        text '36 / 200' x=301 y=824 w=47 h=14
+    text 'Description (Optional)' x=16 y=427 w=131 h=16
+  frame 'Group 1686555934' x=16 y=514 w=341 h=81
+    text 'Group Visibility' x=16 y=806 w=90 h=16
+    frame 'Frame 2147240651' x=16 y=832 w=341 h=55
+      frame 'Frame 1290' x=16 y=832 w=167 h=55
+        frame 'Frame 2147240685' x=31 y=847 w=76 h=24
+          frame 'akar-icons:eye' x=31 y=847 w=24 h=24
+          text 'Visible' x=65 y=851 w=42 h=17
+        frame 'Group 324' x=150 y=850 w=18 h=18
+      frame 'Frame 1308' x=193 y=832 w=165 h=55
+        frame 'Frame 2147240686' x=208 y=847 w=81 h=24
+          frame 'akar-icons:eye-slashed' x=208 y=847 w=24 h=24
+          text 'Hidden' x=242 y=851 w=47 h=16
+        frame 'Group 324' x=324 y=850 w=18 h=18
+  frame 'Frame 2147240646' x=16 y=617 w=343 h=74
+    frame 'Frame 2147240682' x=31 y=632 w=313 h=44
+      frame 'akar-icons:circle-check-fill' x=31 y=632 w=18 h=18
+      text 'Visible groups will be shown on the event page and checkout.' x=59 y=632 w=285 h=44

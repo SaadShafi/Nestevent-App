@@ -1,0 +1,32 @@
+# 879:15443 Ticket Rules 375x812
+frame 'StatusBar' x=-1 y=-1 w=375 h=47
+  frame 'Notch' x=101 y=-1 w=172 h=32
+  frame 'Left Side' x=24 y=13 w=54 h=21
+    instance '_StatusBar-time' x=49 y=27 w=54 h=21
+  frame 'Right Side' x=273 y=18 w=77 h=13
+    instance '_StatusBar-battery' x=597 y=37 w=27 h=13
+    vector 'Icon / Mobile Signal' x=547 y=38 w=18 h=12
+frame 'Frame 2147240683' x=16 y=53 w=341 h=58
+  instance 'Tab 2' x=16 y=53 w=341 h=38
+  text 'Conditional Purchase Rules' x=16 y=91 w=341 h=20
+instance 'Button' x=16 y=234 w=343 h=50
+frame 'Frame 2147240669' x=17 y=137 w=332 h=71
+  text 'Conditional Ticket Rules' x=17 y=137 w=332 h=27
+  text 'Set rules to make a ticket available based on another ticket's sales status.' x=17 y=174 w=332 h=34
+frame 'Frame 2147240680' x=14 y=310 w=346 h=113
+  text 'Active Rules (1)' x=14 y=310 w=109 h=19
+  frame 'Frame 2147240646' x=14 y=345 w=346 h=78
+    frame 'Frame 2147240645' x=29 y=360 w=315 h=48
+      frame 'Frame 2147240648' x=29 y=360 w=219 h=48
+        frame 'Frame 2147240647' x=29 y=360 w=219 h=48
+          text 'Tier 3 Tickets' x=29 y=360 w=108 h=22
+          text 'Available after Door Price sells out' x=29 y=391 w=219 h=17
+      frame 'Frame 2147240644' x=300 y=373 w=40 h=23
+        instance 'Switch' x=300 y=373 w=40 h=23
+frame 'Frame 2147240681' x=14 y=450 w=346 h=131
+  text 'Rule Summary' x=14 y=450 w=106 h=19
+  frame 'Frame 2147240646' x=14 y=485 w=346 h=96
+    frame 'Frame 2147240682' x=29 y=500 w=316 h=66
+      frame 'akar-icons:circle-check-fill' x=29 y=500 w=18 h=18
+      text 'Tier 3 tickets will be unlocked automatically once Door Price tickets are sold out.' x=57 y=500 w=288 h=66
+instance 'Button' x=15 y=734 w=343 h=50

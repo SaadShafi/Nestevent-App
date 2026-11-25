@@ -6,10 +6,10 @@ import { AppText, Button, ListRow, useToast } from '@/components/ui';
 import type { EventStatus, TicketType } from '@/data/types';
 import { useMyOrganizations } from '@/features/organizer/hooks';
 import { haptic } from '@/lib/haptics';
+import { feeSummary, isFeeEnabled, isRuleActive } from '@/lib/ticketing';
 import { useEventsStore, useOrganizerStore } from '@/store';
 
 import { EventOverview } from '../../event-ops/components/EventOverview';
-import { feeSummary } from './CheckoutSetupScreen';
 import { buildEvent } from '../buildEvent';
 
 /** Review Event — final wizard step; previews the event exactly like the guest details page. */
@@ -51,7 +51,9 @@ export function ReviewEventScreen() {
   };
 
   const editTicket = (tt: TicketType) => router.push({ pathname: '/organizer/create-event/ticket-type', params: { id: tt.id } });
-  const editCheckout = () => router.push({ pathname: '/organizer/create-event/checkout', params: { return: '1' } });
+  const edit = (step: 'custom-fees' | 'checkout-questions' | 'confirmation' | 'ticket-rules') =>
+    router.push({ pathname: `/organizer/create-event/${step}`, params: { return: '1' } });
+  const rules = draft.ticketTypes.filter((t) => isRuleActive(t.options?.link));
 
   const checkout = draft.checkout;
   const fees = checkout?.customFees ?? [];
@@ -78,21 +80,34 @@ export function ReviewEventScreen() {
             Checkout
           </AppText>
           <ListRow
+            title="Ticket rules"
+            subtitle={rules.length ? `${rules.length} active rule${rules.length === 1 ? '' : 's'}` : 'None'}
+            icon="git-branch-outline"
+            chevron
+            onPress={() => edit('ticket-rules')}
+          />
+          <ListRow
             title="Custom fees"
-            subtitle={fees.length ? fees.map((f) => `${f.name} (${feeSummary(f)})`).join(', ') : 'None'}
+            subtitle={fees.filter(isFeeEnabled).length ? fees.filter(isFeeEnabled).map((f) => `${f.name} ${feeSummary(f)}`).join(', ') : 'None'}
             icon="cash-outline"
             chevron
-            onPress={editCheckout}
+            onPress={() => edit('custom-fees')}
           />
           <ListRow
             title="Checkout questions"
             subtitle={questions.length ? `${questions.length} question${questions.length === 1 ? '' : 's'} · ${questions.filter((q) => q.required).length} required` : 'None'}
             icon="help-circle-outline"
             chevron
-            onPress={editCheckout}
+            onPress={() => edit('checkout-questions')}
           />
-          <ListRow title="Confirmation message" subtitle={confirmation || 'Default message'} icon="chatbox-ellipses-outline" chevron onPress={editCheckout} />
-          <ListRow title="Terms of service" subtitle={terms ? 'Guests must agree at checkout' : 'Not added'} icon="document-text-outline" chevron onPress={editCheckout} />
+          <ListRow title="Confirmation message" subtitle={confirmation || 'Default message'} icon="chatbox-ellipses-outline" chevron onPress={() => edit('confirmation')} />
+          <ListRow
+            title="Terms of service"
+            subtitle={terms ? 'Guests must accept before paying' : 'Not added'}
+            icon="document-text-outline"
+            chevron
+            onPress={() => router.push({ pathname: '/organizer/create-event', params: { return: '1' } })}
+          />
         </>
       ) : null}
     </EventOverview>

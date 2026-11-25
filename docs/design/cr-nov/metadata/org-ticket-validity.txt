@@ -1,0 +1,40 @@
+# 914:18314 Ticket Validity 375x812
+frame 'StatusBar' x=-1 y=-1 w=375 h=47
+  frame 'Notch' x=101 y=-1 w=172 h=32
+  frame 'Left Side' x=24 y=13 w=54 h=21
+    instance '_StatusBar-time' x=49 y=27 w=54 h=21
+  frame 'Right Side' x=273 y=18 w=77 h=13
+    instance '_StatusBar-battery' x=597 y=37 w=27 h=13
+    vector 'Icon / Mobile Signal' x=547 y=38 w=18 h=12
+instance 'Tab 2' x=16 y=53 w=341 h=38
+frame 'Frame 2147240650' x=14 y=153 w=346 h=89
+  frame 'Frame 2147240646' x=14 y=153 w=346 h=89
+    frame 'Frame 2147240645' x=31 y=173 w=315 h=48
+      frame 'Frame 2147240648' x=31 y=173 w=275 h=48
+        frame 'Image' x=31 y=173 w=48 h=48
+          frame 'uix-solid:account-fee' x=41 y=183 w=29 h=29
+        frame 'Frame 2147240647' x=92 y=186 w=179 h=22
+          text 'Enable Ticket Validity' x=92 y=186 w=179 h=22
+      frame 'Frame 2147240644' x=306 y=185 w=40 h=23
+        instance 'Switch' x=306 y=185 w=40 h=23
+frame 'Frame 2147240703' x=14 y=264 w=344 h=278
+  frame 'Frame 2147240704' x=14 y=264 w=344 h=111
+    text 'Validity Rules' x=14 y=264 w=344 h=16
+    frame 'Location' x=14 y=290 w=344 h=85
+      frame 'Frame 2147240702' x=29 y=305 w=307 h=55
+        frame 'Image' x=29 y=313 w=40 h=39
+          frame 'majesticons:analytics' x=37 y=321 w=24 h=24
+        frame 'Title' x=79 y=305 w=223 h=55
+          text 'General Admission' x=79 y=305 w=223 h=17
+          text 'Valid: Aug 21, 2026, 6:00 PM - Aug 23, 2026, 11:59 PM' x=79 y=326 w=223 h=34
+        frame 'Icon' x=312 y=321 w=24 h=24
+  frame 'Location' x=14 y=391 w=344 h=85
+    frame 'Frame 2147240702' x=29 y=406 w=307 h=55
+      frame 'Image' x=29 y=414 w=40 h=39
+        frame 'majesticons:analytics' x=37 y=422 w=24 h=24
+      frame 'Title' x=79 y=406 w=223 h=55
+        text 'VIP' x=79 y=406 w=223 h=17
+        text 'Valid: Aug 21, 2026, 5:00 PM - Aug 23, 2026, 11:59 PM' x=79 y=427 w=223 h=34
+      frame 'Icon' x=312 y=422 w=24 h=24
+  instance 'Button' x=14 y=492 w=344 h=50
+text 'Set when tickets are valid and when they expire.' x=63 y=91 w=250 h=40

@@ -1,0 +1,37 @@
+# 914:18594 My Ticket 375x812
+frame 'StatusBar' x=0 y=0 w=375 h=47
+  frame 'Notch' x=102 y=0 w=172 h=32
+  frame 'Left Side' x=25 y=14 w=54 h=21
+    instance '_StatusBar-time' x=50 y=28 w=54 h=21
+  frame 'Right Side' x=274 y=19 w=77 h=13
+    instance '_StatusBar-battery' x=598 y=38 w=27 h=13
+    vector 'Icon / Mobile Signal' x=548 y=39 w=18 h=12
+instance 'Tab 2' x=17 y=54 w=341 h=40
+frame 'Frame 2147239187' x=20 y=114 w=335 h=588
+  frame 'Frame 2147239188' x=20 y=114 w=335 h=231
+  frame 'Frame 2147239187' x=20 y=361 w=335 h=315
+      frame 'Round' x=8 y=918 w=359 h=24
+        ellipse 'Ellipse 46' x=-5 y=1135 w=24 h=24
+        ellipse 'Ellipse 47' x=330 y=1135 w=24 h=24
+    frame 'Place' x=36 y=379 w=303 h=36
+      text 'General Admission' x=36 y=388 w=115 h=18
+      frame 'Button' x=260 y=379 w=79 h=36
+        frame 'Group 1597881187' x=273 y=389 w=16 h=16
+        text 'Valid' x=294 y=388 w=32 h=18
+    frame 'Frame 2147240710' x=36 y=444 w=303 h=42
+      frame 'Group 1686555934' x=36 y=444 w=133 h=42
+        frame 'Frame 2147240709' x=36 y=444 w=133 h=42
+          text 'Valid From' x=36 y=444 w=133 h=16
+          frame 'Frame 2147240708' x=36 y=472 w=133 h=14
+            frame 'Group' x=36 y=474 w=11 h=12
+            text 'Aug 21, 2026, 6:00 PM' x=53 y=472 w=117 h=14
+      line 'Divider' x=187 y=444 w=0 h=42
+      frame 'Frame 2147240710' x=204 y=444 w=135 h=42
+        text 'Valid Until' x=204 y=444 w=135 h=16
+        frame 'Frame 2147240708' x=204 y=472 w=135 h=14
+          frame 'Group' x=204 y=474 w=11 h=12
+          text 'Aug 23, 2026, 11:59 PM' x=221 y=472 w=118 h=14
+    frame 'Barcode' x=36 y=515 w=303 h=143
+      text 'Title' x=36 y=515 w=303 h=17
+      line 'Divider' x=45 y=545 w=285 h=0
+      frame 'Group' x=138 y=558 w=100 h=100

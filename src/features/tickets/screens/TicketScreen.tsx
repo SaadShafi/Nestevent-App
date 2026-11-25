@@ -13,6 +13,7 @@ import { isEventPast } from '@/lib/eventStatus';
 import { formatCurrency } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { shareContent } from '@/lib/share';
+import { formatValidity, ticketValidity, validityState, validityWindow } from '@/lib/ticketing';
 import { useReviewsStore, useTicketsStore } from '@/store';
 import { colors, radius } from '@/theme';
 
@@ -36,6 +37,13 @@ export function TicketScreen() {
       </Screen>
     );
   }
+
+  // Ticket Validity (organizer setting): only shown/enforced while the event has it switched on.
+  const tt = event.ticketTypes.find((t) => t.id === ticket.ticketTypeId);
+  const rule = event.validityEnabled ? ticketValidity(tt) : undefined;
+  const win = validityWindow(rule, ticket.purchasedAt);
+  const vState = rule ? validityState(win) : null;
+  const dateOnly = rule?.mode === 'date';
 
   const onShare = () =>
     shareContent({
@@ -131,6 +139,29 @@ export function TicketScreen() {
           {event.venueName}, in {event.city}, {event.country === 'USA' ? 'US' : event.country}
         </AppText>
 
+        {rule ? (
+          <View style={styles.validity}>
+            <View style={styles.validityHead}>
+              <AppText variant="title" style={styles.flex} numberOfLines={1}>
+                {ticket.ticketTypeName}
+              </AppText>
+              <View style={[styles.vPill, vState === 'expired' ? styles.vPillBad : styles.vPillOk]}>
+                <Icon
+                  name={vState === 'expired' ? 'close-circle' : vState === 'upcoming' ? 'time' : 'checkmark-circle'}
+                  size={16}
+                  color={vState === 'expired' ? colors.danger : vState === 'upcoming' ? colors.warning : colors.success}
+                />
+                <AppText variant="label">{vState === 'expired' ? 'Expired' : vState === 'upcoming' ? 'Upcoming' : 'Valid'}</AppText>
+              </View>
+            </View>
+            <View style={styles.validityRow}>
+              <ValidityCell label="Valid From" value={win.from ? formatValidity(win.from, dateOnly) : 'Any time'} />
+              <View style={styles.vDivider} />
+              <ValidityCell label="Valid Until" value={win.until ? formatValidity(win.until, dateOnly) : 'No expiry'} />
+            </View>
+          </View>
+        ) : null}
+
         <View style={styles.tiles}>
           <Tile value={`${ticket.qty}`} label="Person" />
           <Tile value={ticket.ticketTypeName} label="Class" />
@@ -159,6 +190,15 @@ export function TicketScreen() {
         </View>
       </View>
 
+      {vState === 'expired' ? (
+        <View style={styles.expired}>
+          <Icon name="close-circle" size={23} color={colors.danger} />
+          <AppText variant="bodyMedium" style={styles.flex}>
+            This ticket has expired and is no longer valid for entry
+          </AppText>
+        </View>
+      ) : null}
+
       {isEventPast(event) ? (
         <Button
           title={reviewed ? 'View Reviews' : 'Leave a Review'}
@@ -172,6 +212,20 @@ export function TicketScreen() {
         />
       ) : null}
     </Screen>
+  );
+}
+
+function ValidityCell({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.flex}>
+      <AppText variant="label">{label}</AppText>
+      <View style={styles.vValue}>
+        <Icon name="calendar-outline" size={12} color={colors.textSecondary} />
+        <AppText variant="caption" secondary numberOfLines={1} style={styles.flex}>
+          {value}
+        </AppText>
+      </View>
+    </View>
   );
 }
 
@@ -223,4 +277,13 @@ const styles = StyleSheet.create({
   notchRight: { marginRight: -NOTCH / 2 },
   qr: { alignItems: 'center', paddingVertical: 20 },
   review: { marginTop: 16 },
+  validity: { marginTop: 16, gap: 16 },
+  validityHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  vPill: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, height: 36, borderRadius: radius.pill },
+  vPillOk: { backgroundColor: colors.successSoft },
+  vPillBad: { backgroundColor: colors.dangerSoft },
+  validityRow: { flexDirection: 'row', alignItems: 'stretch', gap: 16 },
+  vDivider: { width: StyleSheet.hairlineWidth, backgroundColor: colors.border },
+  vValue: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 },
+  expired: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 16, backgroundColor: colors.dangerSoft, borderRadius: radius.lg, padding: 10, paddingRight: 16 },
 });

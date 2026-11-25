@@ -90,7 +90,7 @@ export function EventDetailsScreen() {
         return;
       }
       setCartEvent(event.id);
-      router.push(`/event/${event.id}/cart`);
+      router.push(`/event/${event.id}/tickets`);
     });
 
   const isRsvp = event.attendance === 'rsvp';

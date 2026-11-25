@@ -1,0 +1,43 @@
+# 843:12967 Add Custom Fee 375x813
+frame 'StatusBar' x=-1 y=-1 w=375 h=47
+  frame 'Notch' x=101 y=-1 w=172 h=32
+  frame 'Left Side' x=24 y=13 w=54 h=21
+    instance '_StatusBar-time' x=49 y=27 w=54 h=21
+  frame 'Right Side' x=273 y=18 w=77 h=13
+    instance '_StatusBar-battery' x=597 y=37 w=27 h=13
+    vector 'Icon / Mobile Signal' x=547 y=38 w=18 h=12
+instance 'Tab 2' x=16 y=53 w=341 h=38
+frame 'Frame 2147240694' x=16 y=112 w=343 h=469
+  frame 'Group 1686555933' x=16 y=112 w=343 h=81
+    text 'Fee Name' x=16 y=112 w=61 h=16
+    frame 'Group 1686555298' x=16 y=138 w=343 h=55
+      frame 'Auto Complete Textfield' x=16 y=164 w=343 h=55
+        text 'Facility Fee' x=36 y=209 w=73 h=16
+  frame 'Group 1686555937' x=16 y=213 w=341 h=87
+    text 'Calculation Type' x=16 y=314 w=102 h=16
+    frame 'Frame 2147240651' x=16 y=346 w=341 h=55
+      frame 'Frame 1290' x=16 y=346 w=167 h=55
+        text 'Fixed Amount' x=31 y=365 w=89 h=17
+        frame 'Group 324' x=150 y=364 w=18 h=18
+      frame 'Frame 1308' x=193 y=346 w=165 h=55
+        text 'Percentage' x=207 y=366 w=75 h=16
+        frame 'Group 324' x=324 y=364 w=18 h=18
+  frame 'Group 1686555935' x=16 y=320 w=343 h=81
+    text 'Amount' x=16 y=528 w=48 h=16
+    frame 'Group 1686555298' x=16 y=554 w=343 h=55
+      frame 'Auto Complete Textfield' x=16 y=789 w=343 h=55
+        text '$5.00' x=36 y=1043 w=36 h=16
+  frame 'Group 1686555936' x=16 y=421 w=343 h=160
+    text 'Apply To' x=16 y=730 w=52 h=16
+    frame 'Frame 2147240652' x=16 y=756 w=342 h=134
+      frame 'Button' x=16 y=756 w=342 h=60
+        text '(12)' x=56 y=768 w=20 h=17
+        frame 'Frame 2147240566' x=32 y=763 w=153 h=47
+          text 'Entire Event (All ticket types)' x=32 y=763 w=153 h=47
+        frame 'Group 324' x=329 y=777 w=18 h=18
+      frame 'Button' x=16 y=830 w=342 h=60
+        text '(12)' x=56 y=842 w=20 h=17
+        frame 'Frame 2147240566' x=32 y=837 w=153 h=47
+          text 'Specific Ticket Types (Select ticket types)' x=32 y=837 w=153 h=47
+        frame 'Group 324' x=329 y=851 w=18 h=18
+instance 'Button' x=16 y=747 w=343 h=50

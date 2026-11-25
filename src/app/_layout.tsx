@@ -77,7 +77,9 @@ export default function RootLayout() {
                   <Stack.Screen name="create-post/index" options={{ presentation: 'transparentModal', animation: 'fade' }} />
                   <Stack.Screen name="create-post/camera" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
                   <Stack.Screen name="event/[id]/cart" options={{ presentation: 'modal' }} />
+                  <Stack.Screen name="event/[id]/additional-info" options={{ presentation: 'modal' }} />
                   <Stack.Screen name="event/[id]/checkout" options={{ presentation: 'modal' }} />
+                  <Stack.Screen name="event/[id]/terms" options={{ presentation: 'modal' }} />
                   <Stack.Screen name="event/[id]/checkout-success" options={{ presentation: 'fullScreenModal', animation: 'fade', gestureEnabled: false }} />
                   <Stack.Screen name="event/[id]/ticket-order" options={{ presentation: 'modal' }} />
                   <Stack.Screen name="event/[id]/review" options={{ animation: 'slide_from_bottom' }} />

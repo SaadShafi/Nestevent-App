@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
 import { BANK_ACCOUNTS, BOOSTS, PROMO_CODES, SMS_BLASTS, TEAM, TRACKING_LINKS, TRANSACTIONS } from '@/data/mock';
-import type { BankAccount, Boost, CheckoutSettings, PromoCode, SmsBlast, TeamMember, TrackingLink, Transaction } from '@/data/types';
+import type { BankAccount, Boost, CheckoutSettings, PromoCode, SmsBlast, TeamMember, TicketGroup, TrackingLink, Transaction } from '@/data/types';
 import { uid } from '@/lib/format';
 import { zustandStorage } from '@/lib/storage';
 
@@ -29,6 +29,7 @@ export type EventDraft = {
   password: string;
   attendance: 'ticketed' | 'rsvp';
   ticketTypes: import('@/data/types').TicketType[];
+  ticketGroups: TicketGroup[];
   guestList: { enabled: boolean; capacity: string; eligibility: string; contactCapture: string; marketingConsent: string };
   boost: { duration: string; budget: string; start: string } | null;
   showAttendeesPublic: boolean;
@@ -59,6 +60,7 @@ export const emptyDraft = (): EventDraft => ({
   password: '',
   attendance: 'ticketed',
   ticketTypes: [],
+  ticketGroups: [],
   guestList: {
     enabled: true,
     capacity: '75',
@@ -149,6 +151,7 @@ export const useOrganizerStore = create<OrganizerState>()(
             password: e.password ?? '',
             attendance: e.attendance,
             ticketTypes: e.ticketTypes,
+            ticketGroups: e.ticketGroups ?? [],
             guestList: { ...e.guestList, capacity: String(e.guestList.capacity) },
             showAttendeesPublic: e.showAttendeesPublic,
             checkout: e.checkout ?? emptyCheckout(),
@@ -232,14 +235,16 @@ export const useOrganizerStore = create<OrganizerState>()(
     {
       name: 'nest.organizer',
       storage: zustandStorage,
-      version: 1,
+      version: 2,
       // v1: tracking links became event-scoped {name, source}; the draft gained checkout settings.
+      // v2: the draft gained event-level ticket groups.
       migrate: (persisted, version) => {
         const s = persisted as OrganizerState;
         if (version < 1 && s) {
           s.trackingLinks = TRACKING_LINKS;
           s.draft = { ...emptyDraft(), ...s.draft, checkout: s.draft?.checkout ?? emptyCheckout() };
         }
+        if (version < 2 && s?.draft) s.draft = { ...s.draft, ticketGroups: s.draft.ticketGroups ?? [] };
         return s;
       },
     },

@@ -1,0 +1,31 @@
+# 912:9245 Door Sales Dashboard 375x812
+frame 'StatusBar' x=-1 y=-1 w=375 h=47
+  frame 'Notch' x=101 y=-1 w=172 h=32
+  frame 'Left Side' x=24 y=13 w=54 h=21
+    instance '_StatusBar-time' x=49 y=27 w=54 h=21
+  frame 'Right Side' x=273 y=18 w=77 h=13
+    instance '_StatusBar-battery' x=597 y=37 w=27 h=13
+    vector 'Icon / Mobile Signal' x=547 y=38 w=18 h=12
+instance 'Tab 2' x=16 y=53 w=341 h=38
+frame 'Frame 2147240668' x=14 y=125 w=343 h=139
+  text 'Question Type' x=14 y=125 w=343 h=16
+  frame 'Frame 2147240662' x=14 y=151 w=343 h=113
+    frame 'Frame 1310' x=14 y=151 w=108 h=113
+      frame 'akar-icons:ticket' x=57 y=165 w=22 h=22
+      text '248 Online Sold' x=36 y=194 w=64 h=56
+    frame 'Frame 1309' x=132 y=151 w=108 h=113
+      frame 'mage:shop-fill' x=175 y=165 w=22 h=22
+      text '37 Door Sales' x=156 y=194 w=60 h=56
+    frame 'Frame 1313' x=250 y=151 w=108 h=113
+      frame 'akar-icons:ticket' x=293 y=165 w=22 h=22
+      text '285 Total Sold' x=276 y=194 w=55 h=56
+frame 'Frame 2147240705' x=16 y=306 w=343 h=182
+  instance 'Button' x=16 y=306 w=343 h=50
+  frame 'Button' x=16 y=372 w=343 h=50
+    vector 'Vector' x=121 y=388 w=18 h=18
+    text 'Previous' x=147 y=387 w=106 h=21
+  frame 'Button' x=16 y=438 w=343 h=50
+    frame 'coolicons:chart-area-fill-round' x=116 y=452 w=22 h=22
+    text 'Get Started' x=145 y=453 w=113 h=21
+frame 'Button' x=192 y=468 w=166 h=50
+  text 'Next' x=228 y=482 w=96 h=21

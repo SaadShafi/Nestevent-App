@@ -1,0 +1,118 @@
+# 119:45264 Checkout 375x1353
+frame 'StatusBar' x=-0 y=0 w=375 h=47
+  frame 'Notch' x=102 y=0 w=172 h=32
+  frame 'Left Side' x=25 y=14 w=54 h=21
+    instance '_StatusBar-time' x=50 y=28 w=54 h=21
+  frame 'Right Side' x=274 y=19 w=77 h=13
+    instance '_StatusBar-battery' x=598 y=38 w=27 h=13
+    vector 'Icon / Mobile Signal' x=548 y=39 w=18 h=12
+instance 'Tab 2' x=17 y=54 w=341 h=38
+frame 'Frame 2147240678' x=-1 y=205 w=378 h=1148
+  frame 'Fields' x=17 y=205 w=342 h=73
+    text 'Delivery Address' x=17 y=205 w=342 h=14
+    frame 'Frame 1686556411' x=17 y=230 w=342 h=48
+      text 'Add Delivery Address' x=34 y=247 w=274 h=14
+      frame 'Group 34014' x=318 y=236 w=36 h=36
+        frame 'ic:round-plus' x=629 y=252 w=16 h=16
+  frame 'Group 1597882785' x=12 y=308 w=351 h=130
+    text 'Roger Schleifer' x=48 y=427 w=113 h=19
+    frame 'Group 1597882786' x=48 y=455 w=236 h=74
+      text '+1 555 555 555' x=83 y=602 w=78 h=14
+      text 'New York, USA' x=83 y=622 w=79 h=14
+      text '00000' x=83 y=642 w=38 h=14
+      text 'H21, 2nd St, Bronx, New York, NY 10007, USA' x=83 y=662 w=236 h=14
+    frame 'Frame 1292' x=166 y=427 w=53 h=19
+      text 'Home' x=176 y=429 w=33 h=14
+    frame 'Group 34015' x=338 y=419 w=31 h=30
+  frame 'Fields' x=17 y=468 w=342 h=133
+    text 'Order Details' x=17 y=468 w=342 h=14
+    frame 'Group 1597882769' x=17 y=493 w=342 h=108
+      frame 'Group 33940' x=332 y=531 w=15 h=18
+      frame 'Group 1597882768' x=25 y=526 w=304 h=93
+        frame 'Group 1597882767' x=140 y=565 w=198 h=80
+          frame 'Group 1597882764' x=255 y=665 w=46 h=19
+            frame 'Group 1597882766' x=370 y=765 w=46 h=19
+              text '$12.56' x=485 y=865 w=46 h=19
+          frame 'Group 1597882765' x=255 y=604 w=198 h=51
+            text 'NY Rap Music Fest' x=370 y=643 w=118 h=17
+            text 'Get ready for an unforgettable experience' x=370 y=666 w=198 h=28
+  frame 'Group 2147226644' x=-1 y=631 w=378 h=722
+    frame 'Group 2147226643' x=-0 y=1057 w=375 h=716
+      frame 'Group 2147226726' x=17 y=1509 w=344 h=585
+        frame 'Group 1597883308' x=36 y=2391 w=341 h=50
+          text 'Apply Promo Code' x=74 y=3291 w=121 h=16
+          frame 'Frame 1291' x=316 y=3280 w=73 h=36
+            text 'Apply' x=337 y=3291 w=32 h=14
+        frame 'Frame 2147239215' x=34 y=2461 w=343 h=85
+          text 'Order Summary' x=34 y=2461 w=343 h=21
+          frame 'Group 34016' x=34 y=2491 w=343 h=55
+            frame 'Group 5732' x=34 y=2521 w=343 h=55
+              frame 'Group 342' x=34 y=2551 w=343 h=55
+                vector 'Vector' x=351 y=2608 w=8 h=4
+            frame 'Group 33823' x=51 y=2534 w=175 h=34
+              frame 'Group 33822' x=114 y=2577 w=129 h=34
+                text '**** **** **** 1121' x=177 y=2641 w=129 h=13
+                text 'Debit/Credit Card' x=177 y=2620 w=119 h=17
+              frame 'Group 110' x=68 y=2583 w=26 h=17
+        frame 'Frame 2147240647' x=34 y=1961 w=343 h=412
+          frame 'Frame 2147240644' x=34 y=1961 w=343 h=145
+            text 'Your Order' x=34 y=1961 w=343 h=24
+            frame 'Frame 2147240643' x=34 y=2005 w=343 h=42
+              frame 'Frame 2147240642' x=34 y=2005 w=157 h=42
+                text 'General Admission' x=34 y=2005 w=157 h=19
+                text 'Qty: 2' x=34 y=2031 w=157 h=16
+              text '$35.00' x=327 y=2005 w=50 h=19
+            line 'Line 996' x=34 y=2067 w=343 h=0
+            frame 'Frame 2147240644' x=34 y=2087 w=343 h=19
+              frame 'Frame 2147240642' x=34 y=2087 w=157 h=19
+                text 'Subtotal' x=34 y=2087 w=157 h=19
+              text '$70.00' x=327 y=2087 w=50 h=19
+          frame 'Frame 2147240645' x=34 y=2127 w=343 h=180
+            text 'Fees ⓘ' x=34 y=2127 w=343 h=24
+            frame 'Frame 2147240643' x=34 y=2171 w=343 h=19
+              frame 'Frame 2147240642' x=34 y=2171 w=157 h=19
+                text 'Facility Fee (Fixed)' x=34 y=2171 w=157 h=19
+              text '$5.00' x=336 y=2171 w=41 h=19
+            frame 'Frame 2147240644' x=34 y=2210 w=343 h=19
+              frame 'Frame 2147240642' x=34 y=2210 w=157 h=19
+                text 'Event Service Fee (3%)' x=34 y=2210 w=164 h=19
+              text '$2.10' x=339 y=2210 w=38 h=19
+            frame 'Frame 2147240645' x=34 y=2249 w=343 h=19
+              frame 'Frame 2147240642' x=34 y=2249 w=157 h=19
+                text 'Platform Fee' x=34 y=2249 w=94 h=19
+              text '$3.00' x=336 y=2249 w=41 h=19
+            frame 'Frame 2147240646' x=34 y=2288 w=343 h=19
+              frame 'Frame 2147240642' x=34 y=2288 w=157 h=19
+                text 'Processing Fee' x=34 y=2288 w=110 h=19
+              text '$2.50' x=337 y=2288 w=40 h=19
+          line 'Line 996' x=34 y=2328 w=343 h=0
+          frame 'Frame 2147240646' x=34 y=2349 w=343 h=24
+            frame 'Frame 2147240642' x=34 y=2351 w=157 h=19
+              text 'Total' x=34 y=2351 w=157 h=19
+            text '$82.60' x=315 y=2349 w=62 h=24
+    frame 'Frame 2147239181' x=-1 y=1690 w=378 h=89
+      frame 'Button' x=196 y=1707 w=162 h=49
+        text 'Place Order' x=235 y=1721 w=83 h=21
+      frame 'Frame 1' x=30 y=1707 w=117 h=45
+        text 'Price' x=30 y=1707 w=30 h=17
+        text '$ 132.00/Person' x=30 y=1728 w=117 h=24
+frame 'Group 2147226736' x=16 y=122 w=343 h=53
+  line 'Line 151' x=48 y=261 w=83 h=0
+  line 'Line 152' x=150 y=261 w=83 h=0
+  line 'Line 153' x=249 y=261 w=83 h=0
+  frame 'Component 6' x=32 y=244 w=35 h=52
+    frame 'Group 1000003220' x=34 y=244 w=31 h=31
+    text 'Tickets' x=32 y=281 w=35 h=15
+  frame 'Component 7' x=113 y=244 w=54 h=53
+    frame 'Group 1000003220' x=125 y=244 w=31 h=31
+    text 'Information' x=113 y=281 w=55 h=15
+  frame 'Component 8' x=213 y=244 w=42 h=52
+    frame 'Group 1000003222' x=219 y=244 w=31 h=31
+      ellipse 'Ellipse 2792' x=225 y=244 w=31 h=31
+      text '3' x=236 y=252 w=9 h=17
+    text 'Payment' x=214 y=281 w=42 h=15
+  frame 'Component 9' x=313 y=244 w=62 h=52
+    frame 'Group 1000003221' x=329 y=244 w=31 h=31
+      ellipse 'Ellipse 2792' x=344 y=244 w=31 h=31
+      text '4' x=356 y=252 w=9 h=17
+    text 'Confirmation' x=313 y=281 w=62 h=15

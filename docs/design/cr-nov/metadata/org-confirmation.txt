@@ -1,0 +1,22 @@
+# 866:9028 Confirmation Message 375x812
+frame 'StatusBar' x=-1 y=-0 w=375 h=47
+  frame 'Notch' x=101 y=-0 w=172 h=32
+  frame 'Left Side' x=24 y=14 w=54 h=21
+    instance '_StatusBar-time' x=49 y=28 w=54 h=21
+  frame 'Right Side' x=273 y=19 w=77 h=13
+    instance '_StatusBar-battery' x=597 y=38 w=27 h=13
+    vector 'Icon / Mobile Signal' x=547 y=39 w=18 h=12
+instance 'Tab 2' x=16 y=53 w=341 h=38
+text 'Set a custom message to be shown to attendees after a successful ticket purchase or RSVP.' x=16 y=121 w=324 h=40
+instance 'Button' x=16 y=735 w=343 h=50
+frame 'Frame 2147240677' x=16 y=191 w=344 h=167
+  text 'Message' x=16 y=191 w=344 h=16
+  frame 'Group 2147226738' x=16 y=217 w=343 h=141
+    text 'Thank you for your purchase! We're excited to see you at NY Rap Music Fest. Please check your email for your tickets and event details.' x=33 y=259 w=310 h=68
+    text '0 / 1000' x=299 y=356 w=47 h=14
+frame 'Frame 2147240678' x=32 y=404 w=79 h=24
+  frame 'akar-icons:eye' x=32 y=404 w=24 h=24
+  text 'Preview' x=64 y=408 w=47 h=16
+frame 'Frame 2147240679' x=57 y=440 w=263 h=225
+  frame 'duo-icons:check-circle' x=136 y=440 w=104 h=104
+  text 'Thank you for your purchase! We're excited to see you at NY Rap Music Fest. Please check your email for your tickets and event details.' x=57 y=552 w=263 h=113

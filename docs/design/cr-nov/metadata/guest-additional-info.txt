@@ -1,0 +1,89 @@
+# 858:17822 Additional Information 375x909
+frame 'StatusBar' x=0 y=-0 w=375 h=47
+  frame 'Notch' x=102 y=-0 w=172 h=32
+  frame 'Left Side' x=25 y=14 w=54 h=21
+    instance '_StatusBar-time' x=50 y=28 w=54 h=21
+  frame 'Right Side' x=274 y=19 w=77 h=13
+    instance '_StatusBar-battery' x=598 y=38 w=27 h=13
+    vector 'Icon / Mobile Signal' x=548 y=39 w=18 h=12
+instance 'Tab 2' x=18 y=53 w=341 h=38
+frame 'Fields' x=17 y=303 w=342 h=73
+  text 'Full Name' x=17 y=303 w=342 h=14
+  frame 'Frame 1686556411' x=17 y=328 w=342 h=48
+    text 'Enter your full name' x=34 y=345 w=320 h=14
+frame 'Fields' x=17 y=406 w=342 h=75
+  text 'Gender' x=17 y=406 w=342 h=14
+  frame 'Frame 2147240670' x=17 y=431 w=342 h=50
+    frame 'Button' x=17 y=431 w=108 h=50
+      text '(12)' x=57 y=443 w=20 h=17
+      frame 'Group 325' x=33 y=447 w=18 h=18
+      frame 'Frame 2147240566' x=61 y=442 w=36 h=28
+        text 'Male' x=61 y=442 w=36 h=28
+    frame 'Button' x=137 y=431 w=108 h=50
+      text '(12)' x=177 y=443 w=20 h=17
+      frame 'Group 324' x=153 y=447 w=18 h=18
+      frame 'Frame 2147240566' x=181 y=442 w=51 h=28
+        text 'Female' x=181 y=442 w=51 h=28
+    frame 'Button' x=256 y=431 w=103 h=50
+      text '(12)' x=296 y=443 w=20 h=17
+      frame 'Group 324' x=273 y=447 w=18 h=18
+      frame 'Frame 2147240566' x=301 y=442 w=41 h=28
+        text 'Other' x=301 y=442 w=41 h=28
+frame 'Fields' x=17 y=511 w=342 h=161
+  text 'Which genres do you like? (Select all that apply)' x=17 y=511 w=342 h=14
+  frame 'Frame 2147240670' x=17 y=536 w=342 h=136
+    frame 'Frame 2147240671' x=17 y=536 w=91 h=28
+      frame 'Group 1597881187' x=17 y=540 w=20 h=20
+      text '(12)' x=57 y=548 w=20 h=17
+      frame 'Frame 2147240566' x=54 y=536 w=55 h=28
+        text 'Hip Hop' x=54 y=536 w=55 h=28
+    frame 'Frame 2147240672' x=17 y=572 w=109 h=28
+      frame 'Group 324' x=17 y=576 w=20 h=20
+      text '(12)' x=57 y=584 w=20 h=17
+      frame 'Frame 2147240566' x=53 y=572 w=73 h=28
+        text 'Live Music' x=53 y=572 w=73 h=28
+    frame 'Frame 2147240673' x=17 y=608 w=86 h=28
+      frame 'Group 325' x=17 y=612 w=20 h=20
+      frame 'Frame 2147240566' x=53 y=608 w=50 h=28
+        text 'DJ Sets' x=53 y=608 w=50 h=28
+      text '(12)' x=57 y=620 w=20 h=17
+    frame 'Frame 2147240674' x=17 y=644 w=117 h=28
+      frame 'Group 325' x=17 y=648 w=20 h=20
+      text '(12)' x=57 y=656 w=20 h=17
+      frame 'Frame 2147240566' x=53 y=644 w=81 h=28
+        text 'Networking' x=53 y=644 w=81 h=28
+frame 'Fields' x=17 y=702 w=342 h=95
+  text 'Upload Your ID (18+)' x=17 y=702 w=111 h=14
+  frame 'Button' x=17 y=727 w=342 h=70
+    text '(12)' x=57 y=739 w=20 h=17
+    frame 'Image' x=28 y=738 w=48 h=48
+      frame 'basil:upload-solid' x=38 y=748 w=29 h=29
+    frame 'Frame 2147240566' x=86 y=738 w=144 h=47
+      text 'Choose File JPG, PNG or PDF (Max 10 MB)' x=86 y=738 w=144 h=47
+frame 'Frame 2147240669' x=18 y=202 w=332 h=71
+  text 'Additional Information' x=18 y=202 w=332 h=27
+  text 'Please provide the following information to complete your ticket purchase.' x=18 y=239 w=332 h=34
+frame 'Button' x=15 y=826 w=343 h=49
+  text 'Continue to Payment' x=111 y=840 w=151 h=21
+frame 'Group 2147226736' x=16 y=126 w=343 h=52
+  line 'Line 151' x=48 y=269 w=83 h=0
+  line 'Line 152' x=149 y=269 w=83 h=0
+  line 'Line 153' x=248 y=269 w=83 h=0
+  frame 'Component 6' x=32 y=252 w=35 h=52
+    frame 'Group 1000003220' x=33 y=252 w=31 h=31
+    text 'Tickets' x=32 y=289 w=35 h=15
+  frame 'Component 7' x=124 y=252 w=31 h=52
+    frame 'Group 1000003221' x=124 y=252 w=31 h=31
+      ellipse 'Ellipse 2792' x=124 y=252 w=31 h=31
+      text '2' x=136 y=259 w=8 h=17
+    text 'Information' x=112 y=289 w=55 h=15
+  frame 'Component 8' x=213 y=252 w=42 h=52
+    frame 'Group 1000003221' x=219 y=252 w=31 h=31
+      ellipse 'Ellipse 2792' x=224 y=252 w=31 h=31
+      text '3' x=236 y=259 w=9 h=17
+    text 'Payment' x=213 y=289 w=42 h=15
+  frame 'Component 9' x=313 y=252 w=62 h=52
+    frame 'Group 1000003221' x=328 y=252 w=31 h=31
+      ellipse 'Ellipse 2792' x=344 y=252 w=31 h=31
+      text '4' x=356 y=259 w=9 h=17
+    text 'Confirmation' x=313 y=289 w=62 h=15

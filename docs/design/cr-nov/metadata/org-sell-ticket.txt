@@ -1,0 +1,83 @@
+# 914:17386 Sell Ticket 375x848
+frame 'StatusBar' x=-1 y=-1 w=375 h=47
+  frame 'Notch' x=101 y=-1 w=172 h=32
+  frame 'Left Side' x=24 y=13 w=54 h=21
+    instance '_StatusBar-time' x=49 y=27 w=54 h=21
+  frame 'Right Side' x=273 y=18 w=77 h=13
+    instance '_StatusBar-battery' x=597 y=37 w=27 h=13
+    vector 'Icon / Mobile Signal' x=547 y=38 w=18 h=12
+instance 'Tab 2' x=16 y=53 w=341 h=38
+frame 'Button' x=192 y=468 w=166 h=50
+  text 'Next' x=227 y=482 w=96 h=21
+frame 'Frame 2147240646' x=16 y=108 w=347 h=344
+  frame 'Frame 2147240645' x=26 y=118 w=327 h=48
+    frame 'Frame 2147240695' x=26 y=118 w=218 h=48
+      frame 'Image' x=26 y=118 w=48 h=48
+        frame 'coolicons:crown' x=36 y=127 w=29 h=29
+      frame 'Frame 2147240647' x=87 y=120 w=157 h=44
+        frame 'Frame 2147240698' x=87 y=120 w=157 h=22
+          text 'General Admission' x=87 y=120 w=157 h=22
+        text '$299 · 3 Tickets' x=87 y=147 w=82 h=17
+    vector 'Vector' x=343 y=144 w=10 h=5
+  frame 'Frame 2147240670' x=26 y=176 w=327 h=266
+    frame 'Frame 2147240648' x=36 y=186 w=307 h=34
+      frame 'Frame 2147240692' x=36 y=186 w=195 h=34
+        frame 'Group 1597881187' x=36 y=190 w=25 h=25
+        frame 'Frame 2147240647' x=74 y=186 w=157 h=34
+          text 'General Admission' x=74 y=186 w=157 h=17
+          text '$35.00' x=74 y=208 w=157 h=12
+    line 'Line 999' x=36 y=238 w=307 h=0
+    frame 'Frame 2147240649' x=36 y=256 w=307 h=34
+      frame 'Frame 2147240693' x=36 y=256 w=117 h=34
+        frame 'Group 1597881187' x=36 y=260 w=25 h=25
+        frame 'Frame 2147240647' x=74 y=256 w=79 h=34
+          text 'VIP - Plus' x=74 y=256 w=79 h=17
+          text '$199.00' x=74 y=278 w=79 h=12
+    line 'Line 998' x=36 y=308 w=307 h=0
+    frame 'Frame 2147240650' x=36 y=326 w=307 h=34
+      frame 'Frame 2147240697' x=36 y=326 w=172 h=34
+        frame 'Group 1597881187' x=36 y=330 w=25 h=25
+        frame 'Frame 2147240647' x=74 y=326 w=134 h=34
+          text 'VIP - Backstage' x=74 y=326 w=134 h=17
+          text '$299.00' x=74 y=348 w=134 h=12
+    line 'Line 1000' x=36 y=378 w=307 h=0
+    frame 'Frame 2147240699' x=36 y=396 w=307 h=36
+      text 'Tickets quantity' x=36 y=405 w=114 h=18
+      frame 'Button' x=246 y=396 w=97 h=36
+        line 'Line 13' x=271 y=414 w=9 h=0
+        text '1' x=292 y=407 w=4 h=14
+        vector 'Vector' x=322 y=418 w=10 h=10
+frame 'Frame 2147240648' x=16 y=469 w=347 h=68
+  frame 'Frame 2147240645' x=26 y=479 w=327 h=48
+    frame 'Frame 2147240695' x=26 y=479 w=317 h=48
+      frame 'Image' x=26 y=479 w=48 h=48
+        frame 'boxicons:ticket-star' x=36 y=489 w=29 h=29
+      frame 'Frame 2147240647' x=87 y=481 w=256 h=44
+        frame 'Frame 2147240698' x=87 y=481 w=68 h=22
+          text 'General' x=87 y=481 w=68 h=22
+        text '$299 · 3 Tickets' x=87 y=508 w=256 h=17
+    vector 'Vector' x=343 y=500 w=10 h=5
+frame 'Frame 2147240649' x=16 y=553 w=347 h=68
+  frame 'Frame 2147240645' x=26 y=563 w=327 h=48
+    frame 'Frame 2147240695' x=26 y=563 w=317 h=48
+      frame 'Image' x=26 y=563 w=48 h=48
+        frame 'boxicons:ticket-star' x=36 y=572 w=29 h=29
+      frame 'Frame 2147240647' x=87 y=565 w=256 h=44
+        frame 'Frame 2147240698' x=87 y=565 w=83 h=22
+          text 'Guest List' x=87 y=565 w=83 h=22
+        text '$299 · 3 Tickets' x=87 y=592 w=256 h=17
+    vector 'Vector' x=343 y=584 w=10 h=5
+frame 'Group 1686555934' x=17 y=655 w=341 h=81
+  text 'Group Visibility' x=34 y=1311 w=90 h=16
+  frame 'Frame 2147240651' x=34 y=1337 w=341 h=55
+    frame 'Frame 1290' x=34 y=1337 w=167 h=55
+      frame 'Frame 2147240685' x=49 y=1352 w=68 h=24
+        frame 'tabler:cash-banknote-filled' x=49 y=1352 w=24 h=24
+        text 'Cash' x=83 y=1356 w=34 h=17
+      frame 'Group 324' x=167 y=1355 w=18 h=18
+    frame 'Frame 1308' x=210 y=1337 w=165 h=55
+      frame 'Frame 2147240686' x=225 y=1352 w=67 h=24
+        frame 'codicon:credit-card' x=225 y=1352 w=24 h=24
+        text 'Card' x=259 y=1356 w=33 h=16
+      frame 'Group 324' x=342 y=1355 w=18 h=18
+instance 'Button' x=16 y=771 w=343 h=50

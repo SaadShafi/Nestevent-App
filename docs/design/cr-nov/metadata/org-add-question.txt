@@ -1,0 +1,56 @@
+# 854:16447 Add Custom Fee 375x812
+frame 'StatusBar' x=-1 y=-1 w=375 h=47
+  frame 'Notch' x=101 y=-1 w=172 h=32
+  frame 'Left Side' x=24 y=13 w=54 h=21
+    instance '_StatusBar-time' x=49 y=27 w=54 h=21
+  frame 'Right Side' x=273 y=18 w=77 h=13
+    instance '_StatusBar-battery' x=597 y=37 w=27 h=13
+    vector 'Icon / Mobile Signal' x=547 y=38 w=18 h=12
+instance 'Tab 2' x=16 y=53 w=341 h=38
+frame 'Group 1686555933' x=16 y=112 w=343 h=81
+  text 'Question' x=32 y=223 w=55 h=16
+  frame 'Group 1686555298' x=32 y=249 w=343 h=55
+    frame 'Auto Complete Textfield' x=48 y=387 w=343 h=55
+      text 'E.g. How did you hear about us?' x=84 y=544 w=211 h=16
+frame 'Frame 2147240668' x=16 y=219 w=343 h=109
+  text 'Question Type' x=16 y=219 w=343 h=16
+  frame 'Frame 2147240662' x=16 y=245 w=343 h=83
+    frame 'Frame 1310' x=16 y=246 w=78 h=81
+      frame 'at-icons:text' x=46 y=260 w=18 h=18
+      text 'Text Input' x=41 y=285 w=29 h=28
+    frame 'Frame 1309' x=104 y=246 w=78 h=81
+      frame 'Group 324' x=134 y=260 w=18 h=18
+      text 'single Select' x=126 y=285 w=35 h=28
+    frame 'Frame 1312' x=192 y=246 w=78 h=81
+      frame 'boxicons:check-square-filled' x=223 y=260 w=18 h=18
+      text 'Multi Select' x=214 y=285 w=35 h=28
+    frame 'Frame 1313' x=281 y=245 w=78 h=83
+      frame 'coolicons:monitor-upload-fill-round' x=310 y=259 w=20 h=20
+      text 'File Upload' x=299 y=286 w=41 h=28
+instance 'Button' x=16 y=740 w=343 h=50
+instance 'Button' x=16 y=603 w=343 h=40
+frame 'Frame 2147240664' x=16 y=354 w=343 h=223
+  text 'Options (for Single Select)' x=16 y=354 w=343 h=16
+  frame 'Frame 2147240663' x=16 y=384 w=343 h=55
+    frame 'Group 324' x=16 y=399 w=24 h=24
+    frame 'Group 1686555298' x=47 y=384 w=312 h=55
+      frame 'Auto Complete Textfield' x=79 y=384 w=312 h=55
+        frame 'Bin' x=386 y=404 w=14 h=14
+        text 'Instagram' x=128 y=404 w=189 h=16
+  frame 'Frame 2147240664' x=16 y=453 w=343 h=55
+    frame 'Group 324' x=16 y=468 w=24 h=24
+    frame 'Group 1686555298' x=47 y=453 w=312 h=55
+      frame 'Auto Complete Textfield' x=79 y=453 w=312 h=55
+        frame 'Bin' x=386 y=473 w=14 h=14
+        text 'TikTok' x=128 y=473 w=189 h=16
+  frame 'Frame 2147240665' x=16 y=522 w=343 h=55
+    frame 'Group 324' x=16 y=537 w=24 h=24
+    frame 'Group 1686555298' x=47 y=522 w=312 h=55
+      frame 'Auto Complete Textfield' x=79 y=522 w=312 h=55
+        frame 'Bin' x=386 y=542 w=14 h=14
+        text 'Friend / Word of Mouth' x=128 y=542 w=189 h=16
+frame 'Frame 2147240666' x=16 y=669 w=341 h=38
+  frame 'Frame 2147240667' x=16 y=669 w=297 h=38
+    text 'Required' x=16 y=669 w=55 h=17
+    text 'Make this question mandatory at checkout' x=16 y=690 w=238 h=17
+  instance 'Switch' x=317 y=676 w=40 h=23

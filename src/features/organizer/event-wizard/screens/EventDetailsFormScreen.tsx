@@ -9,7 +9,7 @@ import { useMyOrganizations } from '@/features/organizer/hooks';
 import { useEvent } from '@/hooks/useEvent';
 import { haptic } from '@/lib/haptics';
 import { required } from '@/lib/validation';
-import { useOrganizerStore } from '@/store';
+import { emptyCheckout, useOrganizerStore } from '@/store';
 import { colors, layout, radius } from '@/theme';
 
 import { EventLocationPicker } from '../../shared/EventLocationPicker';
@@ -33,7 +33,7 @@ type Errors = {
 export function EventDetailsFormScreen() {
   const router = useRouter();
   const toast = useToast();
-  const { edit } = useLocalSearchParams<{ edit?: string }>();
+  const { edit, return: returnTo } = useLocalSearchParams<{ edit?: string; return?: string }>();
   const event = useEvent(edit);
   const draft = useOrganizerStore((s) => s.draft);
   const setDraft = useOrganizerStore((s) => s.setDraft);
@@ -102,7 +102,8 @@ export function EventDetailsFormScreen() {
       toast('Please fix the highlighted fields', 'error');
       return;
     }
-    router.push('/organizer/create-event/flyer');
+    if (returnTo === '1') router.back();
+    else router.push('/organizer/create-event/flyer');
   };
 
   return (
@@ -256,6 +257,20 @@ export function EventDetailsFormScreen() {
         <Input label="City" placeholder="City" value={draft.city} onChangeText={(t) => setDraft({ city: t })} containerStyle={styles.flex} />
       </View>
       <Input label="Zipcode" placeholder="Enter" value={draft.zipcode} onChangeText={(t) => setDraft({ zipcode: t })} keyboardType="number-pad" />
+
+      <Input
+        label="Terms of Service"
+        labelHint="(Optional)"
+        placeholder={'Event Terms of Service\n1. Ticket Use Tickets are valid only for the selected event, date, and time.'}
+        value={draft.checkout?.termsOfService ?? ''}
+        onChangeText={(t) => setDraft({ checkout: { ...emptyCheckout(), ...draft.checkout, termsOfService: t } })}
+        multiline
+        maxLength={1000}
+        showCounter
+      />
+      <AppText variant="caption" muted style={styles.termsHint}>
+        Guests must accept these terms before they pay.
+      </AppText>
     </Screen>
   );
 }
@@ -279,6 +294,7 @@ const styles = StyleSheet.create({
   },
   removeDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: colors.danger, alignItems: 'center', justifyContent: 'center' },
   section: { marginTop: 4, marginBottom: 14 },
+  termsHint: { marginTop: -8, marginLeft: 6 },
   row: { flexDirection: 'row', gap: 12 },
   flex: { flex: 1 },
 });

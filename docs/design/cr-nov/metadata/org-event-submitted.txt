@@ -1,0 +1,8 @@
+# 879:15265 Organization Successfully 375x812
+instance 'iPhone X' x=0 y=0 w=375 h=44
+instance 'Tab 2' x=17 y=54 w=341 h=38
+frame 'Group 2147226647' x=32 y=237 w=310 h=228
+  frame 'Frame 2147239209' x=65 y=474 w=310 h=177
+    text 'Event Submitted' x=100 y=577 w=240 h=74
+  text 'Enjoy Events picked based on your interests and location' x=105 y=668 w=229 h=34
+instance 'Button' x=16 y=742 w=343 h=50

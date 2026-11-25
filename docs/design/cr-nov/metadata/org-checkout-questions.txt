@@ -1,0 +1,76 @@
+# 849:15905 Checkout Questions 375x812
+frame 'StatusBar' x=-1 y=-1 w=375 h=47
+  frame 'Notch' x=101 y=-1 w=172 h=32
+  frame 'Left Side' x=24 y=13 w=54 h=21
+    instance '_StatusBar-time' x=49 y=27 w=54 h=21
+  frame 'Right Side' x=273 y=18 w=77 h=13
+    instance '_StatusBar-battery' x=597 y=37 w=27 h=13
+    vector 'Icon / Mobile Signal' x=547 y=38 w=18 h=12
+instance 'Tab 2' x=16 y=53 w=341 h=38
+text 'Add custom questions to collect additional information during ticket checkout.' x=16 y=112 w=324 h=40
+instance 'Button' x=16 y=172 w=343 h=50
+frame 'Frame 2147240660' x=16 y=242 w=346 h=390
+  frame 'Frame 2147240658' x=16 y=242 w=346 h=89
+    frame 'Frame 2147240650' x=16 y=242 w=346 h=89
+      frame 'Frame 2147240646' x=16 y=242 w=346 h=89
+    frame 'Frame 2147240657' x=31 y=262 w=315 h=48
+      frame 'Frame 2147240656' x=31 y=262 w=64 h=44
+        text 'Full Name' x=31 y=262 w=64 h=17
+        text 'Text Input' x=31 y=289 w=55 h=17
+      frame 'Frame 2147240655' x=273 y=262 w=73 h=48
+        frame 'Frame 2147240643' x=273 y=262 w=73 h=15
+          frame 'Group 33967' x=308 y=262 w=15 h=15
+            frame 'Group 1597885675' x=344 y=262 w=15 h=15
+              frame 'ci:edit-pencil-01' x=380 y=262 w=15 h=15
+          frame 'Bin' x=332 y=262 w=14 h=14
+        frame 'Frame 2147240654' x=273 y=288 w=73 h=22
+          text 'Required' x=284 y=290 w=50 h=17
+  frame 'Frame 2147240659' x=16 y=343 w=346 h=89
+    frame 'Frame 2147240650' x=16 y=343 w=346 h=89
+      frame 'Frame 2147240646' x=16 y=343 w=346 h=89
+    frame 'Frame 2147240657' x=31 y=363 w=315 h=48
+      frame 'Frame 2147240656' x=31 y=363 w=186 h=44
+        text 'How did you hear about us?' x=31 y=363 w=186 h=17
+        text 'Single Select' x=31 y=390 w=72 h=17
+      frame 'Frame 2147240657' x=273 y=363 w=73 h=48
+        frame 'Frame 2147240643' x=273 y=363 w=73 h=15
+          frame 'Group 33967' x=308 y=363 w=15 h=15
+            frame 'Group 1597885675' x=344 y=363 w=15 h=15
+              frame 'ci:edit-pencil-01' x=380 y=363 w=15 h=15
+          frame 'Bin' x=332 y=363 w=14 h=14
+        frame 'Frame 2147240654' x=273 y=388 w=73 h=22
+          text 'Optional' x=285 y=391 w=49 h=17
+  frame 'Frame 2147240660' x=16 y=443 w=346 h=89
+    frame 'Frame 2147240650' x=16 y=443 w=346 h=89
+      frame 'Frame 2147240646' x=16 y=443 w=346 h=89
+    frame 'Frame 2147240657' x=31 y=463 w=315 h=48
+      frame 'Frame 2147240656' x=31 y=463 w=133 h=44
+        text 'Select your interests' x=31 y=463 w=133 h=17
+        text 'Multi-Select' x=31 y=490 w=68 h=17
+      frame 'Frame 2147240657' x=273 y=463 w=73 h=48
+        frame 'Frame 2147240643' x=273 y=463 w=73 h=15
+          frame 'Group 33967' x=308 y=463 w=15 h=15
+            frame 'Group 1597885675' x=344 y=463 w=15 h=15
+              frame 'ci:edit-pencil-01' x=380 y=463 w=15 h=15
+          frame 'Bin' x=332 y=464 w=14 h=14
+        frame 'Frame 2147240654' x=273 y=489 w=73 h=22
+          text 'Optional' x=285 y=491 w=49 h=17
+  frame 'Frame 2147240661' x=16 y=544 w=346 h=89
+    frame 'Frame 2147240650' x=16 y=544 w=346 h=89
+      frame 'Frame 2147240646' x=16 y=544 w=346 h=89
+    frame 'Frame 2147240657' x=31 y=564 w=315 h=47
+      frame 'Frame 2147240656' x=31 y=564 w=121 h=44
+        text 'Upload ID (18+)' x=31 y=564 w=98 h=17
+        text 'Required : File Upload' x=31 y=591 w=121 h=17
+      frame 'Frame 2147240655' x=248 y=564 w=97 h=47
+        frame 'Frame 2147240643' x=248 y=564 w=97 h=14
+          frame 'Group 33967' x=248 y=565 w=36 h=13
+            frame 'Group 1597885675' x=248 y=566 w=36 h=13
+              text 'Edit' x=265 y=567 w=19 h=13
+              frame 'ci:edit-pencil-01' x=248 y=567 w=12 h=12
+          frame 'Group 1686555896' x=293 y=564 w=52 h=14
+            frame 'Frame 2147240569' x=339 y=564 w=52 h=14
+              frame 'Bin' x=339 y=564 w=14 h=14
+              text 'Delete' x=357 y=564 w=34 h=14
+        frame 'Frame 2147240654' x=273 y=589 w=73 h=22
+          text 'Required' x=284 y=591 w=50 h=17

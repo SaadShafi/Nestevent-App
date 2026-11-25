@@ -296,6 +296,59 @@ const baseTicketTypes = () => [
   { id: 'tt_guest', name: 'Guest List', price: 25, quantity: 300, sold: 120, minPerOrder: 1, maxPerOrder: 4, saleEnds: 'Aug 15', isGuestList: true, enabled: false },
 ];
 
+/** Figma "Ticket Types" / "Cart" / "Tickets" sample: a VIP Experience group, plus a Door Price → Tier 3 rule. */
+const showcaseTicketTypes = () => [
+  { id: 'tt_vip_exp', name: 'VIP Experience', price: 149, quantity: 100, sold: 40, minPerOrder: 1, maxPerOrder: 4, enabled: true, startTime: '10:00 PM', endTime: '4:00 AM', accessArea: 'VIP' },
+  { id: 'tt_vip_plus', name: 'VIP - Plus', price: 199, quantity: 60, sold: 12, minPerOrder: 1, maxPerOrder: 4, enabled: true, startTime: '10:00 PM', endTime: '4:00 AM', accessArea: 'VIP' },
+  { id: 'tt_vip_back', name: 'VIP - Backstage', price: 299, quantity: 20, sold: 4, minPerOrder: 1, maxPerOrder: 2, ageRestriction: '21+', enabled: true, startTime: '10:00 PM', endTime: '4:00 AM', accessArea: 'Backstage' },
+  ...baseTicketTypes(),
+  {
+    id: 'tt_door',
+    name: 'Door Price',
+    description: 'Final release ticket',
+    price: 49,
+    quantity: 200,
+    sold: 200,
+    minPerOrder: 1,
+    maxPerOrder: 4,
+    enabled: true,
+    options: { popular: true, availableInPerson: true },
+  },
+  {
+    id: 'tt_tier3',
+    name: 'Tier 3 Tickets',
+    price: 69,
+    quantity: 150,
+    sold: 0,
+    minPerOrder: 1,
+    maxPerOrder: 4,
+    enabled: true,
+    options: { link: { ticketTypeId: 'tt_door', mode: 'cant_buy_until' as const, condition: 'sells_out' as const } },
+  },
+];
+
+const showcaseGroups = () => [
+  { id: 'tg_vip', name: 'VIP Experience', description: 'Premium access with exclusive perks.', visible: true, ticketTypeIds: ['tt_vip_exp', 'tt_vip_plus', 'tt_vip_back'] },
+];
+
+const showcaseCheckout = () => ({
+  customFees: [
+    { id: 'fee_facility', name: 'Facility Fee', type: 'fixed' as const, amount: 5, perTicket: false, enabled: true },
+    { id: 'fee_service', name: 'Event Service Fee', type: 'percentage' as const, amount: 3, perTicket: false, enabled: true },
+    { id: 'fee_security', name: 'Security Fee', type: 'fixed' as const, amount: 2, perTicket: false, enabled: false },
+  ],
+  questions: [
+    { id: 'q_name', kind: 'text' as const, question: 'Full Name', options: [], required: true },
+    { id: 'q_gender', kind: 'single' as const, question: 'Gender', options: ['Male', 'Female', 'Other'], required: false },
+    { id: 'q_genres', kind: 'multi' as const, question: 'Which genres do you like?', options: ['Hip Hop', 'Live Music', 'DJ Sets', 'Networking'], required: false },
+    { id: 'q_id', kind: 'file' as const, question: 'Upload Your ID (18+)', options: [], required: true },
+  ],
+  confirmationMessage:
+    "Thank you for your purchase!\n\nWe're excited to see you at NY Rap Music Fest. Please check your email for your tickets and event details.",
+  termsOfService:
+    '1. Ticket Use\nTickets are valid only for the selected event, date, and time.\n\n2. Refunds\nAll ticket sales are final and non-refundable unless the event is cancelled.\n\n3. Event Changes\nThe organizer may update event details, including schedule, venue, or lineup.',
+});
+
 const guestList = {
   enabled: true,
   capacity: 75,
@@ -327,7 +380,10 @@ export const EVENTS: EventItem[] = [
     priceFrom: 120,
     attendees: 50,
     attendeeAvatars,
-    ticketTypes: baseTicketTypes(),
+    ticketTypes: showcaseTicketTypes(),
+    ticketGroups: showcaseGroups(),
+    checkout: showcaseCheckout(),
+    doorSales: { enabled: true, ticketTypeIds: [], payment: 'both', issuance: 'qr' },
     visibility: 'public',
     attendance: 'ticketed',
     showAttendeesPublic: true,

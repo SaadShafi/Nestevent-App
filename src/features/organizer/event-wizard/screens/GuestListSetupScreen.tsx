@@ -1,4 +1,3 @@
-import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -6,6 +5,7 @@ import { Button, Header, Input, Screen, Select, useToast } from '@/components/ui
 import { haptic } from '@/lib/haptics';
 import { useOrganizerStore } from '@/store';
 
+import { useSetupStep } from '../../shared/useEventSetup';
 import { WizardHeading } from '../../shared/WizardHeading';
 
 const ENABLED_OPTIONS = [
@@ -30,11 +30,11 @@ const CONSENT_OPTIONS = [
 
 /** Guest List Setup — capacity, eligibility, RSVP capture and marketing consent. */
 export function GuestListSetupScreen() {
-  const router = useRouter();
   const toast = useToast();
   const guestList = useOrganizerStore((s) => s.draft.guestList);
   const setDraft = useOrganizerStore((s) => s.setDraft);
   const [capacityError, setCapacityError] = useState<string | undefined>();
+  const { finish } = useSetupStep('guest-list');
 
   const patch = (p: Partial<typeof guestList>) => setDraft({ guestList: { ...guestList, ...p } });
 
@@ -50,7 +50,7 @@ export function GuestListSetupScreen() {
       return;
     }
     setCapacityError(undefined);
-    router.push('/organizer/create-event/boost');
+    finish();
   };
 
   return (

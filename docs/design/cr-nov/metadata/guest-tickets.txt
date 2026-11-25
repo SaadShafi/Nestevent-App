@@ -1,0 +1,40 @@
+# 879:15507 Tickets 375x812
+frame 'StatusBar' x=0 y=-0 w=375 h=47
+  frame 'Notch' x=102 y=-0 w=172 h=32
+  frame 'Left Side' x=25 y=14 w=54 h=21
+    instance '_StatusBar-time' x=50 y=28 w=54 h=21
+  frame 'Right Side' x=274 y=19 w=77 h=13
+    instance '_StatusBar-battery' x=598 y=38 w=27 h=13
+    vector 'Icon / Mobile Signal' x=548 y=39 w=18 h=12
+instance 'Tab 2' x=17 y=54 w=341 h=38
+frame 'Group 2147226659' x=16 y=108 w=343 h=74
+  frame 'Frame 2147240564' x=117 y=225 w=115 h=52
+    text 'Midnight Garden' x=117 y=225 w=115 h=18
+    text 'Sat,29 Aug - 9:00 PM' x=117 y=249 w=115 h=11
+    text 'Downtown, Las Vegas' x=117 y=266 w=115 h=11
+frame 'Frame 2147240679' x=16 y=197 w=346 h=250
+  text 'Ticket Types' x=16 y=197 w=346 h=14
+  frame 'Frame 2147240681' x=16 y=223 w=351 h=224
+    frame 'Group 2147226738' x=16 y=223 w=343 h=104
+      frame 'Button' x=271 y=288 w=78 h=28
+        text 'Sold Out' x=286 y=293 w=48 h=17
+      frame 'Image' x=28 y=234 w=48 h=48
+        frame 'heroicons:ticket-16-solid' x=38 y=244 w=29 h=29
+      text 'Door Price' x=85 y=239 w=77 h=19
+      text 'Final release ticket' x=85 y=266 w=102 h=14
+      text '$49.00' x=85 y=297 w=49 h=19
+      frame 'Frame 1292' x=286 y=236 w=63 h=22
+        text 'Popular' x=296 y=240 w=43 h=15
+    frame 'Frame 2147240680' x=16 y=344 w=351 h=104
+      frame 'Group 2147226738' x=16 y=344 w=343 h=104
+        frame 'Button' x=275 y=408 w=70 h=28
+          text 'Locked' x=290 y=413 w=40 h=17
+        frame 'Image' x=28 y=355 w=48 h=48
+          frame 'bx:lock-open-alt' x=38 y=364 w=29 h=29
+        text 'Tier 3 Tickets' x=85 y=359 w=96 h=19
+        text 'available after Door Price sells out' x=85 y=386 w=188 h=14
+        text '$69.00' x=85 y=417 w=48 h=19
+frame 'Frame 2147240646' x=15 y=464 w=344 h=74
+  frame 'Frame 2147240682' x=30 y=479 w=314 h=44
+    frame 'ant-design:info-circle-outlined' x=30 y=479 w=18 h=18
+    text 'Tier 3 tickets will be unlocked once Door Price tickets are sold out.' x=58 y=479 w=286 h=44

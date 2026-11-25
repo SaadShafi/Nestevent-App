@@ -16,12 +16,16 @@ import { EventOverview, GLASS } from '../components/EventOverview';
 
 type Action = { title: string; subtitle: string; icon: IoniconName; path: (id: string) => string };
 
+// Order follows the Figma Organizer "View Event" list; the extra operations come after it.
 const ACTIONS: Action[] = [
-  { title: 'Ticket Types', subtitle: 'Edit, duplicate, reorder and hide tickets', icon: 'ticket-outline', path: (id) => `/organizer/event/${id}/ticket-types` },
-  { title: 'Checkout Settings', subtitle: 'Custom fees, questions, confirmation, terms', icon: 'card-outline', path: (id) => `/organizer/event/${id}/checkout-settings` },
   { title: 'View Analytics', subtitle: 'Revenue, Tickets Sold, Page Visits', icon: 'stats-chart-outline', path: (id) => `/organizer/analytics/${id}` },
   { title: 'Tracking Links', subtitle: 'Track clicks, sales & revenue', icon: 'link-outline', path: (id) => `/organizer/marketing/tracking-links?eventId=${id}` },
   { title: 'Promo Code', subtitle: 'Manage discounts and performance', icon: 'pricetag-outline', path: (id) => `/organizer/marketing/promo-codes?eventId=${id}` },
+  { title: 'Custom Checkout Fees', subtitle: 'Hosts can add checkout fees', icon: 'receipt-outline', path: (id) => `/organizer/event/${id}/custom-fees` },
+  { title: 'Checkout Questions', subtitle: 'Let hosts collect info via custom forms', icon: 'help-circle-outline', path: (id) => `/organizer/event/${id}/checkout-questions` },
+  { title: 'Confirmation Message', subtitle: 'Set a custom message', icon: 'chatbubble-ellipses-outline', path: (id) => `/organizer/event/${id}/confirmation` },
+  { title: 'Door Sales (In-Person)', subtitle: 'Sell tickets at the venue', icon: 'storefront-outline', path: (id) => `/organizer/event/${id}/door-sales` },
+  { title: 'Ticket Types', subtitle: 'Groups, edit, duplicate and reorder tickets', icon: 'ticket-outline', path: (id) => `/organizer/event/${id}/ticket-types` },
   { title: 'Scan Tickets', subtitle: 'Check in attendees at the door', icon: 'scan-outline', path: (id) => `/organizer/event/${id}/scan` },
   { title: 'Orders', subtitle: 'View ticket orders', icon: 'receipt-outline', path: (id) => `/organizer/event/${id}/orders` },
   { title: 'Refund Requests', subtitle: 'Approve or decline', icon: 'cash-outline', path: (id) => `/organizer/event/${id}/refunds` },

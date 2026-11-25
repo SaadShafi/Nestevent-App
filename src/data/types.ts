@@ -76,17 +76,51 @@ export type TicketLink = {
   ticketTypeId: string;
   mode: 'cant_buy_until' | 'hidden_until';
   condition: 'sells_out' | 'sales_end';
+  /** Rule switched off on the Ticket Rules screen (kept, but not enforced). Missing = active. */
+  active?: boolean;
+};
+
+/** When a ticket can be scanned (Ticket Validity). `duration` counts from the purchase time. */
+export type TicketValidity = {
+  mode: 'datetime' | 'date' | 'duration';
+  from?: string; // ISO
+  until?: string; // ISO
+  durationHours?: number;
+};
+
+/** Event-level ticket group (Figma "Create Ticket Group" / "Manage Group"). */
+export type TicketGroup = {
+  id: string;
+  name: string;
+  description?: string;
+  /** Hidden groups (and their tickets) are left off the event page and checkout. */
+  visible: boolean;
+  ticketTypeIds: string[];
+};
+
+export type DoorPayment = 'cash' | 'card' | 'both';
+
+/** Door Sales (In-Person) settings for a live event. */
+export type DoorSalesSettings = {
+  enabled: boolean;
+  /** Ticket types sellable at the door; empty = every ticket type. */
+  ticketTypeIds: string[];
+  payment: DoorPayment;
+  issuance: 'qr' | 'printed';
 };
 
 export type TicketTypeOptions = {
-  /** Ticket groups this type belongs to (e.g. "Early Bird", "Tables"). */
+  /** @deprecated Free-text group tags from the first ticket form; groups now live on the event (TicketGroup). */
   groups?: string[];
+  /** "Popular" badge on the guest Tickets list. */
+  popular?: boolean;
+  validity?: TicketValidity;
   /** Organizer absorbs the service fee instead of passing it to the guest. */
   absorbFees?: boolean;
   /** Limit ticket sales period. */
   salesStart?: string; // ISO
   salesEnd?: string; // ISO
-  /** Limit ticket validity — tickets stop scanning after this time. */
+  /** @deprecated Use `validity`. Read through `ticketValidity()`. */
   validUntil?: string; // ISO
   /** Limit purchase quantity toggle; min/max live on minPerOrder/maxPerOrder. */
   limitQuantity?: boolean;
@@ -103,7 +137,18 @@ export type TicketTypeOptions = {
   waitlist?: boolean;
 };
 
-export type CustomFee = { id: string; name: string; type: 'fixed' | 'percentage'; amount: number; perTicket: boolean };
+export type CustomFee = {
+  id: string;
+  name: string;
+  type: 'fixed' | 'percentage';
+  amount: number;
+  /** Fixed fees only: charge per ticket instead of once per order (legacy; the Figma form charges per order). */
+  perTicket: boolean;
+  /** Switched off on the Custom Checkout Fees list. Missing = on. */
+  enabled?: boolean;
+  /** Ticket types the fee applies to; missing/empty = the entire event. */
+  appliesTo?: string[];
+};
 
 export type CheckoutQuestionKind = 'text' | 'single' | 'multi' | 'file';
 
@@ -149,6 +194,10 @@ export type EventItem = {
   attendees: number;
   attendeeAvatars: string[];
   ticketTypes: TicketType[];
+  ticketGroups?: TicketGroup[];
+  doorSales?: DoorSalesSettings;
+  /** Ticket Validity switch — per-ticket validity rules are only enforced while on. */
+  validityEnabled?: boolean;
   visibility: EventVisibility;
   password?: string;
   attendance: AttendanceModel;
@@ -204,6 +253,8 @@ export type Ticket = {
   scannedAt?: string;
   purchasedAt: string;
   complimentary?: boolean;
+  /** Sold in person at the door (Door Sales). */
+  doorSale?: { payment: 'cash' | 'card' };
 };
 
 export type Order = {

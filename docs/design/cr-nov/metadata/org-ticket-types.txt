@@ -1,0 +1,87 @@
+# 69:9536 Ticket Types 375x874
+instance 'iPhone X' x=1 y=-0 w=375 h=44
+instance 'Tab 2' x=17 y=54 w=341 h=38
+instance 'Button' x=16 y=803 w=343 h=50
+frame 'Group 2147226662' x=16 y=110 w=323 h=71
+  text 'Ticket Types' x=32 y=220 w=300 h=42
+  text 'Ticket configuration hub' x=32 y=272 w=323 h=20
+instance 'Button' x=16 y=200 w=343 h=50
+frame 'Frame 2147240646' x=16 y=268 w=347 h=331
+  frame 'Frame 2147240645' x=26 y=278 w=327 h=48
+    frame 'Frame 2147240695' x=26 y=278 w=243 h=48
+      frame 'Image' x=26 y=278 w=48 h=48
+        frame 'coolicons:crown' x=36 y=288 w=29 h=29
+      frame 'Frame 2147240647' x=87 y=279 w=182 h=45
+        frame 'Frame 2147240698' x=87 y=279 w=182 h=23
+          text 'VIP Experience' x=87 y=279 w=124 h=22
+          frame 'Group 2147226717' x=216 y=279 w=53 h=23
+            frame 'Frame 2095585256' x=345 y=279 w=23 h=23
+              frame 'Group 33967' x=351 y=285 w=11 h=11
+                frame 'Group 1597885675' x=356 y=291 w=11 h=11
+                  frame 'ci:edit-pencil-01' x=362 y=297 w=11 h=11
+            frame 'Frame 2147239207' x=375 y=279 w=23 h=23
+              frame 'Frame 2147240569' x=382 y=286 w=10 h=10
+                frame 'Bin' x=382 y=286 w=10 h=10
+        text '$35 · Qty 300 · Max 4 · 2 Tickets' x=87 y=307 w=182 h=17
+    vector 'Vector' x=343 y=304 w=10 h=5
+  frame 'Frame 2147240670' x=26 y=336 w=327 h=253
+    frame 'Frame 2147240648' x=36 y=346 w=307 h=34
+      frame 'Frame 2147240692' x=36 y=346 w=162 h=34
+        frame 'Group 1597881187' x=36 y=350 w=25 h=25
+        frame 'Frame 2147240647' x=74 y=346 w=124 h=34
+          text 'VIP Experience' x=74 y=346 w=124 h=17
+          text '$149.00' x=74 y=368 w=124 h=12
+    line 'Line 999' x=36 y=398 w=307 h=0
+    frame 'Frame 2147240649' x=36 y=416 w=307 h=34
+      frame 'Frame 2147240693' x=36 y=416 w=117 h=34
+        frame 'Group 1597881187' x=36 y=420 w=25 h=25
+        frame 'Frame 2147240647' x=74 y=416 w=79 h=34
+          text 'VIP - Plus' x=74 y=416 w=79 h=17
+          text '$199.00' x=74 y=438 w=79 h=12
+    line 'Line 998' x=36 y=468 w=307 h=0
+    frame 'Frame 2147240650' x=36 y=486 w=307 h=34
+      frame 'Frame 2147240697' x=36 y=486 w=172 h=34
+        frame 'Group 1597881187' x=36 y=490 w=25 h=25
+        frame 'Frame 2147240647' x=74 y=486 w=134 h=34
+          text 'VIP - Backstage' x=74 y=486 w=134 h=17
+          text '$299.00' x=74 y=508 w=134 h=12
+    line 'Line 1000' x=36 y=538 w=307 h=0
+    frame 'Frame 2147240699' x=36 y=556 w=307 h=23
+      text 'Visibility' x=36 y=556 w=70 h=22
+      instance 'Switch' x=303 y=556 w=40 h=23
+frame 'Frame 2147240648' x=16 y=617 w=347 h=68
+  frame 'Frame 2147240645' x=26 y=627 w=327 h=48
+    frame 'Frame 2147240695' x=26 y=627 w=317 h=48
+      frame 'Image' x=26 y=627 w=48 h=48
+        frame 'boxicons:ticket-star' x=36 y=637 w=29 h=29
+      frame 'Frame 2147240647' x=87 y=629 w=256 h=45
+        frame 'Frame 2147240698' x=87 y=629 w=126 h=23
+          text 'General' x=87 y=629 w=68 h=22
+          frame 'Group 2147226717' x=160 y=629 w=53 h=23
+            frame 'Frame 2095585256' x=233 y=629 w=23 h=23
+              frame 'Group 33967' x=239 y=634 w=11 h=11
+                frame 'Group 1597885675' x=244 y=640 w=11 h=11
+                  frame 'ci:edit-pencil-01' x=250 y=646 w=11 h=11
+            frame 'Frame 2147239207' x=263 y=629 w=23 h=23
+              frame 'Frame 2147240569' x=270 y=635 w=10 h=10
+                frame 'Bin' x=270 y=635 w=10 h=10
+        text '$35 · Qty 300 · Max 4 · 2 Tickets' x=87 y=657 w=256 h=17
+    vector 'Vector' x=343 y=654 w=10 h=5
+frame 'Frame 2147240649' x=16 y=701 w=347 h=68
+  frame 'Frame 2147240645' x=26 y=711 w=327 h=48
+    frame 'Frame 2147240695' x=26 y=711 w=317 h=48
+      frame 'Image' x=26 y=711 w=48 h=48
+        frame 'boxicons:ticket-star' x=36 y=721 w=29 h=29
+      frame 'Frame 2147240647' x=87 y=712 w=256 h=45
+        frame 'Frame 2147240698' x=87 y=712 w=141 h=23
+          text 'Guest List' x=87 y=712 w=83 h=22
+          frame 'Group 2147226717' x=175 y=712 w=53 h=23
+            frame 'Frame 2095585256' x=263 y=712 w=23 h=23
+              frame 'Group 33967' x=269 y=718 w=11 h=11
+                frame 'Group 1597885675' x=274 y=724 w=11 h=11
+                  frame 'ci:edit-pencil-01' x=280 y=730 w=11 h=11
+            frame 'Frame 2147239207' x=293 y=712 w=23 h=23
+              frame 'Frame 2147240569' x=300 y=719 w=10 h=10
+                frame 'Bin' x=300 y=719 w=10 h=10
+        text '$25 · Sale ends Aug 15 · 2 Tickets' x=87 y=740 w=256 h=17
+    vector 'Vector' x=343 y=737 w=10 h=5

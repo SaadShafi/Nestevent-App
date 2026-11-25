@@ -1,0 +1,110 @@
+# 61:25522 Cart 375x1016
+ellipse 'Ellipse 4711' x=-141 y=1016 w=665 h=665
+frame 'StatusBar' x=0 y=-0 w=375 h=47
+  frame 'Notch' x=102 y=-0 w=172 h=32
+  frame 'Left Side' x=25 y=14 w=54 h=21
+    instance '_StatusBar-time' x=50 y=28 w=54 h=21
+  frame 'Right Side' x=274 y=19 w=77 h=13
+    instance '_StatusBar-battery' x=598 y=38 w=27 h=13
+    vector 'Icon / Mobile Signal' x=548 y=39 w=18 h=12
+instance 'Tab 2' x=17 y=54 w=341 h=38
+frame 'Group 2147226644' x=-2 y=733 w=378 h=285
+  frame 'Group 2147226643' x=-2 y=1466 w=375 h=277
+    frame 'Group 1597885270' x=15 y=2225 w=343 h=140
+      text 'Order Summary' x=32 y=2984 w=132 h=22
+      frame 'Group 1597885269' x=32 y=3021 w=343 h=103
+        frame 'Group 1597885268' x=49 y=3816 w=120 h=103
+          text 'Quantity' x=67 y=4612 w=49 h=14
+          text 'Tax fee' x=67 y=4639 w=40 h=14
+          text 'Ticket Price' x=67 y=4666 w=63 h=14
+          text 'Total Payment' x=67 y=4693 w=120 h=22
+        frame 'Group 1597885258' x=349 y=3816 w=43 h=103
+          text '10' x=695 y=4612 w=12 h=14
+          text '$2.55' x=678 y=4639 w=29 h=14
+          text '$250' x=680 y=4666 w=27 h=14
+          text '$500' x=666 y=4693 w=43 h=22
+  frame 'Frame 2147239181' x=-3 y=1660 w=378 h=91
+    frame 'Button' x=14 y=1677 w=343 h=49
+      text 'Add To Cart' x=144 y=1691 w=84 h=21
+frame 'Group 2147226737' x=16 y=122 w=343 h=53
+  line 'Line 151' x=48 y=261 w=83 h=0
+  line 'Line 152' x=149 y=261 w=83 h=0
+  line 'Line 153' x=248 y=261 w=83 h=0
+  frame 'Component 6' x=32 y=244 w=35 h=52
+    frame 'Group 1000003220' x=33 y=244 w=31 h=31
+      ellipse 'Ellipse 2792' x=35 y=244 w=31 h=31
+      text '1' x=48 y=251 w=6 h=17
+    text 'Tickets' x=32 y=281 w=35 h=15
+  frame 'Component 7' x=112 y=244 w=55 h=53
+    frame 'Group 1000003222' x=124 y=244 w=31 h=31
+      ellipse 'Ellipse 2792' x=136 y=244 w=31 h=31
+      text '3' x=148 y=251 w=9 h=17
+    text 'Information' x=112 y=281 w=55 h=15
+  frame 'Component 8' x=213 y=244 w=42 h=52
+    frame 'Group 1000003221' x=219 y=244 w=31 h=31
+      ellipse 'Ellipse 2792' x=224 y=244 w=31 h=31
+      text '3' x=236 y=252 w=9 h=17
+    text 'Payment' x=213 y=281 w=42 h=15
+  frame 'Component 9' x=313 y=244 w=62 h=52
+    frame 'Group 1000003221' x=328 y=244 w=31 h=31
+      ellipse 'Ellipse 2792' x=344 y=244 w=31 h=31
+      text '4' x=356 y=252 w=9 h=17
+    text 'Confirmation' x=313 y=281 w=62 h=15
+frame 'Frame 2147240646' x=16 y=199 w=347 h=344
+  frame 'Frame 2147240645' x=26 y=209 w=327 h=48
+    frame 'Frame 2147240695' x=26 y=209 w=185 h=48
+      frame 'Image' x=26 y=209 w=48 h=48
+        frame 'coolicons:crown' x=36 y=219 w=29 h=29
+      frame 'Frame 2147240647' x=87 y=211 w=124 h=44
+        frame 'Frame 2147240698' x=87 y=211 w=124 h=22
+          text 'VIP Experience' x=87 y=211 w=124 h=22
+        text '$299 · 3 Tickets' x=87 y=238 w=82 h=17
+    vector 'Vector' x=343 y=236 w=10 h=5
+  frame 'Frame 2147240670' x=26 y=267 w=327 h=266
+    frame 'Frame 2147240648' x=36 y=277 w=307 h=34
+      frame 'Frame 2147240692' x=36 y=277 w=162 h=34
+        frame 'Group 1597881187' x=36 y=282 w=25 h=25
+        frame 'Frame 2147240647' x=74 y=277 w=124 h=34
+          text 'VIP Experience' x=74 y=277 w=124 h=17
+          text '$149.00' x=74 y=299 w=124 h=12
+    line 'Line 999' x=36 y=329 w=307 h=0
+    frame 'Frame 2147240649' x=36 y=347 w=307 h=34
+      frame 'Frame 2147240693' x=36 y=347 w=117 h=34
+        frame 'Group 1597881187' x=36 y=352 w=25 h=25
+        frame 'Frame 2147240647' x=74 y=347 w=79 h=34
+          text 'VIP - Plus' x=74 y=347 w=79 h=17
+          text '$199.00' x=74 y=369 w=79 h=12
+    line 'Line 998' x=36 y=399 w=307 h=0
+    frame 'Frame 2147240650' x=36 y=417 w=307 h=34
+      frame 'Frame 2147240697' x=36 y=417 w=172 h=34
+        frame 'Group 1597881187' x=36 y=422 w=25 h=25
+        frame 'Frame 2147240647' x=74 y=417 w=134 h=34
+          text 'VIP - Backstage' x=74 y=417 w=134 h=17
+          text '$299.00' x=74 y=439 w=134 h=12
+    line 'Line 1000' x=36 y=469 w=307 h=0
+    frame 'Frame 2147240699' x=36 y=487 w=307 h=36
+      text 'Tickets quantity' x=36 y=496 w=114 h=18
+      frame 'Button' x=246 y=487 w=97 h=36
+        line 'Line 13' x=271 y=505 w=9 h=0
+        text '1' x=292 y=498 w=4 h=14
+        vector 'Vector' x=322 y=510 w=10 h=10
+frame 'Frame 2147240648' x=16 y=559 w=347 h=68
+  frame 'Frame 2147240645' x=26 y=569 w=327 h=48
+    frame 'Frame 2147240695' x=26 y=569 w=317 h=48
+      frame 'Image' x=26 y=569 w=48 h=48
+        frame 'boxicons:ticket-star' x=36 y=579 w=29 h=29
+      frame 'Frame 2147240647' x=87 y=571 w=256 h=44
+        frame 'Frame 2147240698' x=87 y=571 w=68 h=22
+          text 'General' x=87 y=571 w=68 h=22
+        text '$299 · 3 Tickets' x=87 y=598 w=256 h=17
+    vector 'Vector' x=343 y=591 w=10 h=5
+frame 'Frame 2147240649' x=16 y=643 w=347 h=68
+  frame 'Frame 2147240645' x=26 y=653 w=327 h=48
+    frame 'Frame 2147240695' x=26 y=653 w=317 h=48
+      frame 'Image' x=26 y=653 w=48 h=48
+        frame 'boxicons:ticket-star' x=36 y=662 w=29 h=29
+      frame 'Frame 2147240647' x=87 y=655 w=256 h=44
+        frame 'Frame 2147240698' x=87 y=655 w=83 h=22
+          text 'Guest List' x=87 y=655 w=83 h=22
+        text '$299 · 3 Tickets' x=87 y=682 w=256 h=17
+    vector 'Vector' x=343 y=674 w=10 h=5

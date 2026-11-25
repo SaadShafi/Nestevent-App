@@ -1,0 +1,39 @@
+# 914:17657 Ticket Issued 375x812
+frame 'StatusBar' x=-1 y=-1 w=375 h=47
+  frame 'Notch' x=101 y=-1 w=172 h=32
+  frame 'Left Side' x=24 y=13 w=54 h=21
+    instance '_StatusBar-time' x=49 y=27 w=54 h=21
+  frame 'Right Side' x=273 y=18 w=77 h=13
+    instance '_StatusBar-battery' x=597 y=37 w=27 h=13
+    vector 'Icon / Mobile Signal' x=547 y=38 w=18 h=12
+instance 'Tab 2' x=16 y=53 w=341 h=38
+frame 'Button' x=193 y=468 w=166 h=50
+  text 'Next' x=228 y=482 w=96 h=21
+instance 'Button' x=16 y=737 w=343 h=50
+frame 'Frame 2147240679' x=55 y=117 w=263 h=178
+  frame 'Group 34497' x=132 y=117 w=110 h=110
+  text 'Ticket Sold Successfully! This ticket is now valid for entry.' x=55 y=247 w=263 h=48
+frame 'Frame 2147239187' x=19 y=321 w=335 h=379
+    frame 'Round' x=7 y=951 w=359 h=24
+      ellipse 'Ellipse 46' x=-4 y=1203 w=24 h=24
+      ellipse 'Ellipse 47' x=331 y=1203 w=24 h=24
+  frame 'Frame 2147239185' x=35 y=344 w=303 h=170
+    frame 'Group 2147226659' x=35 y=344 w=303 h=74
+      frame 'Frame 2147240564' x=111 y=354 w=102 h=52
+        text 'Midnight Garden' x=111 y=354 w=115 h=18
+        text 'Sat,29 Aug - 9:00 PM' x=111 y=378 w=102 h=11
+        text 'Downtown, Las Vegas' x=111 y=395 w=105 h=11
+    frame 'Frame 2147239184' x=35 y=436 w=303 h=78
+      frame 'Card' x=35 y=436 w=98 h=78
+        text '2' x=77 y=450 w=14 h=29
+        text 'Person' x=64 y=483 w=41 h=17
+      frame 'Card' x=138 y=436 w=98 h=78
+        text 'Vip' x=169 y=450 w=35 h=29
+        text 'Class' x=170 y=483 w=33 h=17
+      frame 'Card' x=240 y=436 w=98 h=78
+        text '$382' x=263 y=450 w=53 h=29
+        text 'Cost' x=275 y=483 w=29 h=17
+  frame 'Barcode' x=35 y=539 w=303 h=143
+    text 'Title' x=35 y=539 w=303 h=17
+    line 'Divider' x=44 y=569 w=285 h=0
+    frame 'Group' x=136 y=582 w=100 h=100

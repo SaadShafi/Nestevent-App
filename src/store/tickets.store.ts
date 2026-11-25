@@ -4,6 +4,7 @@ import { persist } from 'zustand/middleware';
 import { ORDERS, ORGANIZER_TICKETS, TICKETS } from '@/data/mock';
 import type { Order, Ticket } from '@/data/types';
 import { zustandStorage } from '@/lib/storage';
+import { ticketValidity, validityState, validityWindow } from '@/lib/ticketing';
 import { useEventsStore } from './events.store';
 import { uid } from '@/lib/format';
 
@@ -30,6 +31,12 @@ type TicketsState = {
   scanTicket: (qrValue: string) => { ok: boolean; ticket?: Ticket; reason?: string };
   markScanned: (ticketId: string) => void;
   sendComplimentary: (args: { eventId: string; ticketTypeId: string; ticketTypeName: string; qty: number; recipientName: string; recipientAvatar: string }) => void;
+  /** Door Sales: sell tickets in person. One ticket per ticket type; returns the issued tickets. */
+  sellAtDoor: (args: {
+    eventId: string;
+    lines: { ticketTypeId: string; ticketTypeName: string; qty: number; price: number }[];
+    payment: 'cash' | 'card';
+  }) => Ticket[];
   resolveRefund: (orderId: string, action: 'approve' | 'decline') => void;
   requestRefund: (orderId: string, reason: string) => void;
 };
@@ -89,6 +96,13 @@ export const useTicketsStore = create<TicketsState>()(
         const ticket = all.find((t) => t.qrValue === qrValue || t.id === qrValue.split('|')[1]);
         if (!ticket) return { ok: false, reason: 'Ticket not found' };
         if (ticket.scanned) return { ok: false, ticket, reason: 'Already scanned' };
+        const event = useEventsStore.getState().events.find((e) => e.id === ticket.eventId);
+        if (event?.validityEnabled) {
+          const tt = event.ticketTypes.find((t) => t.id === ticket.ticketTypeId);
+          const state = validityState(validityWindow(ticketValidity(tt), ticket.purchasedAt));
+          if (state === 'expired') return { ok: false, ticket, reason: 'Ticket expired' };
+          if (state === 'upcoming') return { ok: false, ticket, reason: 'Ticket not valid yet' };
+        }
         get().markScanned(ticket.id);
         return { ok: true, ticket: { ...ticket, scanned: true } };
       },
@@ -119,6 +133,46 @@ export const useTicketsStore = create<TicketsState>()(
           complimentary: true,
         };
         set((s) => ({ soldTickets: [ticket, ...s.soldTickets] }));
+      },
+
+      sellAtDoor: ({ eventId, lines, payment }) => {
+        const orderId = uid('o');
+        const now = new Date().toISOString();
+        const tickets: Ticket[] = lines.map((l) => {
+          const id = uid('tk');
+          return {
+            id,
+            orderId,
+            eventId,
+            ticketTypeId: l.ticketTypeId,
+            ticketTypeName: l.ticketTypeName,
+            holderName: 'Door sale',
+            qty: l.qty,
+            cost: +(l.qty * l.price).toFixed(2),
+            qrValue: `NEST|${id}|${eventId}|${l.ticketTypeId}|door`,
+            scanned: false,
+            purchasedAt: now,
+            doorSale: { payment },
+          };
+        });
+        const subtotal = +tickets.reduce((n, t) => n + t.cost, 0).toFixed(2);
+        const order: Order = {
+          id: orderId,
+          eventId,
+          buyerId: 'door',
+          buyerName: 'Door sale',
+          buyerAvatar: '',
+          lines,
+          subtotal,
+          tax: 0,
+          total: subtotal,
+          createdAt: now,
+          status: 'paid',
+          ticketIds: tickets.map((t) => t.id),
+        };
+        set((s) => ({ orders: [order, ...s.orders], soldTickets: [...tickets, ...s.soldTickets] }));
+        useEventsStore.getState().recordSales(eventId, lines);
+        return tickets;
       },
 
       resolveRefund: (orderId, action) =>

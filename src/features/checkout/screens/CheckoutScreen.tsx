@@ -1,5 +1,5 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { Fragment, useCallback, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -12,9 +12,11 @@ import { PAYMENT_METHODS, orderTotals, round2, useAuthStore, useCartStore, useTi
 import { colors, fonts, layout, radius } from '@/theme';
 
 import { AddressCard } from '../components/AddressCard';
-import { CheckoutQuestionsForm, validateAnswers, type CheckoutAnswers } from '../components/CheckoutQuestionsForm';
-import { OrderSummaryRows } from '../components/OrderSummary';
+import { CheckoutSteps } from '../components/CheckoutSteps';
+import { validateAnswers } from '../components/CheckoutQuestionsForm';
 import { PaymentBrand } from '../components/PaymentBrand';
+
+const money = (n: number) => formatCurrency(n, { decimals: 2 });
 
 const METHODS = PAYMENT_METHODS.filter((m) => {
   if (m.brand === 'applepay') return Platform.OS === 'ios';
@@ -48,17 +50,17 @@ function CheckoutBody() {
   const applyPromo = useCartStore((s) => s.applyPromo);
   const setPaymentMethod = useCartStore((s) => s.setPaymentMethod);
   const clearCart = useCartStore((s) => s.clear);
+  const answers = useCartStore((s) => s.answers);
+  const termsAcceptedFor = useCartStore((s) => s.termsAcceptedFor);
   const purchase = useTicketsStore((s) => s.purchase);
 
   const [promo, setPromo] = useState(promoCode ?? '');
   const [promoError, setPromoError] = useState<string | null>(null);
   const [sheet, setSheet] = useState(false);
   const [placing, setPlacing] = useState(false);
-  const [answers, setAnswers] = useState<CheckoutAnswers>({});
-  const [answerErrors, setAnswerErrors] = useState<Record<string, string>>({});
-  const [agreed, setAgreed] = useState(false);
-  const [termsError, setTermsError] = useState(false);
-  const [termsOpen, setTermsOpen] = useState(false);
+  const [feesInfo, setFeesInfo] = useState(false);
+  /** Set when Place Order sent the guest to the Terms screen; the order completes once they accept. */
+  const pendingTerms = useRef(false);
 
   const address = addresses.find((a) => a.id === selectedAddressId) ?? addresses.find((a) => a.isDefault) ?? addresses[0];
   const method = PAYMENT_METHODS.find((m) => m.id === paymentMethodId) ?? PAYMENT_METHODS[0];
@@ -67,6 +69,17 @@ function CheckoutBody() {
   const questions = event?.checkout?.questions ?? [];
   const terms = event?.checkout?.termsOfService?.trim() ?? '';
   const perPerson = totals.quantity > 0 ? totals.total / totals.quantity : 0;
+  const agreed = !!event && termsAcceptedFor === event.id;
+
+  // Back from Terms of Service: finish the order the guest started, if they accepted.
+  const placeRef = useRef<(accepted: boolean) => void>(() => {});
+  useFocusEffect(
+    useCallback(() => {
+      if (!pendingTerms.current) return;
+      pendingTerms.current = false;
+      if (agreed) placeRef.current(true);
+    }, [agreed]),
+  );
 
   if (!event) {
     return (
@@ -101,15 +114,17 @@ function CheckoutBody() {
     else router.replace(`/event/${event.id}`);
   };
 
-  const onPlaceOrder = () => {
+  const onPlaceOrder = (accepted = agreed) => {
     if (totals.quantity === 0 || placing) return;
-    const errs = validateAnswers(questions, answers);
-    setAnswerErrors(errs);
-    const missingTerms = !!terms && !agreed;
-    setTermsError(missingTerms);
-    if (Object.keys(errs).length || missingTerms) {
+    if (Object.keys(validateAnswers(questions, answers)).length) {
       haptic.error();
-      toast(Object.keys(errs).length ? 'Answer the required checkout questions' : "Agree to the event's Terms of Service", 'error');
+      toast('Answer the required questions first', 'error');
+      router.push(`/event/${event.id}/additional-info`);
+      return;
+    }
+    if (terms && !accepted) {
+      pendingTerms.current = true;
+      router.push(`/event/${event.id}/terms`);
       return;
     }
     const needsApproval = lines.some((l) => event.ticketTypes.find((t) => t.id === l.ticketTypeId)?.options?.requireApproval);
@@ -128,7 +143,7 @@ function CheckoutBody() {
       subtotal: round2(totals.subtotal - totals.discountAmt),
       fees: round2(totals.serviceFee + totals.customFees.reduce((n, f) => n + f.amount, 0)),
       answers,
-      termsAccepted: terms ? agreed : undefined,
+      termsAccepted: terms ? true : undefined,
       needsApproval,
     });
     clearCart();
@@ -136,10 +151,19 @@ function CheckoutBody() {
     router.replace(needsApproval ? `/event/${event.id}/checkout-success?approval=1` : `/event/${event.id}/checkout-success`);
   };
 
+  placeRef.current = onPlaceOrder;
+
+  const feeLines = [
+    ...totals.customFees.map((f) => ({ key: f.id, label: f.name, amount: f.amount })),
+    ...(totals.serviceFee ? [{ key: 'platform', label: 'Platform Fee', amount: totals.serviceFee }] : []),
+    ...(totals.tax ? [{ key: 'processing', label: 'Processing Fee', amount: totals.tax }] : []),
+  ];
+
   return (
     <Screen padded={false} edges={['top']} keyboard>
       <View style={styles.headerWrap}>
         <Header title="Checkout" left="close" />
+        <CheckoutSteps current={3} />
       </View>
       <ScrollView
         showsVerticalScrollIndicator={false}
@@ -172,52 +196,50 @@ function CheckoutBody() {
             right={<IconButton name="trash-outline" size={36} iconSize={18} color={colors.danger} backgroundColor="transparent" onPress={onRemove} accessibilityLabel="Remove from cart" />}
           />
 
-          {questions.length ? (
-            <>
-              <AppText variant="label" style={styles.sectionLabel}>
-                Checkout Questions
-              </AppText>
-              <CheckoutQuestionsForm
-                questions={questions}
-                answers={answers}
-                errors={answerErrors}
-                onChange={(qid, a) => {
-                  setAnswers((prev) => ({ ...prev, [qid]: a }));
-                  if (answerErrors[qid]) setAnswerErrors(({ [qid]: _removed, ...rest }) => rest);
-                }}
-              />
-            </>
-          ) : null}
-
-          {terms ? (
-            <View style={[styles.terms, termsError && styles.termsError]}>
-              <Pressable
-                onPress={() => {
-                  haptic.selection();
-                  setAgreed((v) => !v);
-                  setTermsError(false);
-                }}
-                hitSlop={8}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: agreed }}
-                style={[styles.checkbox, agreed && styles.checkboxOn]}>
-                {agreed ? <Icon name="checkmark" size={14} color={colors.white} /> : null}
-              </Pressable>
-              <AppText variant="caption" secondary style={styles.flex}>
-                I agree to the event's{' '}
-                <AppText variant="captionMedium" color={colors.primary} onPress={() => setTermsOpen(true)}>
-                  Terms of Service
-                </AppText>
-              </AppText>
-            </View>
-          ) : null}
         </View>
 
         <View style={styles.summary}>
           <AppText variant="h2" style={styles.summaryTitle}>
-            Order Summary
+            Your Order
           </AppText>
-          <OrderSummaryRows totals={totals} promoCode={promoCode} />
+          {lines.map((l) => {
+            const tt = event.ticketTypes.find((t) => t.id === l.ticketTypeId);
+            if (!tt) return null;
+            return (
+              <View key={l.ticketTypeId} style={styles.orderLine}>
+                <View style={styles.flex}>
+                  <AppText variant="bodyMedium">{tt.name}</AppText>
+                  <AppText variant="body" secondary style={styles.qty}>
+                    Qty: {l.qty}
+                  </AppText>
+                </View>
+                <AppText variant="bodyMedium">{money(tt.price)}</AppText>
+              </View>
+            );
+          })}
+          <View style={styles.rule} />
+          <BreakdownRow label="Subtotal" value={money(totals.subtotal)} />
+          {promoCode && totals.discountAmt ? <BreakdownRow label={`Promo ${promoCode}`} value={`-${money(totals.discountAmt)}`} color={colors.success} /> : null}
+          {feeLines.length ? (
+            <>
+              <Pressable onPress={() => setFeesInfo(true)} style={styles.feesHead} hitSlop={6} accessibilityRole="button" accessibilityLabel="What are these fees?">
+                <AppText variant="h2">Fees</AppText>
+                <Icon name="information-circle-outline" size={20} color={colors.text} />
+              </Pressable>
+              {feeLines.map((f) => (
+                <Fragment key={f.key}>
+                  <BreakdownRow label={f.label} value={money(f.amount)} />
+                </Fragment>
+              ))}
+            </>
+          ) : null}
+          <View style={styles.rule} />
+          <View style={styles.totalRow}>
+            <AppText variant="h3" style={styles.flex}>
+              Total
+            </AppText>
+            <AppText variant="h1">{money(totals.total)}</AppText>
+          </View>
 
           <View style={[styles.promo, promoError ? styles.promoError : null]}>
             <TextInput
@@ -242,8 +264,8 @@ function CheckoutBody() {
             </AppText>
           ) : null}
 
-          <AppText variant="h3" style={styles.paymentLabel}>
-            Payment Method
+          <AppText variant="title" style={styles.paymentLabel}>
+            Order Summary
           </AppText>
           <Card onPress={() => setSheet(true)} style={styles.payment} padding={14}>
             <View style={styles.brand}>
@@ -277,27 +299,17 @@ function CheckoutBody() {
           fullWidth={false}
           disabled={totals.quantity === 0}
           loading={placing}
-          onPress={onPlaceOrder}
+          onPress={() => onPlaceOrder()}
           style={styles.cta}
         />
       </View>
 
-      <BottomSheet visible={termsOpen} onClose={() => setTermsOpen(false)} title="Terms of Service" scroll>
-        <AppText secondary style={styles.termsBody}>
-          {terms}
+      <BottomSheet visible={feesInfo} onClose={() => setFeesInfo(false)} title="About these fees">
+        <AppText secondary style={styles.sheetCopy}>
+          Organizer fees are set by the event host. The platform fee covers ticketing on Nest, and the processing fee covers secure
+          card payments.
         </AppText>
-        <Button
-          title={agreed ? 'Close' : 'I agree'}
-          variant="white"
-          onPress={() => {
-            if (!agreed) {
-              haptic.selection();
-              setAgreed(true);
-              setTermsError(false);
-            }
-            setTermsOpen(false);
-          }}
-        />
+        <Button title="Got it" variant="white" onPress={() => setFeesInfo(false)} />
       </BottomSheet>
 
       <BottomSheet visible={sheet} onClose={() => setSheet(false)} title="Select Card" scroll>
@@ -330,36 +342,25 @@ function CheckoutBody() {
   );
 }
 
+function BreakdownRow({ label, value, color }: { label: string; value: string; color?: string }) {
+  return (
+    <View style={styles.breakRow}>
+      <AppText variant="bodyMedium" color={color} style={styles.flex} numberOfLines={1}>
+        {label}
+      </AppText>
+      <AppText variant="bodyMedium" color={color}>
+        {value}
+      </AppText>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   pressed: { opacity: 0.8 },
   headerWrap: { paddingHorizontal: layout.screenPadding, paddingTop: 8 },
   padded: { paddingHorizontal: layout.screenPadding },
   label: { marginBottom: 10, marginTop: 4 },
-  sectionLabel: { marginBottom: 12, marginTop: 24 },
-  terms: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginTop: 16,
-    padding: 14,
-    borderRadius: radius.lg,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: 'transparent',
-  },
-  termsError: { borderColor: colors.danger },
-  checkbox: {
-    width: 22,
-    height: 22,
-    borderRadius: 6,
-    borderWidth: 1.5,
-    borderColor: colors.textMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  checkboxOn: { backgroundColor: colors.primary, borderColor: colors.primary },
-  termsBody: { marginBottom: 20 },
   addRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -381,7 +382,14 @@ const styles = StyleSheet.create({
     paddingTop: 22,
     paddingBottom: 24,
   },
-  summaryTitle: { marginBottom: 12 },
+  summaryTitle: { marginBottom: 16 },
+  orderLine: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 12 },
+  qty: { marginTop: 6 },
+  rule: { height: StyleSheet.hairlineWidth, backgroundColor: '#3A3A3A', marginVertical: 16 },
+  breakRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
+  feesHead: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4, marginBottom: 16, alignSelf: 'flex-start' },
+  totalRow: { flexDirection: 'row', alignItems: 'center' },
+  sheetCopy: { marginBottom: 20 },
   promo: {
     marginTop: 18,
     flexDirection: 'row',

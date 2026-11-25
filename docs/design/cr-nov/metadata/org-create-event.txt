@@ -1,0 +1,124 @@
+# 67:8470 Create Organization 375x1899
+instance 'iPhone X' x=0 y=0 w=375 h=44
+instance 'Tab 2' x=17 y=54 w=341 h=38
+text 'Create Event' x=16 y=110 w=300 h=42
+text 'Event identity and organizer' x=16 y=162 w=323 h=20
+instance 'Button' x=16 y=1823 w=343 h=50
+frame 'Group 34412' x=362 y=55 w=58 h=38
+  frame 'Frame 7' x=724 y=111 w=58 h=38
+    text 'Skip' x=765 y=123 w=24 h=14
+frame 'Group 1686555628' x=16 y=446 w=107 h=99
+  frame 'Group 1686555588' x=32 y=892 w=107 h=99
+    frame 'Frame 1597882138' x=71 y=1408 w=66 h=21
+      frame 'Group 1597882137' x=78 y=1412 w=13 h=13
+        frame 'Group 1597881918' x=86 y=1416 w=13 h=13
+          frame 'Group 1597881913' x=93 y=1421 w=13 h=13
+            frame 'Group 1597881914' x=101 y=1425 w=13 h=13
+              ellipse 'Ellipse 560' x=108 y=1429 w=13 h=13
+              frame 'Tick' x=112 y=1433 w=5 h=5
+      text 'Remove' x=95 y=1413 w=34 h=11
+frame 'Group 1686555933' x=134 y=446 w=107 h=99
+  frame 'Group 1686555588' x=267 y=892 w=107 h=99
+    frame 'Frame 1597882138' x=423 y=1408 w=66 h=21
+      frame 'Group 1597882137' x=430 y=1412 w=13 h=13
+        frame 'Group 1597881918' x=438 y=1416 w=13 h=13
+          frame 'Group 1597881913' x=445 y=1421 w=13 h=13
+            frame 'Group 1597881914' x=453 y=1425 w=13 h=13
+              ellipse 'Ellipse 560' x=460 y=1429 w=13 h=13
+              frame 'Tick' x=464 y=1433 w=5 h=5
+      text 'Remove' x=447 y=1413 w=34 h=11
+frame 'Group 1686555934' x=251 y=446 w=107 h=99
+  frame 'Group 1686555588' x=502 y=892 w=107 h=99
+    frame 'Frame 1597882138' x=775 y=1408 w=66 h=21
+      frame 'Group 1597882137' x=783 y=1412 w=13 h=13
+        frame 'Group 1597881918' x=790 y=1416 w=13 h=13
+          frame 'Group 1597881913' x=798 y=1421 w=13 h=13
+            frame 'Group 1597881914' x=805 y=1425 w=13 h=13
+              ellipse 'Ellipse 560' x=813 y=1429 w=13 h=13
+              frame 'Tick' x=817 y=1433 w=5 h=5
+      text 'Remove' x=799 y=1413 w=34 h=11
+frame 'Group 1686555932' x=16 y=212 w=343 h=212
+  frame 'Group 1686555239' x=32 y=424 w=343 h=212
+    frame 'Group 1686555238' x=48 y=636 w=343 h=212
+      frame 'Group 1686555237' x=170 y=877 w=129 h=92
+        frame 'Group 1686555236' x=293 y=1192 w=129 h=17
+          text 'Upload Event Photo' x=416 y=1507 w=129 h=17
+        frame 'Group 1321314474' x=335 y=1117 w=46 h=46
+      frame 'Frame 1321314476' x=74 y=1006 w=321 h=41
+        text 'Upload' x=211 y=1018 w=48 h=17
+frame 'Frame 2147240565' x=16 y=575 w=347 h=1215
+  frame 'Group 1686555612' x=16 y=575 w=343 h=81
+    text 'Event name' x=16 y=575 w=73 h=16
+    frame 'Group 1686555298' x=16 y=601 w=343 h=55
+      frame 'Auto Complete Textfield' x=16 y=627 w=343 h=55
+        text 'Midnight Garden' x=36 y=673 w=108 h=16
+  frame 'Group 1686555620' x=16 y=678 w=343 h=81
+    text 'Organization' x=16 y=781 w=79 h=16
+    frame 'Group 1686555298' x=16 y=807 w=343 h=55
+      frame 'Auto Complete Textfield' x=16 y=936 w=343 h=55
+        vector 'Vector' x=333 y=1093 w=8 h=4
+        text 'Nightclub' x=36 y=1085 w=62 h=16
+  frame 'Group 1686555935' x=16 y=781 w=344 h=167
+    frame 'Group 1686554723' x=16 y=1013 w=343 h=141
+      frame 'Auto Complete Textfield' x=17 y=1245 w=343 h=141
+        text 'Full event description' x=37 y=1493 w=136 h=16
+        text '0 / 1000' x=300 y=1590 w=47 h=14
+    text 'Description' x=16 y=987 w=69 h=16
+  text 'Date, Time & Location' x=16 y=971 w=193 h=23
+  frame 'Frame 2147240570' x=16 y=1016 w=350 h=81
+    frame 'Group 1686555934' x=16 y=1016 w=164 h=81
+      text 'Start date' x=16 y=1016 w=63 h=16
+      frame 'Group 1686555298' x=16 y=1042 w=164 h=55
+        frame 'Auto Complete Textfield' x=16 y=1068 w=164 h=55
+          frame 'CalendarDots' x=143 y=1109 w=24 h=24
+          text 'Aug 29, 2026' x=36 y=1113 w=80 h=16
+    frame 'Group 1686555936' x=201 y=1016 w=164 h=81
+      text 'End date' x=387 y=1016 w=56 h=16
+      frame 'Group 1686555298' x=387 y=1042 w=164 h=55
+        frame 'Auto Complete Textfield' x=573 y=1068 w=164 h=55
+          frame 'CalendarDots' x=886 y=1109 w=24 h=24
+          text 'Aug 29, 2026' x=780 y=1113 w=80 h=16
+  frame 'Frame 2147240571' x=16 y=1119 w=350 h=81
+    frame 'Group 1686555934' x=16 y=1119 w=164 h=81
+      text 'Start Time' x=16 y=1119 w=62 h=16
+      frame 'Group 1686555298' x=16 y=1145 w=164 h=55
+        frame 'Auto Complete Textfield' x=16 y=1171 w=164 h=55
+          frame 'bx:time-five' x=143 y=1212 w=24 h=24
+          text '10:00 PM' x=36 y=1216 w=58 h=16
+    frame 'Group 1686555936' x=201 y=1119 w=164 h=81
+      text 'End Time' x=387 y=1119 w=55 h=16
+      frame 'Group 1686555298' x=387 y=1145 w=164 h=55
+        frame 'Auto Complete Textfield' x=573 y=1171 w=164 h=55
+          frame 'bx:time-five' x=886 y=1212 w=24 h=24
+          text '4:00 AM' x=780 y=1216 w=53 h=16
+  frame 'Group 1686555934' x=16 y=1222 w=343 h=81
+    text 'Venue name' x=16 y=1868 w=77 h=16
+    frame 'Group 1686555298' x=16 y=1894 w=343 h=55
+      frame 'Auto Complete Textfield' x=16 y=2567 w=343 h=55
+        text 'Garden Hall' x=36 y=3259 w=77 h=16
+  frame 'Group 1686555629' x=16 y=1325 w=343 h=81
+    text 'Location' x=16 y=2074 w=53 h=16
+    frame 'Group 1686555298' x=16 y=2100 w=343 h=55
+      frame 'Auto Complete Textfield' x=16 y=2876 w=343 h=55
+        text 'Downtown Las Vegas, NV' x=36 y=3671 w=163 h=16
+  frame 'Group 1686555742' x=16 y=1428 w=342 h=70
+    frame 'Group 1686555694' x=16 y=2280 w=164 h=70
+      frame 'Group 1686555692' x=16 y=3155 w=164 h=48
+        text 'Country' x=36 y=4046 w=45 h=14
+      text 'Country' x=16 y=3133 w=45 h=14
+    frame 'Group 1686555695' x=194 y=2280 w=164 h=70
+      frame 'Group 1686555692' x=372 y=3155 w=164 h=48
+        text 'City' x=570 y=4046 w=23 h=14
+      text 'City' x=372 y=3133 w=23 h=14
+  frame 'Group 1686555630' x=16 y=1520 w=343 h=81
+    text 'Zipcode' x=16 y=2464 w=49 h=16
+    frame 'Group 1686555298' x=16 y=2490 w=343 h=55
+      frame 'Auto Complete Textfield' x=16 y=3461 w=343 h=55
+        text 'Enter' x=36 y=4451 w=33 h=16
+  frame 'Group 1686555619' x=16 y=1623 w=344 h=167
+    frame 'Group 1686554723' x=16 y=2696 w=343 h=141
+      frame 'Auto Complete Textfield' x=17 y=3770 w=343 h=141
+        text 'Event Terms of Service' x=37 y=4859 w=288 h=17
+        text '1. Ticket Use Tickets are valid only for the selected event, date, and time.' x=37 y=4883 w=288 h=61
+        text '0 / 1000' x=300 y=4956 w=47 h=14
+    text 'Terms of Service' x=16 y=2670 w=101 h=16

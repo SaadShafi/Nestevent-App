@@ -1,5 +1,6 @@
 import type { TicketType } from '@/data/types';
 import { formatShortDate, formatTime } from '@/lib/format';
+import { ruleSentence } from '@/lib/ticketing';
 
 /**
  * Guest-side rules for the Posh-style ticket options (TicketType.options). Every option is optional,
@@ -37,7 +38,7 @@ export function salesNotStarted(tt: TicketType, now = Date.now()) {
 /** Whether the ticket this one is linked to has met its condition (sold out / sales ended). Missing target → met. */
 function linkMet(tt: TicketType, all: TicketType[], now: number) {
   const link = tt.options?.link;
-  if (!link) return true;
+  if (!link || link.active === false) return true;
   const target = all.find((t) => t.id === link.ticketTypeId);
   if (!target) return true;
   return link.condition === 'sells_out' ? isSoldOut(target) : salesEnded(target, now) || isSoldOut(target);
@@ -47,7 +48,7 @@ function linkLabel(tt: TicketType, all: TicketType[]) {
   const link = tt.options?.link;
   const target = all.find((t) => t.id === link?.ticketTypeId);
   if (!link || !target) return 'Not available yet';
-  return link.condition === 'sells_out' ? `Available when ${target.name} sells out` : `Available after ${target.name} sales end`;
+  return ruleSentence(link, target);
 }
 
 const when = (iso: string) => `${formatShortDate(iso)} · ${formatTime(iso)}`;

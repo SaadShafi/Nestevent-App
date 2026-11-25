@@ -2,15 +2,15 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { AppText, BottomSheet, Button, Chip, DateTimeField, Header, IconButton, Input, Screen, Select, Stepper, useToast } from '@/components/ui';
-import type { TicketLink, TicketType, TicketTypeOptions } from '@/data/types';
-import { useEvent } from '@/hooks/useEvent';
+import { AppText, Button, DateTimeField, Header, Input, Screen, Select, Stepper, useToast } from '@/components/ui';
+import type { TicketType, TicketTypeOptions } from '@/data/types';
 import { formatCurrency, uid } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
-import { serviceFeeFor, useEventsStore, useOrganizerStore } from '@/store';
+import { serviceFeeFor } from '@/store';
 import { colors } from '@/theme';
 
 import { dateToTimeLabel, TICKET_PRESETS, timeLabelToDate, toDate, type TicketPresetKey } from '../../shared/utils';
+import { useEventSetup } from '../../shared/useEventSetup';
 import { DateTimePair, FormCard, MoneyStepper, ToggleRow, ValueRow } from '../components/FormBits';
 
 const AGE_OPTIONS = [
@@ -24,19 +24,11 @@ const AREA_OPTIONS = [
   { value: 'Backstage', label: 'Backstage' },
   { value: 'Custom', label: 'Custom' },
 ];
-const LINK_MODE_OPTIONS: { value: TicketLink['mode']; label: string }[] = [
-  { value: 'cant_buy_until', label: "Can't buy until" },
-  { value: 'hidden_until', label: 'Hidden until' },
-];
-const LINK_CONDITION_OPTIONS: { value: TicketLink['condition']; label: string }[] = [
-  { value: 'sells_out', label: 'Sells out' },
-  { value: 'sales_end', label: 'Sales end' },
-];
 
 const DEFAULT_MAX = 10;
 const DAY = 24 * 60 * 60 * 1000;
 
-type Errors = Partial<Record<'name' | 'price' | 'quantity' | 'limits' | 'sales' | 'validity' | 'link' | 'password', string>>;
+type Errors = Partial<Record<'name' | 'price' | 'quantity' | 'limits' | 'sales' | 'password', string>>;
 
 const money = (n: number) => formatCurrency(n, { decimals: 2 });
 
@@ -44,23 +36,19 @@ const money = (n: number) => formatCurrency(n, { decimals: 2 });
  * Add / Edit ticket — Posh-style "Add or edit tickets" form in grouped cards (Basics, Pricing,
  * Availability & limits, Visibility & access, Advanced).
  * `?id` edits a draft ticket type; `?id&eventId` edits a live event's ticket type; no id adds one.
- * `?preset` prefills a new ticket from TICKET_PRESETS.
+ * `?preset` prefills a new ticket from TICKET_PRESETS; `?groupId` adds a new ticket to that ticket group.
+ * Groups, conditional rules and validity have their own screens (Manage Group / Ticket Rules / Ticket Validity);
+ * the form keeps whatever those set.
  */
 export function TicketTypeFormScreen() {
   const router = useRouter();
   const toast = useToast();
-  const { id, eventId, preset } = useLocalSearchParams<{ id?: string; eventId?: string; preset?: TicketPresetKey }>();
-  const event = useEvent(eventId);
-  const draftTypes = useOrganizerStore((s) => s.draft.ticketTypes);
-  const setDraft = useOrganizerStore((s) => s.setDraft);
-  const upsertTicketType = useEventsStore((s) => s.upsertTicketType);
+  const { id, eventId, preset, groupId } = useLocalSearchParams<{ id?: string; eventId?: string; preset?: TicketPresetKey; groupId?: string }>();
+  const { ticketTypes: source, ticketGroups, patch } = useEventSetup(eventId);
 
-  const source = eventId ? (event?.ticketTypes ?? []) : draftTypes;
   const existing = useMemo(() => source.find((t) => t.id === id), [source, id]);
   const isEdit = !!existing;
-  // Stable id for a new ticket so the "link to another ticket" picker can exclude it.
   const [selfId] = useState(() => existing?.id ?? uid('tt'));
-  const others = source.filter((t) => t.id !== selfId);
 
   // Initial values: existing ticket → preset → defaults.
   const init = useMemo(() => {
@@ -82,9 +70,7 @@ export function TicketTypeFormScreen() {
   const [name, setName] = useState(base.name ?? '');
   const [description, setDescription] = useState(base.description ?? '');
   const [quantity, setQuantity] = useState(base.quantity != null ? String(base.quantity) : '');
-  const [groups, setGroups] = useState<string[]>(o.groups ?? []);
-  const [groupSheet, setGroupSheet] = useState(false);
-  const [newGroup, setNewGroup] = useState('');
+  const [popular, setPopular] = useState(!!o.popular);
 
   // Pricing
   const [price, setPrice] = useState(base.price != null ? String(base.price) : '');
@@ -94,17 +80,11 @@ export function TicketTypeFormScreen() {
   const [limitSales, setLimitSales] = useState(!!(o.salesStart || o.salesEnd));
   const [salesStart, setSalesStart] = useState<Date | null>(toDate(o.salesStart));
   const [salesEnd, setSalesEnd] = useState<Date | null>(toDate(o.salesEnd));
-  const [limitValidity, setLimitValidity] = useState(!!o.validUntil);
-  const [validUntil, setValidUntil] = useState<Date | null>(toDate(o.validUntil));
   const initialMin = base.minPerOrder ?? 1;
   const initialMax = base.maxPerOrder ?? DEFAULT_MAX;
   const [limitQuantity, setLimitQuantity] = useState(o.limitQuantity ?? (initialMin !== 1 || initialMax !== DEFAULT_MAX));
   const [minPerOrder, setMinPerOrder] = useState(initialMin);
   const [maxPerOrder, setMaxPerOrder] = useState(initialMax);
-  const [linkOn, setLinkOn] = useState(!!o.link);
-  const [linkMode, setLinkMode] = useState<TicketLink['mode']>(o.link?.mode ?? 'cant_buy_until');
-  const [linkTarget, setLinkTarget] = useState<string | null>(o.link?.ticketTypeId ?? null);
-  const [linkCondition, setLinkCondition] = useState<TicketLink['condition']>(o.link?.condition ?? 'sells_out');
   const [markedSoldOut, setMarkedSoldOut] = useState(!!o.markedSoldOut);
   const [waitlist, setWaitlist] = useState(!!o.waitlist);
 
@@ -134,21 +114,6 @@ export function TicketTypeFormScreen() {
   const earn = absorbFees ? Math.max(0, priceNum - fee) : priceNum;
   const display = absorbFees ? priceNum : priceNum + fee;
 
-  const knownGroups = useMemo(() => {
-    const set = new Set<string>(['Early Bird', 'Tiers', 'Tables', 'VIP']);
-    source.forEach((t) => t.options?.groups?.forEach((g) => set.add(g)));
-    groups.forEach((g) => set.add(g));
-    return [...set];
-  }, [source, groups]);
-
-  const addGroup = () => {
-    const g = newGroup.trim();
-    if (!g) return;
-    haptic.selection();
-    if (!groups.includes(g)) setGroups([...groups, g]);
-    setNewGroup('');
-  };
-
   const validate = () => {
     const e: Errors = {};
     if (!name.trim()) e.name = 'Ticket name is required';
@@ -160,12 +125,6 @@ export function TicketTypeFormScreen() {
     if (limitSales) {
       if (!salesStart && !salesEnd) e.sales = 'Pick a start and/or end time';
       else if (salesStart && salesEnd && salesStart.getTime() >= salesEnd.getTime()) e.sales = 'Sales must start before they end';
-    }
-    if (limitValidity && !validUntil) e.validity = 'Pick when tickets stop being valid';
-    if (linkOn) {
-      if (!linkTarget) e.link = 'Choose the ticket to link to';
-      else if (linkTarget === selfId) e.link = 'A ticket can’t be linked to itself';
-      else if (!source.some((t) => t.id === linkTarget)) e.link = 'That ticket no longer exists';
     }
     if (passwordOn && !password.trim()) e.password = 'Enter a password';
     setErrors(e);
@@ -179,14 +138,17 @@ export function TicketTypeFormScreen() {
 
   const save = () => {
     if (!validate()) return;
+    // Rules / validity are edited on their own screens — carry them over (drop a link whose target is gone).
+    const link = o.link && source.some((t) => t.id === o.link!.ticketTypeId) ? o.link : undefined;
     const options: TicketTypeOptions = {
-      groups: groups.length ? groups : undefined,
+      popular: popular || undefined,
+      validity: o.validity,
       absorbFees: absorbFees || undefined,
       salesStart: limitSales && salesStart ? salesStart.toISOString() : undefined,
       salesEnd: limitSales && salesEnd ? salesEnd.toISOString() : undefined,
-      validUntil: limitValidity && validUntil ? validUntil.toISOString() : undefined,
+      validUntil: o.validity ? undefined : o.validUntil,
       limitQuantity: limitQuantity || undefined,
-      link: linkOn && linkTarget ? { ticketTypeId: linkTarget, mode: linkMode, condition: linkCondition } : undefined,
+      link,
       password: passwordOn ? password.trim() : undefined,
       hidden: hidden || undefined,
       disabled: disabled || undefined,
@@ -218,12 +180,9 @@ export function TicketTypeFormScreen() {
       enabled: existing?.enabled ?? true,
       options,
     };
-    if (eventId) {
-      upsertTicketType(eventId, tt);
-    } else {
-      const exists = draftTypes.some((t) => t.id === tt.id);
-      setDraft({ ticketTypes: exists ? draftTypes.map((t) => (t.id === tt.id ? tt : t)) : [...draftTypes, tt] });
-    }
+    const exists = source.some((t) => t.id === tt.id);
+    const nextGroups = !exists && groupId ? ticketGroups.map((g) => (g.id === groupId ? { ...g, ticketTypeIds: [...g.ticketTypeIds, tt.id] } : g)) : undefined;
+    patch({ ticketTypes: exists ? source.map((t) => (t.id === tt.id ? tt : t)) : [...source, tt], ...(nextGroups ? { ticketGroups: nextGroups } : null) });
     haptic.success();
     toast(isEdit ? 'Ticket type updated' : 'Ticket type added', 'success');
     router.back();
@@ -262,28 +221,17 @@ export function TicketTypeFormScreen() {
           multiline
           maxLength={1000}
         />
-        <View style={styles.row}>
-          <Input
-            label="Quantity"
-            placeholder="300"
-            value={quantity}
-            onChangeText={(t) => {
-              setQuantity(t.replace(/[^0-9]/g, ''));
-              clearError('quantity');
-            }}
-            keyboardType="number-pad"
-            error={errors.quantity}
-            containerStyle={styles.flex}
-          />
-          <Input
-            label="Ticket group(s)"
-            placeholder="Select groups"
-            value={groups.join(', ')}
-            onPressField={() => setGroupSheet(true)}
-            containerStyle={styles.flex}
-            numberOfLines={1}
-          />
-        </View>
+        <Input
+          label="Quantity"
+          placeholder="300"
+          value={quantity}
+          onChangeText={(t) => {
+            setQuantity(t.replace(/[^0-9]/g, ''));
+            clearError('quantity');
+          }}
+          keyboardType="number-pad"
+          error={errors.quantity}
+        />
         {sold > 0 ? (
           <AppText variant="caption" muted style={styles.soldNote}>
             {sold.toLocaleString('en-US')} sold so far
@@ -325,9 +273,6 @@ export function TicketTypeFormScreen() {
           <DateTimePair label="Sales start" value={salesStart} onChange={(d) => (setSalesStart(d), clearError('sales'))} />
           <DateTimePair label="Sales end" value={salesEnd} onChange={(d) => (setSalesEnd(d), clearError('sales'))} error={errors.sales} />
         </ToggleRow>
-        <ToggleRow title="Limit ticket validity" subtitle="Disable tickets after a certain time" value={limitValidity} onChange={setLimitValidity}>
-          <DateTimePair label="Valid until" value={validUntil} onChange={(d) => (setValidUntil(d), clearError('validity'))} error={errors.validity} />
-        </ToggleRow>
         <ToggleRow title="Limit purchase quantity" subtitle="Set minimum or maximum per order" value={limitQuantity} onChange={setLimitQuantity}>
           <View style={styles.stepRow}>
             <AppText variant="body" secondary>
@@ -347,56 +292,7 @@ export function TicketTypeFormScreen() {
             </AppText>
           ) : null}
         </ToggleRow>
-        <ToggleRow
-          title="Link to another ticket"
-          subtitle="Control when this ticket can be bought or shown, based on another ticket's sales"
-          value={linkOn}
-          onChange={(v) => {
-            if (v && others.length === 0) {
-              haptic.error();
-              toast('Add another ticket type first', 'error');
-              return;
-            }
-            setLinkOn(v);
-            clearError('link');
-          }}>
-          <AppText variant="captionMedium" secondary style={styles.linkTitle}>
-            {(name.trim() || 'THIS TICKET').toUpperCase()}
-          </AppText>
-          <View style={styles.row}>
-            <Select options={LINK_MODE_OPTIONS} value={linkMode} onChange={setLinkMode} sheetTitle="Rule" containerStyle={styles.flex} />
-            <Select
-              options={others.map((t) => ({ value: t.id, label: t.name }))}
-              value={linkTarget}
-              onChange={(v) => (setLinkTarget(v), clearError('link'))}
-              placeholder="Ticket"
-              sheetTitle="Linked ticket"
-              containerStyle={styles.flex}
-            />
-          </View>
-          <View style={styles.row}>
-            <Select options={LINK_CONDITION_OPTIONS} value={linkCondition} onChange={setLinkCondition} sheetTitle="Condition" containerStyle={styles.flex} />
-            <IconButton
-              name="trash-outline"
-              size={44}
-              iconSize={18}
-              color={colors.danger}
-              backgroundColor={colors.dangerSoft}
-              onPress={() => {
-                haptic.light();
-                setLinkOn(false);
-                setLinkTarget(null);
-              }}
-              accessibilityLabel="Remove ticket link"
-              style={styles.trash}
-            />
-          </View>
-          {errors.link ? (
-            <AppText variant="caption" color={colors.danger} style={styles.inlineError}>
-              {errors.link}
-            </AppText>
-          ) : null}
-        </ToggleRow>
+        <ToggleRow title="Popular" subtitle="Show a Popular badge on this ticket" value={popular} onChange={setPopular} />
         <ToggleRow title="Mark as sold out" subtitle="Disable additional sales" value={markedSoldOut} onChange={setMarkedSoldOut} />
         <ToggleRow
           title="Waitlist"
@@ -448,22 +344,6 @@ export function TicketTypeFormScreen() {
         </View>
       </FormCard>
 
-      <BottomSheet visible={groupSheet} onClose={() => setGroupSheet(false)} title="Ticket groups" scroll>
-        <AppText secondary style={styles.sheetCopy}>
-          Group related tickets (tiers, tables, early bird) so they show together.
-        </AppText>
-        <View style={styles.chips}>
-          {knownGroups.map((g) => {
-            const on = groups.includes(g);
-            return <Chip key={g} label={g} size="sm" selected={on} onPress={() => setGroups(on ? groups.filter((x) => x !== g) : [...groups, g])} />;
-          })}
-        </View>
-        <View style={styles.row}>
-          <Input placeholder="New group name" value={newGroup} onChangeText={setNewGroup} onSubmitEditing={addGroup} returnKeyType="done" containerStyle={styles.flex} />
-          <Button title="Create" size="md" fullWidth={false} onPress={addGroup} disabled={!newGroup.trim()} style={styles.createBtn} />
-        </View>
-        <Button title="Done" variant="white" onPress={() => setGroupSheet(false)} />
-      </BottomSheet>
     </Screen>
   );
 }
@@ -479,9 +359,4 @@ const styles = StyleSheet.create({
   breakdown: { marginTop: 8, marginBottom: 4 },
   stepRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8 },
   inlineError: { marginTop: 4, marginLeft: 6, marginBottom: 6 },
-  linkTitle: { marginBottom: 10, letterSpacing: 0.5 },
-  trash: { marginTop: 3 },
-  sheetCopy: { marginBottom: 14 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 },
-  createBtn: { height: 52, paddingHorizontal: 20 },
 });

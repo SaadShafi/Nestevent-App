@@ -1,0 +1,44 @@
+# 69:9863 Add Ticket Type 375x914
+instance 'iPhone X' x=1 y=0 w=375 h=44
+instance 'Tab 2' x=17 y=54 w=341 h=38
+text 'Add Ticket Type' x=16 y=110 w=313 h=84
+instance 'Button' x=16 y=837 w=343 h=50
+frame 'Frame 2147240572' x=16 y=221 w=350 h=576
+  frame 'Group 1686555933' x=16 y=221 w=343 h=81
+    text 'Ticket name' x=16 y=221 w=75 h=16
+    frame 'Group 1686555298' x=16 y=247 w=343 h=55
+      frame 'Auto Complete Textfield' x=16 y=273 w=343 h=55
+        text 'General' x=36 y=318 w=51 h=16
+  frame 'Group 2147226662' x=16 y=320 w=343 h=81
+    text 'Price' x=16 y=419 w=30 h=16
+    frame 'Group 1686555298' x=16 y=445 w=343 h=55
+      frame 'Auto Complete Textfield' x=16 y=570 w=343 h=55
+        text '$35.00' x=36 y=714 w=43 h=16
+  frame 'Group 2147226663' x=16 y=419 w=343 h=81
+    text 'Quantity available' x=16 y=617 w=113 h=16
+    frame 'Group 1686555298' x=16 y=643 w=343 h=55
+      frame 'Auto Complete Textfield' x=16 y=867 w=343 h=55
+        text '1,000' x=36 y=1110 w=35 h=16
+  frame 'Frame 2147240571' x=16 y=518 w=343 h=81
+    frame 'Group 1686555934' x=16 y=518 w=164 h=81
+      text 'Start Time' x=16 y=518 w=62 h=16
+      frame 'Group 1686555298' x=16 y=544 w=164 h=55
+        frame 'Auto Complete Textfield' x=16 y=570 w=164 h=55
+          frame 'bx:time-five' x=143 y=612 w=24 h=24
+          text '10:00 PM' x=36 y=616 w=58 h=16
+    frame 'Group 1686555936' x=200 y=518 w=164 h=81
+      text 'End Time' x=384 y=518 w=55 h=16
+      frame 'Group 1686555298' x=384 y=544 w=164 h=55
+        frame 'Auto Complete Textfield' x=568 y=570 w=164 h=55
+          frame 'bx:time-five' x=879 y=612 w=24 h=24
+          text '4:00 AM' x=772 y=616 w=53 h=16
+  frame 'Group 2147226664' x=16 y=617 w=343 h=81
+    text 'Minimum per order' x=16 y=1013 w=114 h=16
+    frame 'Group 1686555298' x=16 y=1039 w=343 h=55
+      frame 'Auto Complete Textfield' x=16 y=1461 w=343 h=55
+        text '1' x=36 y=1902 w=5 h=16
+  frame 'Group 2147226665' x=16 y=716 w=343 h=81
+    text 'Maximum per order' x=16 y=1211 w=119 h=16
+    frame 'Group 1686555298' x=16 y=1237 w=343 h=55
+      frame 'Auto Complete Textfield' x=16 y=1758 w=343 h=55
+        text '4' x=36 y=2298 w=9 h=16

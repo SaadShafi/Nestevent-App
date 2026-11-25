@@ -1,30 +1,20 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AppText, BottomSheet, Button, Card, EmptyState, Header, Icon, Input, Screen, Stepper, useToast } from '@/components/ui';
+import { SelectableSection, StatusPill, type PickRow } from '@/components/ticketing';
+import { AppText, BottomSheet, Button, EmptyState, Header, Icon, Input, Screen, Stepper, useToast } from '@/components/ui';
 import type { TicketType } from '@/data/types';
 import { useEvent } from '@/hooks/useEvent';
-import { formatCurrency } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
-import { guestServiceFee, orderTotals, useCartStore } from '@/store';
+import { sectionMeta, ticketSections, type TicketSection } from '@/lib/ticketing';
+import { orderTotals, useCartStore } from '@/store';
 import { colors, layout, radius } from '@/theme';
 
+import { CheckoutSteps } from '../components/CheckoutSteps';
 import { OrderSummaryRows } from '../components/OrderSummary';
 import { maxSelectable, minSelectable, ticketAvailability, type TicketAvailability } from '../ticketRules';
-
-const ticketMeta = (t: TicketType) => {
-  const fee = guestServiceFee(t);
-  const parts = [t.price > 0 ? formatCurrency(t.price) + (fee ? ` + ${formatCurrency(fee, { decimals: 2 })} fee` : '') : 'Free'];
-  if (t.isGuestList && t.saleEnds) parts.push(`Sale ends ${t.saleEnds}`);
-  else {
-    if (t.minPerOrder > 1) parts.push(`Min ${t.minPerOrder}`);
-    parts.push(`Max ${t.maxPerOrder}`);
-    if (t.ageRestriction && t.ageRestriction !== 'None') parts.push(t.ageRestriction);
-  }
-  return parts.join(' · ');
-};
 
 /**
  * Modal routes get their own SafeAreaProvider: inside an iOS sheet the native top inset is 0 (the sheet
@@ -38,13 +28,14 @@ export function CartScreen() {
   );
 }
 
-type Row = { tt: TicketType; avail: TicketAvailability; purchasable: boolean };
+const clamp = (n: number, tt: TicketType) => Math.max(minSelectable(tt), Math.min(n, maxSelectable(tt)));
 
+/** Figma "Cart" (step 1): ticket groups with checks + one quantity per group, Order Summary, Add To Cart. */
 function CartBody() {
   const router = useRouter();
   const toast = useToast();
   const insets = useSafeAreaInsets();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, ticket } = useLocalSearchParams<{ id: string; ticket?: string }>();
   const event = useEvent(id);
   const lines = useCartStore((s) => s.lines);
   const setEvent = useCartStore((s) => s.setEvent);
@@ -55,35 +46,58 @@ function CartBody() {
   const [passwordFor, setPasswordFor] = useState<TicketType | null>(null);
   const [password, setPassword] = useState('');
   const [passwordError, setPasswordError] = useState<string | undefined>();
+  const [sectionQty, setSectionQty] = useState<Record<string, number>>({});
+  const [openKey, setOpenKey] = useState<string | null>(null);
 
   useEffect(() => {
     if (id) setEvent(id);
   }, [id, setEvent]);
 
-  const rows = useMemo<Row[]>(() => {
+  const avail = useMemo(() => {
     const all = event?.ticketTypes ?? [];
     const now = Date.now();
-    return all
-      .map((tt) => {
-        const avail = ticketAvailability(tt, all, now);
-        const purchasable = avail.status === 'available' && maxSelectable(tt) >= minSelectable(tt);
-        return { tt, avail, purchasable };
-      })
-      .filter((r) => r.avail.visible);
+    return new Map<string, TicketAvailability & { purchasable: boolean }>(
+      all.map((tt) => {
+        const a = ticketAvailability(tt, all, now);
+        return [tt.id, { ...a, purchasable: a.status === 'available' && maxSelectable(tt) >= minSelectable(tt) }];
+      }),
+    );
   }, [event]);
+
+  const sections = useMemo<TicketSection[]>(() => {
+    if (!event) return [];
+    const visible = event.ticketTypes.filter((t) => avail.get(t.id)?.visible);
+    return ticketSections(visible, event.ticketGroups, { guestView: true }).filter((s) => s.tickets.length);
+  }, [event, avail]);
+
+  const qtyOf = (ttId: string) => lines.find((l) => l.ticketTypeId === ttId)?.qty ?? 0;
+  const purchasable = (tt: TicketType) => !!avail.get(tt.id)?.purchasable && !(tt.options?.password && !unlocked.includes(tt.id) && qtyOf(tt.id) === 0);
 
   // Drop cart lines for tickets that are no longer on sale (sold out, hidden, sales window closed…).
   useEffect(() => {
     if (!event) return;
+    const shown = new Set(sections.flatMap((s) => s.tickets.map((t) => t.id)));
     lines.forEach((l) => {
-      const row = rows.find((r) => r.tt.id === l.ticketTypeId);
-      if (!row || !row.purchasable) setQty(l.ticketTypeId, 0);
-      else if (l.qty > maxSelectable(row.tt)) setQty(l.ticketTypeId, maxSelectable(row.tt));
+      const tt = event.ticketTypes.find((t) => t.id === l.ticketTypeId);
+      if (!tt || !shown.has(tt.id) || !avail.get(tt.id)?.purchasable) setQty(l.ticketTypeId, 0);
+      else if (l.qty > maxSelectable(tt)) setQty(l.ticketTypeId, maxSelectable(tt));
     });
-  }, [event, rows, lines, setQty]);
+  }, [event, sections, avail, lines, setQty]);
+
+  // Coming from the Tickets list: pre-select the tapped ticket and open its card once.
+  const preselected = useRef(false);
+  useEffect(() => {
+    if (preselected.current || !event || !sections.length) return;
+    preselected.current = true;
+    const target = ticket ? event.ticketTypes.find((t) => t.id === ticket) : undefined;
+    const withLines = sections.find((s) => s.tickets.some((t) => qtyOf(t.id) > 0));
+    const home = target ? sections.find((s) => s.tickets.some((t) => t.id === target.id)) : undefined;
+    setOpenKey((home ?? withLines ?? sections[0])!.key);
+    if (target && avail.get(target.id)?.purchasable && !target.options?.password && lines.length === 0) setQty(target.id, minSelectable(target));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [event, sections]);
 
   const totals = useMemo(() => orderTotals(event, lines), [event, lines]);
-  const qtyOf = (ttId: string) => lines.find((l) => l.ticketTypeId === ttId)?.qty ?? 0;
 
   if (!event) {
     return (
@@ -94,20 +108,37 @@ function CartBody() {
     );
   }
 
-  /** Stepper respects min / max per order: 0 jumps straight to the minimum, and below the minimum clears. */
-  const change = (tt: TicketType, next: number) => {
-    const cur = qtyOf(tt.id);
-    const min = minSelectable(tt);
-    let v = next;
-    if (next > cur && cur < min) v = min;
-    else if (next < cur && next < min) v = 0;
-    setQty(tt.id, Math.min(v, maxSelectable(tt)));
+  const selectedIn = (s: TicketSection) => s.tickets.filter((t) => qtyOf(t.id) > 0);
+  const qtyFor = (s: TicketSection) => sectionQty[s.key] ?? (selectedIn(s)[0] ? qtyOf(selectedIn(s)[0]!.id) : 1);
+
+  const toggleTicket = (s: TicketSection, ttId: string) => {
+    const tt = s.tickets.find((t) => t.id === ttId)!;
+    haptic.selection();
+    if (qtyOf(ttId) > 0) setQty(ttId, 0);
+    else setQty(ttId, clamp(qtyFor(s), tt));
+  };
+
+  const changeQty = (s: TicketSection, n: number) => {
+    setSectionQty((m) => ({ ...m, [s.key]: n }));
+    const selected = selectedIn(s);
+    if (selected.length) selected.forEach((t) => setQty(t.id, clamp(n, t)));
+    else {
+      // A one-ticket card has nothing to tick — the stepper picks it.
+      const only = s.tickets.filter(purchasable);
+      if (only.length === 1) setQty(only[0]!.id, clamp(n, only[0]!));
+    }
   };
 
   const joinWaitlist = (tt: TicketType) => {
     haptic.success();
     setWaitlisted((w) => [...w, tt.id]);
     toast(`You're on the waitlist for ${tt.name}. We'll let you know if spots open up.`, 'success');
+  };
+
+  const openUnlock = (tt: TicketType) => {
+    setPassword('');
+    setPasswordError(undefined);
+    setPasswordFor(tt);
   };
 
   const submitPassword = () => {
@@ -123,100 +154,83 @@ function CartBody() {
     setPasswordFor(null);
   };
 
-  const renderRight = ({ tt, avail, purchasable }: Row) => {
-    if (avail.status === 'sold_out' || (avail.status === 'available' && !purchasable)) {
-      if (avail.waitlist) {
+  const rowFor = (tt: TicketType): PickRow => {
+    const a = avail.get(tt.id)!;
+    const note = (text: string, tone: string) => (
+      <AppText variant="caption" color={tone} numberOfLines={2} style={styles.note}>
+        {text}
+      </AppText>
+    );
+    if (a.status === 'sold_out' || (a.status === 'available' && !a.purchasable)) {
+      if (a.waitlist) {
         const joined = waitlisted.includes(tt.id);
-        return (
-          <Button
-            title={joined ? 'On waitlist' : 'Join waitlist'}
-            size="sm"
-            variant={joined ? 'surface' : 'outlinePrimary'}
-            fullWidth={false}
-            disabled={joined}
-            onPress={() => joinWaitlist(tt)}
-          />
-        );
+        return {
+          tt,
+          selectable: false,
+          status: <Button title={joined ? 'On waitlist' : 'Join waitlist'} size="sm" variant={joined ? 'surface' : 'outlinePrimary'} fullWidth={false} disabled={joined} onPress={() => joinWaitlist(tt)} />,
+        };
       }
-      return <StatusPill label="Sold out" />;
+      return { tt, selectable: false, status: <StatusPill label="Sold Out" /> };
     }
-    if (avail.status !== 'available') return null;
-    // A quantity already in the (persisted) cart means it was unlocked on an earlier visit.
+    if (a.status === 'locked') return { tt, selectable: false, status: <StatusPill label="Locked" />, note: a.label ? note(a.label, colors.warning) : undefined };
+    if (a.status !== 'available') return { tt, selectable: false, status: <StatusPill label={a.status === 'ended' ? 'Sales ended' : 'Soon'} />, note: a.label ? note(a.label, colors.warning) : undefined };
     if (tt.options?.password && !unlocked.includes(tt.id) && qtyOf(tt.id) === 0) {
-      return (
-        <Button
-          title="Unlock"
-          size="sm"
-          variant="outlinePrimary"
-          fullWidth={false}
-          left={<Icon name="lock-closed" size={14} color={colors.primary} />}
-          onPress={() => {
-            setPassword('');
-            setPasswordError(undefined);
-            setPasswordFor(tt);
-          }}
-        />
-      );
+      return {
+        tt,
+        selectable: false,
+        onBlockedPress: () => openUnlock(tt),
+        status: (
+          <Button
+            title="Unlock"
+            size="sm"
+            variant="outlinePrimary"
+            fullWidth={false}
+            left={<Icon name="lock-closed" size={14} color={colors.primary} />}
+            onPress={() => openUnlock(tt)}
+          />
+        ),
+      };
     }
-    return <Stepper value={qtyOf(tt.id)} min={0} max={maxSelectable(tt)} onChange={(v) => change(tt, v)} />;
+    return { tt, selectable: true, note: tt.options?.requireApproval ? note('Requires approval', colors.info) : undefined };
+  };
+
+  const next = () => {
+    haptic.medium();
+    const hasQuestions = (event.checkout?.questions ?? []).length > 0;
+    router.push(hasQuestions ? `/event/${event.id}/additional-info` : `/event/${event.id}/checkout`);
   };
 
   return (
     <Screen padded={false} edges={['top']}>
       <View style={styles.headerWrap}>
         <Header title="Cart" left="close" />
+        <CheckoutSteps current={1} />
       </View>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.list}>
-        {rows.length === 0 ? (
+        {sections.length === 0 ? (
           <EmptyState icon="ticket-outline" title="No tickets available" message="Tickets for this event aren't on sale right now." />
         ) : null}
-        {rows.map((row) => {
-          const { tt, avail } = row;
-          const qty = qtyOf(tt.id);
-          const dim = avail.status !== 'available';
+        {sections.map((s) => {
+          const selected = selectedIn(s);
+          const maxQty = selected.length ? Math.min(...selected.map(maxSelectable)) : Math.max(1, ...s.tickets.filter(purchasable).map(maxSelectable), 1);
+          const minQty = selected.length ? Math.max(...selected.map(minSelectable)) : 1;
           return (
-            <Card key={tt.id} selected={qty > 0} style={styles.ticket} padding={18}>
-              <View style={styles.top}>
-                <View style={[styles.flex, dim && styles.dim]}>
-                  <View style={styles.nameRow}>
-                    {tt.options?.password ? <Icon name="lock-closed" size={14} color={colors.textSecondary} /> : null}
-                    <AppText variant="h2" style={styles.flexShrink}>
-                      {tt.name}
-                    </AppText>
-                  </View>
-                  <AppText variant="caption" secondary style={styles.meta}>
-                    {ticketMeta(tt)}
-                  </AppText>
-                </View>
-                {renderRight(row)}
-              </View>
-              {tt.description ? (
-                <AppText variant="caption" muted style={styles.desc} numberOfLines={3}>
-                  {tt.description}
-                </AppText>
-              ) : null}
-              {avail.label && avail.status !== 'sold_out' ? (
-                <View style={styles.notice}>
-                  <Icon name={avail.status === 'locked' ? 'lock-closed-outline' : 'time-outline'} size={14} color={colors.warning} />
-                  <AppText variant="captionMedium" color={colors.warning} style={styles.flexShrink}>
-                    {avail.label}
-                  </AppText>
-                </View>
-              ) : null}
-              {tt.options?.requireApproval ? (
-                <View style={styles.notice}>
-                  <Icon name="shield-checkmark-outline" size={14} color={colors.info} />
-                  <AppText variant="captionMedium" color={colors.info}>
-                    Requires approval
-                  </AppText>
-                </View>
-              ) : null}
-              {tt.checkoutNote ? (
-                <AppText variant="caption" secondary style={styles.desc}>
-                  {tt.checkoutNote}
-                </AppText>
-              ) : null}
-            </Card>
+            <SelectableSection
+              key={s.key}
+              icon={s.group ? 'crown' : 'ticket'}
+              title={s.title}
+              meta={sectionMeta(s.tickets)}
+              rows={s.tickets.map(rowFor)}
+              selectedIds={selected.map((t) => t.id)}
+              qty={Math.min(qtyFor(s), maxQty)}
+              maxQty={maxQty}
+              minQty={minQty}
+              onToggleTicket={(ttId) => toggleTicket(s, ttId)}
+              onQty={(n) => changeQty(s, n)}
+              open={openKey === s.key}
+              onToggleOpen={(o) => setOpenKey(o ? s.key : null)}
+              stepper={(p) => <Stepper {...p} />}
+            />
           );
         })}
       </ScrollView>
@@ -226,15 +240,7 @@ function CartBody() {
           Order Summary
         </AppText>
         <OrderSummaryRows totals={totals} />
-        <Button
-          title="Add To Cart"
-          disabled={totals.quantity === 0}
-          style={styles.cta}
-          onPress={() => {
-            haptic.medium();
-            router.push(`/event/${event.id}/checkout`);
-          }}
-        />
+        <Button title="Add To Cart" disabled={totals.quantity === 0} style={styles.cta} onPress={next} />
       </View>
 
       <BottomSheet visible={!!passwordFor} onClose={() => setPasswordFor(null)} title="Password protected">
@@ -262,29 +268,10 @@ function CartBody() {
   );
 }
 
-function StatusPill({ label }: { label: string }) {
-  return (
-    <View style={styles.pill}>
-      <AppText variant="captionMedium" secondary>
-        {label}
-      </AppText>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  flexShrink: { flexShrink: 1 },
-  dim: { opacity: 0.6 },
   headerWrap: { paddingHorizontal: layout.screenPadding, paddingTop: 8 },
   list: { paddingHorizontal: layout.screenPadding, paddingBottom: 24 },
-  ticket: { marginBottom: 14 },
-  top: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  meta: { marginTop: 4 },
-  desc: { marginTop: 10 },
-  notice: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 },
-  pill: { backgroundColor: colors.surfaceHigh, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 7 },
+  note: { textAlign: 'right' },
   sheetCopy: { marginBottom: 16 },
   summary: {
     backgroundColor: colors.bgElevated,

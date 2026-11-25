@@ -1,0 +1,47 @@
+# 914:18463 Add Validity Rule 375x812
+frame 'StatusBar' x=-1 y=-1 w=375 h=47
+  frame 'Notch' x=101 y=-1 w=172 h=32
+  frame 'Left Side' x=24 y=13 w=54 h=21
+    instance '_StatusBar-time' x=49 y=27 w=54 h=21
+  frame 'Right Side' x=273 y=18 w=77 h=13
+    instance '_StatusBar-battery' x=597 y=37 w=27 h=13
+    vector 'Icon / Mobile Signal' x=547 y=38 w=18 h=12
+instance 'Tab 2' x=16 y=53 w=341 h=38
+frame 'Group 1686555933' x=16 y=112 w=343 h=81
+  text 'Ticket Type' x=31 y=223 w=68 h=16
+  frame 'Group 1686555298' x=31 y=249 w=343 h=55
+    frame 'Auto Complete Textfield' x=47 y=387 w=343 h=55
+      text 'General Admission' x=83 y=544 w=119 h=16
+frame 'Group 1686555934' x=16 y=356 w=343 h=78
+  text 'Start (Valid From)' x=31 y=713 w=104 h=16
+  frame 'Group 1686555298' x=31 y=739 w=343 h=52
+    frame 'Auto Complete Textfield' x=47 y=1121 w=343 h=52
+      frame 'Frame 2147240707' x=63 y=1503 w=343 h=52
+        frame 'Frame 2147240706' x=85 y=1519 w=167 h=20
+          frame 'reicon:calendar-days-filled' x=85 y=1519 w=20 h=20
+          text 'Aug 21, 2026, 6:00 PM' x=115 y=1521 w=137 h=16
+frame 'Group 1686555935' x=16 y=464 w=343 h=78
+  text 'End (Expires At)' x=31 y=929 w=93 h=16
+  frame 'Group 1686555299' x=31 y=955 w=343 h=52
+    frame 'Auto Complete Textfield' x=47 y=1445 w=343 h=52
+      frame 'Frame 2147240707' x=63 y=1936 w=343 h=52
+        frame 'Frame 2147240706' x=85 y=1952 w=168 h=20
+          frame 'reicon:calendar-days-filled' x=85 y=1952 w=20 h=20
+          text 'Aug 23, 2026, 11:59 PM' x=115 y=1954 w=138 h=16
+frame 'Frame 2147240668' x=15 y=213 w=343 h=116
+  text 'Question Type' x=15 y=213 w=343 h=16
+  frame 'Frame 2147240662' x=15 y=239 w=343 h=90
+    frame 'Frame 1310' x=15 y=239 w=108 h=90
+      frame 'akar-icons:ticket' x=57 y=257 w=22 h=22
+      text 'Date & Time' x=34 y=287 w=68 h=24
+    frame 'Frame 1309' x=132 y=239 w=108 h=90
+      frame 'mage:shop-fill' x=175 y=257 w=22 h=22
+      text 'Date Only' x=158 y=287 w=56 h=24
+    frame 'Frame 1313' x=250 y=239 w=108 h=90
+      frame 'akar-icons:ticket' x=293 y=253 w=22 h=22
+      text 'Duration (After Purchase)' x=268 y=282 w=72 h=33
+frame 'Frame 2147240646' x=16 y=569 w=343 h=74
+  frame 'Frame 2147240682' x=31 y=584 w=313 h=44
+    frame 'akar-icons:circle-check-fill' x=31 y=584 w=18 h=18
+    text 'The ticket will only be valid within the selected date and time range.' x=59 y=584 w=285 h=44
+instance 'Button' x=16 y=740 w=343 h=50

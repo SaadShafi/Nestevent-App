@@ -1,8 +1,13 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
-import type { CartLine, DeliveryAddress, EventItem, PaymentMethod, TicketType } from '@/data/types';
+import type { Attachment, CartLine, DeliveryAddress, EventItem, PaymentMethod, TicketType } from '@/data/types';
 import { zustandStorage } from '@/lib/storage';
+import { feeLineLabel } from '@/lib/ticketing';
+
+/** Answers to the organizer's checkout questions (Additional Information step). */
+export type CheckoutAnswer = string | string[] | Attachment | undefined;
+export type CheckoutAnswers = Record<string, CheckoutAnswer>;
 
 export const TAX_RATE = 0.0102; // matches "$2.55 tax on $250" in Figma
 
@@ -23,8 +28,13 @@ type CartState = {
   addresses: DeliveryAddress[];
   selectedAddressId: string | null;
   paymentMethodId: string;
+  answers: CheckoutAnswers;
+  /** Event whose Terms of Service the guest accepted for the current order. */
+  termsAcceptedFor: string | null;
 
   setEvent: (eventId: string) => void;
+  setAnswers: (answers: CheckoutAnswers) => void;
+  acceptTerms: (eventId: string) => void;
   setQty: (ticketTypeId: string, qty: number) => void;
   clear: () => void;
   applyPromo: (code: string) => boolean;
@@ -45,16 +55,20 @@ export const useCartStore = create<CartState>()(
       addresses: [],
       selectedAddressId: null,
       paymentMethodId: 'pm_card',
+      answers: {},
+      termsAcceptedFor: null,
 
       setEvent: (eventId) => {
-        if (get().eventId !== eventId) set({ eventId, lines: [], promoCode: null, promoDiscount: 0 });
+        if (get().eventId !== eventId) set({ eventId, lines: [], promoCode: null, promoDiscount: 0, answers: {}, termsAcceptedFor: null });
       },
+      setAnswers: (answers) => set({ answers }),
+      acceptTerms: (eventId) => set({ termsAcceptedFor: eventId }),
       setQty: (ticketTypeId, qty) =>
         set((s) => {
           const others = s.lines.filter((l) => l.ticketTypeId !== ticketTypeId);
           return { lines: qty > 0 ? [...others, { ticketTypeId, qty }] : others };
         }),
-      clear: () => set({ eventId: null, lines: [], promoCode: null, promoDiscount: 0 }),
+      clear: () => set({ eventId: null, lines: [], promoCode: null, promoDiscount: 0, answers: {}, termsAcceptedFor: null }),
       applyPromo: (code) => {
         const c = code.trim().toUpperCase();
         if (c === 'NEST10') {
@@ -138,7 +152,6 @@ export type OrderTotals = {
 export function orderTotals(event: Pick<EventItem, 'ticketTypes' | 'checkout'> | undefined, lines: CartLine[], discount = 0): OrderTotals {
   const types = new Map((event?.ticketTypes ?? []).map((t) => [t.id, t]));
   let quantity = 0;
-  let paidQty = 0;
   let subtotal = 0;
   let serviceFee = 0;
   lines.forEach((l) => {
@@ -147,7 +160,6 @@ export function orderTotals(event: Pick<EventItem, 'ticketTypes' | 'checkout'> |
     quantity += l.qty;
     subtotal += l.qty * tt.price;
     serviceFee += l.qty * guestServiceFee(tt);
-    if (tt.price > 0) paidQty += l.qty;
   });
   subtotal = round2(subtotal);
   serviceFee = round2(serviceFee);
@@ -155,12 +167,23 @@ export function orderTotals(event: Pick<EventItem, 'ticketTypes' | 'checkout'> |
 
   const customFees: FeeLine[] = [];
   (event?.checkout?.customFees ?? []).forEach((f) => {
+    if (f.enabled === false) return;
+    // "Apply To": entire event, or only the selected ticket types.
+    const scope = f.appliesTo?.length ? new Set(f.appliesTo) : null;
+    let base = 0;
+    let scopedPaidQty = 0;
+    lines.forEach((l) => {
+      const tt = types.get(l.ticketTypeId);
+      if (!tt || (scope && !scope.has(tt.id))) return;
+      base += l.qty * tt.price;
+      if (tt.price > 0) scopedPaidQty += l.qty;
+    });
     let amount = 0;
-    if (f.type === 'percentage') amount = (subtotal - discountAmt) * (f.amount / 100);
-    else if (f.perTicket) amount = f.amount * paidQty;
-    else amount = paidQty > 0 ? f.amount : 0;
+    if (f.type === 'percentage') amount = base * (1 - discount) * (f.amount / 100);
+    else if (f.perTicket) amount = f.amount * scopedPaidQty;
+    else amount = scopedPaidQty > 0 ? f.amount : 0;
     amount = round2(amount);
-    if (amount > 0) customFees.push({ id: f.id, name: f.name, amount });
+    if (amount > 0) customFees.push({ id: f.id, name: feeLineLabel(f), amount });
   });
   const customTotal = customFees.reduce((n, f) => n + f.amount, 0);
 
