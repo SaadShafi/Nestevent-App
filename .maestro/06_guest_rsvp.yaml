@@ -1,0 +1,36 @@
+# G-R-01 … G-R-06: RSVP, confirm, You're going, cancel
+appId: com.nestevent.app
+name: Guest RSVP
+---
+- runFlow: subflows/signin_guest.yaml
+- runFlow:
+    file: subflows/open.yaml
+    env:
+      ROUTE: event/ev_beach
+- extendedWaitUntil:
+    visible: "48/75"
+    timeout: 15000
+- assertVisible: "Spots left"
+- tapOn: "RSVP"
+- extendedWaitUntil:
+    visible: "Your email and phone number will be shared with the event organizer."
+    timeout: 8000
+- assertVisible: "I agree to receive marketing updates from the organizer"
+- tapOn:
+    text: "Confirm RSVP"
+    index: 1
+- extendedWaitUntil:
+    visible: "You're on the guest list for Sunset Beach Social"
+    timeout: 10000
+- tapOn: "Back to event"
+- extendedWaitUntil:
+    visible: "You're going"
+    timeout: 8000
+- tapOn: "Cancel RSVP"
+- tapOn: "No, Keep It"
+- assertVisible: "You're going"
+- tapOn: "Cancel RSVP"
+- tapOn: "Yes, Cancel"
+- extendedWaitUntil:
+    visible: "48/75"
+    timeout: 8000

@@ -11,7 +11,7 @@ import { LocationSheet } from '@/features/home/components/LocationSheet';
 import { tabPath } from '@/features/home/utils';
 import { useMyEvents } from '@/features/organizer/hooks';
 import { formatCompact, formatCurrency } from '@/lib/format';
-import { useAuthStore, useOrganizerStore } from '@/store';
+import { useAuthStore } from '@/store';
 import { colors } from '@/theme';
 
 import { StatIcon } from '../../components/StatsRow';
@@ -20,7 +20,6 @@ import { StatIcon } from '../../components/StatsRow';
 export function DashboardHeader() {
   const router = useRouter();
   const locationLabel = useAuthStore((s) => s.locationLabel);
-  const resetDraft = useOrganizerStore((s) => s.resetDraft);
   const events = useMyEvents();
   const [locationOpen, setLocationOpen] = useState(false);
   const { openDrawer } = useAppDrawer();
@@ -45,11 +44,9 @@ export function DashboardHeader() {
         right={
           <>
             <HeaderGlassButton
-              onPress={() => {
-                resetDraft();
-                router.push('/organizer/create-event');
-              }}
-              accessibilityLabel="Create event">
+              // Figma Organizer "(+)" opens the Create sheet: Post / Verified event post / Create Event / Create Organizer.
+              onPress={() => router.push('/create-post')}
+              accessibilityLabel="Create">
               <Icon name="add" size={24} color={colors.white} />
             </HeaderGlassButton>
             <HeaderGlassButton onPress={() => router.push(tabPath('search'))} accessibilityLabel="Search">

@@ -6,7 +6,7 @@ import { ConfirmDialog, Header, Icon, ListRow, Screen, Toggle, useToast } from '
 import { useHasOrganization } from '@/features/organizer/organization/hasOrganization';
 import { haptic } from '@/lib/haptics';
 import { requestPushPermission } from '@/lib/notifications';
-import { useAuthStore } from '@/store';
+import { useAuthStore, useOrganizerStore } from '@/store';
 import { colors } from '@/theme';
 
 import { BecomeOrganizerCard } from '../components/BecomeOrganizerCard';
@@ -33,6 +33,9 @@ export function SettingsScreen() {
   const [confirmOrganizer, setConfirmOrganizer] = useState(false);
 
   const isOrganizer = role === 'organizer';
+  const doorMode = useOrganizerStore((s) => s.doorMode);
+  const setDoorMode = useOrganizerStore((s) => s.setDoorMode);
+  const hasDoorAccess = useOrganizerStore((s) => s.teamInvites.some((i) => i.status === 'accepted'));
 
   const togglePush = async (next: boolean) => {
     haptic.selection();
@@ -120,6 +123,15 @@ export function SettingsScreen() {
             iconBg="transparent"
             onPress={() => router.push('/organizer/wallet/bank-accounts' as never)}
           />
+          {hasDoorAccess ? (
+            <ListRow
+              title="Door Manager Mode"
+              icon="scan-outline"
+              iconBg="transparent"
+              onPress={() => setDoorMode(!doorMode)}
+              right={<Toggle value={doorMode} onValueChange={setDoorMode} />}
+            />
+          ) : null}
         </>
       ) : null}
       <ListRow title="Delete Account" icon="trash-outline" iconBg="transparent" danger onPress={() => setConfirmDelete(true)} />

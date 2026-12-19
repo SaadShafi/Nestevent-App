@@ -1,0 +1,6 @@
+# Nest Event — Maestro E2E suite. Run from the repo root:  maestro test .maestro
+# Needs the iOS simulator running the Nest dev build (com.nestevent.app) with Metro on :8081.
+flows:
+  - "*.yaml"
+executionOrder:
+  continueOnFailure: true

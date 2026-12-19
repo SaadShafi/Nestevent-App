@@ -1,14 +1,16 @@
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { SuccessScreen } from '@/components/SuccessScreen';
 
-/** "Event Submitted" — success state after publishing / saving from Review Event. */
+/** "Event Submitted" after publishing / saving a new event; "Event Updated" (`?mode=updated`) after editing one. */
 export function EventSubmittedScreen() {
   const router = useRouter();
+  const { mode } = useLocalSearchParams<{ mode?: string }>();
+  const updated = mode === 'updated';
   return (
     <SuccessScreen
-      title="Event Submitted"
-      message="Enjoy Events picked based on your interests and location"
+      title={updated ? 'Event Updated' : 'Event Submitted'}
+      message={updated ? 'Your changes are live for guests' : 'Enjoy Events picked based on your interests and location'}
       ctaLabel="Go to Home"
       // dismissTo pops every wizard step still on the stack (details → … → review) instead of
       // leaving them mounted under the tabs, where Ticket Types would re-seed the reset draft.

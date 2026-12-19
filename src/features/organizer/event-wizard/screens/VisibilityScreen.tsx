@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useState, type ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText, Button, Header, Icon, Input, MCIcon, Screen, Toggle } from '@/components/ui';
 import type { EventVisibility } from '@/data/types';
@@ -22,6 +22,7 @@ export function VisibilityScreen() {
   const router = useRouter();
   const visibility = useOrganizerStore((s) => s.draft.visibility);
   const password = useOrganizerStore((s) => s.draft.password);
+  const invitedCount = useOrganizerStore((s) => s.draft.invitedUserIds?.length ?? 0);
   const setDraft = useOrganizerStore((s) => s.setDraft);
   const [error, setError] = useState<string | undefined>();
 
@@ -46,7 +47,8 @@ export function VisibilityScreen() {
       return;
     }
     setError(undefined);
-    router.push('/organizer/create-event/attendance');
+    // Figma prototype: Event Visibility (Invite-Only) → Invite Guests → Attendance Model.
+    router.push(visibility === 'invite' ? '/organizer/create-event/invite-guests' : '/organizer/create-event/attendance');
   };
 
   return (
@@ -66,6 +68,19 @@ export function VisibilityScreen() {
               </AppText>
               <Toggle value={on} onValueChange={(v) => select(o.key, v)} />
             </View>
+            {o.key === 'invite' && on && invitedCount > 0 ? (
+              <Pressable
+                onPress={() => router.push({ pathname: '/organizer/create-event/invite-guests', params: { return: '1' } })}
+                hitSlop={6}
+                style={styles.invited}>
+                <AppText variant="caption" secondary>
+                  {invitedCount} guest{invitedCount === 1 ? '' : 's'} invited ·{' '}
+                </AppText>
+                <AppText variant="captionMedium" color={colors.primary}>
+                  Edit
+                </AppText>
+              </Pressable>
+            ) : null}
             {expanded ? (
               <View style={styles.passwordBlock}>
                 <View style={styles.passwordRow}>
@@ -125,4 +140,5 @@ const styles = StyleSheet.create({
   passwordRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   passwordField: { backgroundColor: colors.bg },
   hint: { marginTop: 10 },
+  invited: { flexDirection: 'row', alignItems: 'center', marginTop: 6, marginLeft: 56 },
 });

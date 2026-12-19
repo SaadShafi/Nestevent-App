@@ -55,15 +55,18 @@ export function SocialLinksEditor({ value, onChange }: Props) {
               onChangeText={(t) => onChange({ ...value, [n.key]: t })}
               style={[styles.input, !enabled && styles.inputDisabled]}
             />
-            <Toggle
-              value={enabled}
-              onValueChange={(v) => {
-                const next = { ...value };
-                if (v) next[n.key] = '';
-                else delete next[n.key];
-                onChange(next);
-              }}
-            />
+            {/* Full-height box keeps the native switch vertically centred in the pill (iOS 26 sizes it oddly). */}
+            <View style={styles.toggleBox}>
+              <Toggle
+                value={enabled}
+                onValueChange={(v) => {
+                  const next = { ...value };
+                  if (v) next[n.key] = '';
+                  else delete next[n.key];
+                  onChange(next);
+                }}
+              />
+            </View>
           </View>
         );
       })}
@@ -87,4 +90,5 @@ const styles = StyleSheet.create({
   icon: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   input: { flex: 1, color: colors.text, fontFamily: fonts.regular, fontSize: 15, height: '100%' },
   inputDisabled: { opacity: 0.6 },
+  toggleBox: { height: '100%', justifyContent: 'center', alignItems: 'center' },
 });

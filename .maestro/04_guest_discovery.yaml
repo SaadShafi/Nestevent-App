@@ -1,0 +1,15 @@
+# G-D-01, G-D-02: Home sections and Search tabs
+appId: com.nestevent.app
+name: Guest discovery
+---
+- runFlow: subflows/signin_guest.yaml
+- assertVisible: "Top Organizer Event"
+- assertVisible: "Explore Event"
+- tapOn: "Search"
+- extendedWaitUntil:
+    visible: "Organizations"
+    timeout: 10000
+- assertVisible: "Events"
+- assertVisible: "Users"
+- tapOn: "Organizations"
+- assertVisible: "Night Bloom"

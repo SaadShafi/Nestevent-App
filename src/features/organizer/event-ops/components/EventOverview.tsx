@@ -35,8 +35,10 @@ type Props = {
   headerTitle: string;
   headerRight?: ReactNode;
   footer: ReactNode;
-  onToggleAttendees: (v: boolean) => void;
-  onEditTicket: (tt: TicketType) => void;
+  /** Omit for a read-only page (Door Manager): hides the attendees switch. */
+  onToggleAttendees?: (v: boolean) => void;
+  /** Omit for a read-only page (Door Manager): hides Choose Ticket Type. */
+  onEditTicket?: (tt: TicketType) => void;
   /** Extra sections rendered under the ticket types (organizer action rows). */
   children?: ReactNode;
 };
@@ -155,18 +157,20 @@ export function EventOverview({ event, org, headerTitle, headerRight, footer, on
             </AppText>
             <Icon name="chevron-forward" size={16} color={colors.textMuted} />
           </Pressable>
-          <View style={styles.toggleRow}>
-            <AppText variant="bodyMedium" style={styles.flex}>
-              Show Attendees List to Public
-            </AppText>
-            <Toggle
-              value={event.showAttendeesPublic}
-              onValueChange={(v) => {
-                haptic.selection();
-                onToggleAttendees(v);
-              }}
-            />
-          </View>
+          {onToggleAttendees ? (
+            <View style={styles.toggleRow}>
+              <AppText variant="bodyMedium" style={styles.flex}>
+                Show Attendees List to Public
+              </AppText>
+              <Toggle
+                value={event.showAttendeesPublic}
+                onValueChange={(v) => {
+                  haptic.selection();
+                  onToggleAttendees(v);
+                }}
+              />
+            </View>
+          ) : null}
 
           <AppText variant="h3" style={styles.sectionTitle}>
             Location
@@ -187,7 +191,7 @@ export function EventOverview({ event, org, headerTitle, headerRight, footer, on
           </View>
           {showMap ? <EventMap coords={event.coords} title={event.venueName} address={event.address} height={150} style={styles.map} /> : null}
 
-          {event.ticketTypes.length ? (
+          {onEditTicket && event.ticketTypes.length ? (
             <>
               <AppText variant="h3" style={styles.sectionTitle}>
                 Choose Ticket Type

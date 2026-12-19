@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText, Button, NestLogo } from '@/components/ui';
 import { useEvent } from '@/hooks/useEvent';
+import { tabPath } from '@/features/home/utils';
 import { haptic } from '@/lib/haptics';
 import { useTicketsStore } from '@/store';
 import { colors, layout } from '@/theme';
@@ -39,7 +40,7 @@ export function CheckoutSuccessScreen() {
   const goHome = () => {
     haptic.light();
     router.dismissAll();
-    router.replace('/(guest)/(tabs)/home');
+    router.replace(tabPath('home') as never);
   };
 
   const viewTicket = () => {

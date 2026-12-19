@@ -60,7 +60,7 @@ const NEXT: Record<WizardStep, string> = {
   'ticket-rules': 'confirmation',
   confirmation: 'custom-fees',
   'custom-fees': 'checkout-questions',
-  'checkout-questions': 'boost',
+  'checkout-questions': 'review',
 };
 
 /**
@@ -78,7 +78,8 @@ export function useSetupStep(step: WizardStep, eventId?: string) {
       router.back();
       return;
     }
-    const next = step === 'guest-list' && attendance === 'rsvp' ? 'boost' : NEXT[step];
+    // RSVP events have no tickets, so they skip the ticketing steps and go straight to Review.
+    const next = step === 'guest-list' && attendance === 'rsvp' ? 'review' : NEXT[step];
     router.push(`/organizer/create-event/${next}` as Href);
   };
 

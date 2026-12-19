@@ -60,6 +60,43 @@ export async function pickMediaAttachment(): Promise<Attachment | null> {
   };
 }
 
+/** Most photos / videos one chat message can carry (WhatsApp-style album). */
+export const MAX_MEDIA_PER_MESSAGE = 10;
+
+const toAttachment = (a: ImagePicker.ImagePickerAsset): Attachment => ({
+  kind: a.type === 'video' ? 'video' : 'image',
+  uri: a.uri,
+  name: a.fileName ?? fileName(a.uri),
+  size: a.fileSize,
+  mimeType: a.mimeType,
+  width: a.width,
+  height: a.height,
+});
+
+/** Several photos / videos from the library in one go (ordered as the user picked them). */
+export async function pickMediaAttachments(limit = MAX_MEDIA_PER_MESSAGE): Promise<Attachment[]> {
+  const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+  if (!perm.granted) return [];
+  const res = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ['images', 'videos'],
+    quality: 0.85,
+    allowsMultipleSelection: true,
+    selectionLimit: limit,
+    orderedSelection: true,
+  });
+  if (res.canceled) return [];
+  return res.assets.map(toAttachment);
+}
+
+/** Several documents via the system file picker. Falls back to the media library in Expo Go. */
+export async function pickDocumentAttachments(): Promise<Attachment[]> {
+  const DocumentPicker = loadDocumentPicker();
+  if (!DocumentPicker) return pickMediaAttachments();
+  const res = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, multiple: true });
+  if (res.canceled) return [];
+  return res.assets.map((a) => ({ kind: a.mimeType?.startsWith('image/') ? 'image' : 'file', uri: a.uri, name: a.name, size: a.size, mimeType: a.mimeType }));
+}
+
 /** Take a photo with the camera. */
 export async function captureAttachment(): Promise<Attachment | null> {
   const perm = await ImagePicker.requestCameraPermissionsAsync();

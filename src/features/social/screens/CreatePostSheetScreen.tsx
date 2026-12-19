@@ -4,13 +4,15 @@ import { StyleSheet, View } from 'react-native';
 
 import { BottomSheet, Icon, OptionCard } from '@/components/ui';
 import { useMyOrganizations } from '@/hooks/useEvent';
+import { useAuthStore, useOrganizerStore } from '@/store';
 import { colors } from '@/theme';
 
 import { OrganizationContinue, useCanPostAsOrganization } from '../components/SelectOrganization';
 import { useCreatePostStore, type CreatePostMode } from '../store/createPost.store';
 
 /**
- * "Create Post" chooser sheet rendered inside a transparent modal route. Organizers then pick which
+ * "Create Post" chooser sheet rendered inside a transparent modal route. Organizers get the Figma "Create" sheet
+ * with two extra options, Create Event and Create Organizer. Organizers then pick which
  * organization the post belongs to ("Select Organization") unless one was preselected via
  * `?organizationId=` (organization page "+ Create Post").
  */
@@ -26,6 +28,22 @@ export function CreatePostSheetScreen() {
   // Figma preselects the organizer's (first) organization; "Post as yourself" stays one tap away.
   const [orgId, setOrgId] = useState<string | null>(params.organizationId ?? myOrgs[0]?.id ?? null);
   const [next, setNext] = useState<CreatePostMode | null>(null);
+  const isOrganizer = useAuthStore((s) => s.role) === 'organizer';
+  /** Organizer-only options leave the post flow entirely (Create Event / Create Organizer). */
+  const [nextRoute, setNextRoute] = useState<'/organizer/create-event' | '/organizer/create-organization' | null>(null);
+
+  useEffect(() => {
+    if (!nextRoute) return;
+    const t = setTimeout(() => router.replace(nextRoute), 60);
+    return () => clearTimeout(t);
+  }, [nextRoute, router]);
+
+  const openRoute = (route: NonNullable<typeof nextRoute>) => {
+    if (next || nextRoute) return;
+    if (route === '/organizer/create-event') useOrganizerStore.getState().resetDraft();
+    setVisible(false);
+    setNextRoute(route);
+  };
 
   // Navigate only once the sheet's Modal is gone: replacing this route while the Modal is still
   // presented swallows the navigation, which made the options need more than one tap.
@@ -59,7 +77,7 @@ export function CreatePostSheetScreen() {
       <BottomSheet
         visible={visible}
         onClose={close}
-        title={step === 'mode' ? 'Create Post' : 'Select Organization'}
+        title={step === 'mode' ? (isOrganizer ? 'Create' : 'Create Post') : 'Select Organization'}
         handle={false}>
         {step === 'mode' ? (
           <>
@@ -81,6 +99,24 @@ export function CreatePostSheetScreen() {
               selected={selected === 'verified'}
               onPress={() => choose('verified')}
             />
+            {isOrganizer ? (
+              <>
+                <OptionCard
+                  compact
+                  filled
+                  title="Create Event"
+                  icon={<Icon name="calendar-outline" size={22} color={colors.white} />}
+                  onPress={() => openRoute('/organizer/create-event')}
+                />
+                <OptionCard
+                  compact
+                  filled
+                  title="Create Organizer"
+                  icon={<Icon name="business-outline" size={22} color={colors.white} />}
+                  onPress={() => openRoute('/organizer/create-organization')}
+                />
+              </>
+            ) : null}
           </>
         ) : (
           <OrganizationContinue

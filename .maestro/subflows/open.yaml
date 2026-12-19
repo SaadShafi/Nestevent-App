@@ -1,0 +1,9 @@
+# Open an in-app route by deep link (iOS asks "Open in Nest Event?" the first time).
+appId: com.nestevent.app
+---
+- openLink: nesteventapp://${ROUTE}
+- tapOn:
+    text: "Open"
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 4000

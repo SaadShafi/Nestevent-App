@@ -1,0 +1,16 @@
+# Fresh install → Select Role → slide "Get Started". ROLE = "I'm here to Explore Event" | "I'm An Organizer"
+appId: com.nestevent.app
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Select Your Role"
+    timeout: 60000
+- tapOn: ${ROLE}
+- swipe:
+    start: 14%, 93%
+    end: 94%, 93%
+    duration: 900
+- extendedWaitUntil:
+    visible: "Continue with Apple"
+    timeout: 15000

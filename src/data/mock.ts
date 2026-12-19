@@ -13,6 +13,7 @@ import type {
   PromoCode,
   Review,
   SmsBlast,
+  TeamInvite,
   TeamMember,
   Ticket,
   TrackingLink,
@@ -530,6 +531,64 @@ export const EVENTS: EventItem[] = [
     guestList,
     status: 'live',
   },
+  {
+    // Figma "View Event - RSVP": a free RSVP event with 48/75 guest-list spots left.
+    id: 'ev_beach',
+    title: 'Sunset Beach Social',
+    subtitle: 'DJ Arian, DJ Khalia',
+    category: 'Festivals',
+    genre: 'Festivals',
+    cover: IMG.flyerHula,
+    gallery: [IMG.flyerHula],
+    organizationId: 'org_cusler',
+    description: 'A free sunset social on the beach. RSVP to save your spot on the guest list — your email and phone are shared with the organizer.',
+    startDate: iso(9, 18, 30),
+    endDate: iso(9, 22, 0),
+    venueName: 'Kuhio Beach Hula Mound',
+    address: 'Kalakaua Ave, Honolulu, HI 96815, USA',
+    city: 'Honolulu',
+    country: 'USA',
+    coords: { latitude: 21.2757, longitude: -157.8262 },
+    priceFrom: 0,
+    attendees: 27,
+    attendeeAvatars,
+    ticketTypes: [],
+    visibility: 'public',
+    attendance: 'rsvp',
+    showAttendeesPublic: true,
+    guestList: { ...guestList, capacity: 75 },
+    rsvpCount: 27,
+    status: 'live',
+  },
+  {
+    // Figma "View Event - Password Protected": guests unlock it with the event password (1234).
+    id: 'ev_secret',
+    title: 'Secret Warehouse Rave',
+    subtitle: 'Line-up revealed at the door',
+    category: 'Music',
+    genre: 'House',
+    cover: IMG.flyerNight,
+    gallery: [IMG.flyerNight],
+    organizationId: 'org_330',
+    description: 'An invite-the-crowd warehouse night. Enter the password from the organizer to see the details and buy tickets.',
+    startDate: iso(12, 22, 0),
+    endDate: iso(13, 4, 0),
+    venueName: '330 Studio Warehouse',
+    address: '330 Ritch St, San Francisco, CA 94107, USA',
+    city: 'San Francisco',
+    country: 'USA',
+    coords: { latitude: 37.7786, longitude: -122.3929 },
+    priceFrom: 35,
+    attendees: 120,
+    attendeeAvatars,
+    ticketTypes: baseTicketTypes(),
+    visibility: 'password',
+    password: '1234',
+    attendance: 'ticketed',
+    showAttendeesPublic: true,
+    guestList,
+    status: 'live',
+  },
 ];
 
 export const POSTS: Post[] = [
@@ -791,6 +850,19 @@ export const ORGANIZER_TICKETS: Ticket[] = [
     purchasedAt: iso(-4, 20),
   })),
   { id: 'tk_m1', orderId: 'o_m1', eventId: 'ev_sunset', ticketTypeId: 'tt_general', ticketTypeName: 'General', holderName: 'Marcus Yuen', holderAvatar: avatar(52), qty: 1, cost: 42.5, qrValue: 'NEST|tk_m1|ev_sunset|tt_general|u_f0', scanned: false, purchasedAt: iso(-5, 20) },
+];
+
+/** Pending team invitation shown at the top of the organizer's Notifications (Figma "Team Invitation"). */
+export const TEAM_INVITES: TeamInvite[] = [
+  {
+    id: 'ti_cusler_door',
+    inviterName: 'David Martinez',
+    organizationId: 'org_cusler',
+    role: 'Door Manager',
+    eventIds: ['ev_rock', 'ev_beach'],
+    at: iso(0, 9, 30),
+    status: 'pending',
+  },
 ];
 
 export const TEAM: TeamMember[] = [

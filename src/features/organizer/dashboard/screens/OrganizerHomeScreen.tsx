@@ -12,6 +12,7 @@ import { useOrganizerStore } from '@/store';
 import { colors, layout } from '@/theme';
 
 import { AnalyticsTab } from '../components/AnalyticsTab';
+import { DoorManagerEvents } from '../../door-manager/components/DoorManagerEvents';
 import { DashboardHeader } from '../components/DashboardHeader';
 import { MarketingHubTab } from '../components/MarketingHubTab';
 import { CreateOrganizationTile, OrganizationTile } from '../components/OrganizationTile';
@@ -39,6 +40,7 @@ export function OrganizerHomeScreen() {
   const organizations = useMyOrganizations();
   const team = useOrganizerStore((s) => s.team);
   const removeTeamMember = useOrganizerStore((s) => s.removeTeamMember);
+  const doorMode = useOrganizerStore((s) => s.doorMode);
 
   const [tab, setTab] = useState<Tab>(isTab(params.tab) ? params.tab : 'events');
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -58,6 +60,17 @@ export function OrganizerHomeScreen() {
   }, [events]);
 
   const openEvent = (e: EventItem) => router.push(`/organizer/event/${e.id}`);
+
+  // Door Manager mode: no earnings / stats — only the events this user scans tickets for.
+  if (doorMode) {
+    return (
+      <Screen padded={false} withTabBar scroll edges={[]} header={<DashboardHeader />}>
+        <View style={styles.body}>
+          <DoorManagerEvents />
+        </View>
+      </Screen>
+    );
+  }
 
   return (
     <Screen padded={false} withTabBar scroll edges={[]} header={<DashboardHeader />}>

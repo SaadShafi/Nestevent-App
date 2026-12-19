@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EventMap } from '@/components/EventMap';
 import { WAVE_H, WaveEdge } from '@/components/WaveEdge';
 import { AttendeesSheet } from '@/components/AttendeesSheet';
-import { AppText, AvatarStack, Button, EmptyState, Header, Icon, IconButton, Screen, useToast } from '@/components/ui';
+import { AppText, AvatarStack, Button, ConfirmDialog, EmptyState, Header, Icon, IconButton, Screen, useToast } from '@/components/ui';
 import { useEvent, useOrganization } from '@/hooks/useEvent';
 import { useRequireAuth } from '@/hooks/useRequireAuth';
 import { formatCurrency, formatDateRange, formatTime } from '@/lib/format';
@@ -18,8 +18,12 @@ import { useCartStore, useReviewsStore, useTicketsStore } from '@/store';
 import { colors, layout, radius } from '@/theme';
 import { isPubliclyPurchasable, lowestTicketPrice } from '@/lib/tickets';
 
+import { myOrderIdForEvent, refundState } from '@/features/tickets/refund';
+
+import { ConfirmRsvpSheet } from '../components/ConfirmRsvpSheet';
 import { InfoRow } from '../components/InfoRow';
 import { OrganizerRow } from '../components/OrganizerRow';
+import { PasswordGate } from '../components/PasswordGate';
 import { addEventToCalendar, shareEvent } from '../utils';
 
 const GLASS = 'rgba(0,0,0,0.45)';
@@ -45,12 +49,20 @@ export function EventDetailsScreen() {
   const event = useEvent(id);
   const org = useOrganization(event?.organizationId);
   const hasTicket = useTicketsStore((s) => s.myTickets.some((t) => t.eventId === id));
+  const myOrderId = useTicketsStore((s) => myOrderIdForEvent(s.myTickets, id ?? ''));
+  const myOrder = useTicketsStore((s) => s.orders.find((o) => o.id === myOrderId));
+  const myRsvp = useTicketsStore((s) => (id ? s.rsvps[id] : undefined));
+  const unlocked = useTicketsStore((s) => !!id && s.unlockedEvents.includes(id));
+  const rsvp = useTicketsStore((s) => s.rsvp);
+  const cancelRsvp = useTicketsStore((s) => s.cancelRsvp);
+  const unlockEvent = useTicketsStore((s) => s.unlockEvent);
   const hasReviewed = useReviewsStore((s) => s.reviews.some((r) => r.eventId === id && r.authorId === 'me'));
   const setCartEvent = useCartStore((s) => s.setEvent);
 
   const [expanded, setExpanded] = useState(false);
   const [showMap, setShowMap] = useState(true);
-  const [rsvped, setRsvped] = useState(false);
+  const [rsvpOpen, setRsvpOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
   const [attendeesOpen, setAttendeesOpen] = useState(false);
 
   const lowestPrice = useMemo(() => {
@@ -84,16 +96,27 @@ export function EventDetailsScreen() {
     requireAuth(() => {
       haptic.medium();
       if (event.attendance === 'rsvp') {
-        setRsvped(true);
-        haptic.success();
-        toast('RSVP confirmed', 'success');
+        setRsvpOpen(true);
         return;
       }
       setCartEvent(event.id);
       router.push(`/event/${event.id}/tickets`);
     });
 
+  const confirmRsvp = (entry: { email: string; phone: string; marketingOptIn: boolean }) => {
+    rsvp(event.id, entry);
+    haptic.success();
+    setRsvpOpen(false);
+    // Let the sheet's modal finish dismissing before pushing the success screen.
+    setTimeout(() => router.push(`/event/${event.id}/rsvp-confirmed`), 280);
+  };
+
   const isRsvp = event.attendance === 'rsvp';
+  // Guest list spots: capacity minus RSVPs already taken (the user's own RSVP counts too).
+  const capacity = event.guestList.capacity;
+  const spotsLeft = Math.max(0, capacity - (event.rsvpCount ?? 0) - (myRsvp ? 1 : 0));
+  const refund = refundState(myOrder);
+  const locked = event.visibility === 'password' && !!event.password && !unlocked && !hasTicket;
   const past = isEventPast(event);
   const flyerW = width - FLYER_MARGIN * 2;
   const flyerH = flyerW / FLYER_ASPECT;
@@ -263,7 +286,50 @@ export function EventDetailsScreen() {
             ) : null}
           </View>
         ) : hasTicket ? (
-          <Button title="Ticket Order" variant="white" onPress={() => router.push(`/event/${event.id}/ticket-order`)} />
+          // Figma Upcoming ticket: Request Refund + Ticket Order. Once requested, the first button opens Request Status.
+          <View style={styles.footerRow}>
+            {myOrderId ? (
+              <Button
+                title={refund ? 'Refund Status' : 'Request Refund'}
+                variant="outline"
+                style={styles.flex}
+                onPress={() =>
+                  router.push(
+                    refund
+                      ? { pathname: '/event/[id]/refund-status', params: { id: event.id, order: myOrderId } }
+                      : { pathname: '/event/[id]/refund', params: { id: event.id } },
+                  )
+                }
+              />
+            ) : null}
+            <Button title="Ticket Order" variant="white" style={styles.flex} onPress={() => router.push(`/event/${event.id}/ticket-order`)} />
+          </View>
+        ) : isRsvp ? (
+          // Figma "View Event - RSVP": Guest List + spots left / RSVP; after confirming: You're going / Cancel RSVP.
+          <View style={styles.footerRow}>
+            <View style={styles.flex}>
+              <AppText variant="caption" secondary>
+                Guest List
+              </AppText>
+              {myRsvp ? (
+                <AppText variant="h2">You're going</AppText>
+              ) : (
+                <View style={styles.priceRow}>
+                  <AppText variant="h1">
+                    {spotsLeft}/{capacity}
+                  </AppText>
+                  <AppText variant="caption" secondary>
+                    Spots left
+                  </AppText>
+                </View>
+              )}
+            </View>
+            {myRsvp ? (
+              <Button title="Cancel RSVP" variant="outline" fullWidth={false} onPress={() => setCancelOpen(true)} style={styles.cta} />
+            ) : (
+              <Button title={spotsLeft > 0 ? 'RSVP' : 'Full'} fullWidth={false} disabled={spotsLeft === 0} onPress={onBuy} style={styles.rsvpCta} />
+            )}
+          </View>
         ) : (
           <View style={styles.footerRow}>
             <View style={styles.flex}>
@@ -271,23 +337,40 @@ export function EventDetailsScreen() {
                 Price
               </AppText>
               <View style={styles.priceRow}>
-                <AppText variant="h1">{isRsvp ? 'Free' : formatCurrency(lowestPrice, { decimals: 2 }).replace('$', '$ ')}</AppText>
+                <AppText variant="h1">{formatCurrency(lowestPrice, { decimals: 2 }).replace('$', '$ ')}</AppText>
                 <AppText variant="caption" secondary>
                   /Ticket
                 </AppText>
               </View>
             </View>
-            <Button
-              title={isRsvp ? (rsvped ? 'RSVP Confirmed' : 'RSVP') : 'Buy Ticket'}
-              fullWidth={false}
-              disabled={rsvped}
-              onPress={onBuy}
-              style={styles.cta}
-            />
+            <Button title="Buy Ticket" fullWidth={false} onPress={onBuy} style={styles.cta} />
           </View>
         )}
       </View>
       <AttendeesSheet event={event} visible={attendeesOpen} onClose={() => setAttendeesOpen(false)} />
+      <ConfirmRsvpSheet visible={rsvpOpen} onClose={() => setRsvpOpen(false)} onConfirm={confirmRsvp} />
+      <ConfirmDialog
+        visible={cancelOpen}
+        onClose={() => setCancelOpen(false)}
+        placement="bottom"
+        title="Cancel RSVP"
+        message="Are you sure you want to cancel your RSVP?"
+        cancelLabel="No, Keep It"
+        confirmLabel="Yes, Cancel"
+        confirmVariant="white"
+        onConfirm={() => {
+          haptic.medium();
+          cancelRsvp(event.id);
+          toast('RSVP cancelled', 'info');
+        }}
+      />
+      {locked ? (
+        <PasswordGate
+          password={event.password!}
+          onUnlock={() => unlockEvent(event.id)}
+          onCancel={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+        />
+      ) : null}
     </View>
   );
 }
@@ -330,4 +413,5 @@ const styles = StyleSheet.create({
   endedRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   priceRow: { flexDirection: 'row', alignItems: 'baseline', gap: 4 },
   cta: { paddingHorizontal: 36 },
+  rsvpCta: { paddingHorizontal: 44, minWidth: 130 },
 });

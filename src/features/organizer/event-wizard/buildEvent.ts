@@ -38,6 +38,8 @@ export function buildEvent(draft: EventDraft, org: Organization | undefined, sta
     attendeeAvatars: existing?.attendeeAvatars ?? [],
     ticketTypes: draft.ticketTypes,
     ticketGroups: draft.ticketGroups ?? existing?.ticketGroups,
+    invitedUserIds: draft.visibility === 'invite' ? draft.invitedUserIds : undefined,
+    rsvpCount: existing?.rsvpCount,
     doorSales: existing?.doorSales,
     validityEnabled: existing?.validityEnabled,
     visibility: draft.visibility,

@@ -1,0 +1,18 @@
+# O-H-01 … O-H-03: organizer tabs, dashboard tabs, Create sheet
+appId: com.nestevent.app
+name: Organizer home + Create sheet
+---
+- runFlow: subflows/signin_organizer.yaml
+- assertVisible: "Organizations"
+- assertVisible: "Team"
+- assertVisible: "Analytics"
+- assertVisible: "Social"
+- assertVisible: "Events"
+- assertVisible: "Tickets"
+- tapOn: "Create"
+- extendedWaitUntil:
+    visible: "Create verified event post"
+    timeout: 8000
+- assertVisible: "Post"
+- assertVisible: "Create Event"
+- assertVisible: "Create Organizer"

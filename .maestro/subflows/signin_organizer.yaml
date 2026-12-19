@@ -1,0 +1,10 @@
+appId: com.nestevent.app
+---
+- runFlow:
+    file: start_role.yaml
+    env:
+      ROLE: "I'm An Organizer"
+- tapOn: "Continue with Apple"
+- extendedWaitUntil:
+    visible: "Marketing Hub"
+    timeout: 20000

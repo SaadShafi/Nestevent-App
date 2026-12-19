@@ -1,0 +1,27 @@
+# O-W-03: Invite-Only → Invite Guests → Attendance Model
+appId: com.nestevent.app
+name: Organizer Invite-Only → Invite Guests
+---
+- runFlow: subflows/signin_organizer.yaml
+- runFlow:
+    file: subflows/open.yaml
+    env:
+      ROUTE: organizer/create-event/visibility
+- extendedWaitUntil:
+    visible: "Event Visibility"
+    timeout: 10000
+- tapOn:
+    rightOf: "Invite-Only"
+- tapOn: "Save & Continue"
+- extendedWaitUntil:
+    visible: "Invite Guests"
+    timeout: 8000
+- assertVisible: "Search By Name, Phone, Email"
+- tapOn:
+    text: "Invite"
+    index: 0
+- assertVisible: "Invited"
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible: "Attendance Model"
+    timeout: 8000

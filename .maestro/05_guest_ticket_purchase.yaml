@@ -1,0 +1,39 @@
+# G-D-04, G-T-01, G-T-02, G-T-04: View Event → Tickets → Cart → Additional Information
+appId: com.nestevent.app
+name: Guest ticket purchase (to Information step)
+---
+- runFlow: subflows/signin_guest.yaml
+- runFlow:
+    file: subflows/open.yaml
+    env:
+      ROUTE: event/ev_sunset
+- extendedWaitUntil:
+    visible: "Buy Ticket"
+    timeout: 15000
+- tapOn: "Buy Ticket"
+- extendedWaitUntil:
+    visible: "Ticket Types"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Door Price"
+- assertVisible: "Popular"
+- assertVisible: "Sold Out"
+- scrollUntilVisible:
+    element: "Tier 3 tickets will be unlocked once Door Price tickets are sold out."
+- assertVisible: "Locked"
+- scrollUntilVisible:
+    element: "General"
+    direction: UP
+- tapOn: "General"
+- extendedWaitUntil:
+    visible: "Order Summary"
+    timeout: 10000
+- assertVisible: "Tickets Quantity"
+- assertVisible: "Tax fee"
+- tapOn: "Add To Cart"
+- extendedWaitUntil:
+    visible: "Continue to Payment"
+    timeout: 10000
+- assertVisible: "Please provide the following information to complete your ticket purchase."
+- tapOn: "Continue to Payment"
+- assertVisible: "This question is required"

@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText, Button, Header, Icon, Input, Screen, Select, useToast } from '@/components/ui';
 import { formatCurrency } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
-import { TAX_RATE, useOrganizerStore } from '@/store';
+import { TAX_RATE, useEventsStore, useOrganizerStore } from '@/store';
 import { colors, radius } from '@/theme';
 
 import { PaymentBrandIcon, PaymentMethodSheet, PLATFORM_PAYMENT_METHODS } from '../../marketing/components/PaymentMethodSheet';
@@ -18,7 +18,7 @@ const STARTS = [
   { value: 'Schedule', label: 'Schedule' },
 ];
 
-/** Boost Event — optional paid boosting step before Review. */
+/** Boost Event — optional paid boosting step after Review publishes the event (Figma: Review → Boost → Event Submitted). */
 export function BoostStepScreen() {
   const router = useRouter();
   const toast = useToast();
@@ -60,12 +60,21 @@ export function BoostStepScreen() {
     addBoost({ eventId: draft.id, duration, budget: totals.amount, start });
     haptic.success();
     toast(`Boost of ${formatCurrency(totals.total, { decimals: 2 })} scheduled`, 'success');
-    router.push('/organizer/create-event/review');
+    const events = useEventsStore.getState();
+    const published = events.events.find((e) => e.id === draft.id);
+    if (published) events.upsertEvent({ ...published, boosted: true });
+    finishWizard();
   };
 
   const skip = () => {
     setDraft({ boost: null });
-    router.push('/organizer/create-event/review');
+    finishWizard();
+  };
+
+  /** The event is already saved by Review; clear the draft and show "Event Submitted". */
+  const finishWizard = () => {
+    useOrganizerStore.getState().resetDraft();
+    router.replace('/organizer/create-event/submitted');
   };
 
   return (

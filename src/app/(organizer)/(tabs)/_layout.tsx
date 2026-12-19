@@ -8,12 +8,13 @@ export default function OrganizerTabs() {
   const firstName = useAuthStore((s) => s.user.firstName);
   const unread = useChatStore((s) => s.conversations.reduce((n, c) => n + c.unread, 0));
 
-  // Organizers don't buy tickets, so there is no Tickets tab here.
+  // Figma Organizer nav: Home, Social, Events, Tickets, Messages, Profile (organizers can buy tickets too).
   const tabs = useMemo<TabConfig[]>(
     () => [
       { name: 'home', label: 'Home', icon: 'tabHome' },
       { name: 'social', label: 'Social', icon: 'tabSocial' },
       { name: 'events', label: 'Events', icon: 'tabCalendar' },
+      { name: 'tickets', label: 'Tickets', icon: 'tabTicket' },
       { name: 'inbox', label: 'Message', icon: 'message', badge: unread },
       { name: 'profile', label: 'Profile', icon: 'tabProfile' },
     ],
@@ -27,6 +28,7 @@ export default function OrganizerTabs() {
       <Tabs.Screen name="home" />
       <Tabs.Screen name="social" />
       <Tabs.Screen name="events" />
+      <Tabs.Screen name="tickets" />
       <Tabs.Screen name="inbox" />
       <Tabs.Screen name="profile" />
       {/* Search is no longer a tab: it opens from the Dashboard header search button via tabPath('search'). */}

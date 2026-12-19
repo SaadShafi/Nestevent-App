@@ -12,6 +12,7 @@ export * from './EmptyState';
 export * from './Header';
 export * from './Icon';
 export * from './IconButton';
+export * from './KeyboardAvoider';
 export * from './Input';
 export * from './ListRow';
 export * from './NestLogo';

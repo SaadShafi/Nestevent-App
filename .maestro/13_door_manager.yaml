@@ -1,0 +1,33 @@
+# O-D-01 … O-D-05: Team Invitation → Accept → Door Manager events → read-only event → Exit
+appId: com.nestevent.app
+name: Organizer Door Manager invitation
+---
+- runFlow: subflows/signin_organizer.yaml
+- runFlow:
+    file: subflows/open.yaml
+    env:
+      ROUTE: notifications
+- extendedWaitUntil:
+    visible: "Team Invitation"
+    timeout: 10000
+- tapOn: "Team Invitation"
+- extendedWaitUntil:
+    visible: "Accept Invite"
+    timeout: 8000
+- assertVisible: "Guest list · Scanner"
+- assertVisible: "Decline"
+- tapOn: "Accept Invite"
+- extendedWaitUntil:
+    visible: "Door Manager"
+    timeout: 10000
+- assertVisible: "Sunset Beach Social"
+- tapOn: "Sunset Beach Social"
+- extendedWaitUntil:
+    visible: "Ticket Scanner"
+    timeout: 8000
+- assertNotVisible: "Edit"
+- tapOn: "Go back"
+- tapOn: "Exit"
+- extendedWaitUntil:
+    notVisible: "Exit"
+    timeout: 8000

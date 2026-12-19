@@ -11,7 +11,7 @@ type ChatState = {
   messages: Message[];
   notifications: Notification[];
 
-  sendMessage: (conversationId: string, text: string, attachment?: Attachment) => void;
+  sendMessage: (conversationId: string, text: string, attachments?: Attachment[]) => void;
   markRead: (conversationId: string) => void;
   openConversationWith: (userId: string) => string;
   markAllNotificationsRead: () => void;
@@ -28,16 +28,10 @@ export const useChatStore = create<ChatState>()(
       messages: MESSAGES,
       notifications: NOTIFICATIONS,
 
-      sendMessage: (conversationId, text, attachment) => {
+      sendMessage: (conversationId, text, attachments = []) => {
         const now = new Date().toISOString();
-        const m: Message = { id: uid('m'), conversationId, senderId: 'me', text, at: now, read: true, attachment };
-        const preview = attachment
-          ? attachment.kind === 'image'
-            ? '📷 Photo'
-            : attachment.kind === 'video'
-              ? '🎥 Video'
-              : `📎 ${attachment.name ?? 'File'}`
-          : text;
+        const m: Message = { id: uid('m'), conversationId, senderId: 'me', text, at: now, read: true, attachments: attachments.length ? attachments : undefined };
+        const preview = text || attachmentsPreview(attachments);
         set((s) => ({
           messages: [...s.messages, m],
           conversations: s.conversations.map((c) => (c.id === conversationId ? { ...c, lastMessage: preview, lastAt: now } : c)),
@@ -73,3 +67,21 @@ export const useChatStore = create<ChatState>()(
     { name: 'nest.chat', storage: zustandStorage },
   ),
 );
+
+/** "📷 Photo" / "📷 3 Photos" / "🎥 Video" / "📎 report.pdf" — conversation list preview for attachments. */
+export function attachmentsPreview(list: Attachment[]) {
+  if (!list.length) return '';
+  const media = list.filter((a) => a.kind !== 'file');
+  if (media.length === list.length) {
+    const videos = media.filter((a) => a.kind === 'video').length;
+    if (media.length === 1) return videos ? '🎥 Video' : '📷 Photo';
+    return videos === media.length ? `🎥 ${media.length} Videos` : videos ? `📷 ${media.length} Media` : `📷 ${media.length} Photos`;
+  }
+  return list.length === 1 ? `📎 ${list[0]!.name ?? 'File'}` : `📎 ${list.length} Files`;
+}
+
+/** All attachments of a message, including the legacy single `attachment`. */
+export function messageAttachments(m: Message): Attachment[] {
+  if (m.attachments?.length) return m.attachments;
+  return m.attachment ? [m.attachment] : [];
+}

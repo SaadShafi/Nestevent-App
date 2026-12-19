@@ -3,12 +3,14 @@ import { useMemo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { AppText, Card, EmptyState, Header, Screen } from '@/components/ui';
+import { AppText, Button, Card, EmptyState, Header, Screen } from '@/components/ui';
 import type { Ticket } from '@/data/types';
 import { useEvent } from '@/hooks/useEvent';
 import { formatCurrency, formatEventDate } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { useTicketsStore } from '@/store';
+
+import { myOrderIdForEvent, REFUND_STATUS, refundState } from '../refund';
 import { colors, radius } from '@/theme';
 
 type Group = { name: string; qty: number; price: number; first: Ticket; pendingApproval: boolean };
@@ -27,6 +29,8 @@ function TicketOrderBody() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const event = useEvent(id);
   const myTickets = useTicketsStore((s) => s.myTickets);
+  const orderId = myOrderIdForEvent(myTickets, id ?? '');
+  const refund = refundState(useTicketsStore((s) => s.orders.find((o) => o.id === orderId)));
 
   const groups = useMemo<Group[]>(() => {
     const map = new Map<string, Group>();
@@ -43,7 +47,18 @@ function TicketOrderBody() {
   }, [myTickets, id, event]);
 
   return (
-    <Screen scroll>
+    <Screen
+      scroll
+      footer={
+        // Prototype: Ticket Order → Request Status once a refund has been requested.
+        refund && orderId ? (
+          <Button
+            title={`Request Status · ${REFUND_STATUS[refund].label}`}
+            variant="white"
+            onPress={() => router.push({ pathname: '/event/[id]/refund-status', params: { id: id!, order: orderId } })}
+          />
+        ) : undefined
+      }>
       <Header title="Ticket Order" left="close" />
       {groups.length === 0 ? (
         <EmptyState icon="ticket-outline" title="No tickets for this event" message="Tickets you buy will show up here." />

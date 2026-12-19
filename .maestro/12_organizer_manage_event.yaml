@@ -1,0 +1,31 @@
+# O-E-01 … O-E-03: View Event rows, Custom Checkout Fees, Checkout Questions
+appId: com.nestevent.app
+name: Organizer manage event
+---
+- runFlow: subflows/signin_organizer.yaml
+- runFlow:
+    file: subflows/open.yaml
+    env:
+      ROUTE: organizer/event/ev_sunset
+- extendedWaitUntil:
+    visible: "The Rolling Stones Live in Concert"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Custom Checkout Fees"
+- assertVisible: "Checkout Questions"
+- assertVisible: "Confirmation Message"
+- scrollUntilVisible:
+    element: "Door Sales (In-Person)"
+- tapOn: "Custom Checkout Fees"
+- extendedWaitUntil:
+    visible: "Facility Fee"
+    timeout: 8000
+- assertVisible: "Event Service Fee"
+- assertVisible: "Security Fee"
+- tapOn: "Go back"
+- tapOn: "Checkout Questions"
+- extendedWaitUntil:
+    visible: "Upload Your ID (18+)"
+    timeout: 8000
+- assertVisible: "Required"
+- assertVisible: "Optional"

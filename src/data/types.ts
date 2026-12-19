@@ -198,6 +198,10 @@ export type EventItem = {
   doorSales?: DoorSalesSettings;
   /** Ticket Validity switch — per-ticket validity rules are only enforced while on. */
   validityEnabled?: boolean;
+  /** RSVPs already taken on the guest list (excluding the current user's own RSVP). */
+  rsvpCount?: number;
+  /** Invite-Only events: users invited from "Invite Guests". */
+  invitedUserIds?: string[];
   visibility: EventVisibility;
   password?: string;
   attendance: AttendanceModel;
@@ -270,6 +274,9 @@ export type Order = {
   createdAt: string;
   status: 'paid' | 'refund_requested' | 'refunded' | 'declined';
   refundReason?: string;
+  /** Optional free text from "Add Details" on Request Refund. */
+  refundDetails?: string;
+  refundRequestedAt?: string;
   /** Service + custom fees charged on top of the subtotal. */
   fees?: number;
   /** Checkout question id → answer (text, selected option(s) or uploaded file name). */
@@ -351,7 +358,10 @@ export type Message = {
   text: string;
   at: string;
   read: boolean;
+  /** @deprecated Single attachment of older messages; read through `messageAttachments()`. */
   attachment?: Attachment;
+  /** Photos / videos / files sent together (shown as a WhatsApp-style group). */
+  attachments?: Attachment[];
 };
 
 export type Notification = {
@@ -360,6 +370,21 @@ export type Notification = {
   body: string;
   at: string;
   read: boolean;
+};
+
+/** A guest's RSVP to an RSVP event (Confirm RSVP sheet). */
+export type RsvpEntry = { email: string; phone: string; marketingOptIn: boolean; at: string };
+
+/** Invitation to join another organizer's team (Figma "Team Invitation"). */
+export type TeamInvite = {
+  id: string;
+  inviterName: string;
+  organizationId: string;
+  role: 'Door Manager' | 'Event Manager';
+  /** Events the invitee manages at the door once accepted. */
+  eventIds: string[];
+  at: string;
+  status: 'pending' | 'accepted' | 'declined';
 };
 
 export type TeamMember = {

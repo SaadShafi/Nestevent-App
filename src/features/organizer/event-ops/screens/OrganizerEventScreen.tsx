@@ -42,6 +42,8 @@ export function OrganizerEventScreen() {
   const upsertEvent = useEventsStore((s) => s.upsertEvent);
   const deleteEvent = useEventsStore((s) => s.deleteEvent);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmPublish, setConfirmPublish] = useState(false);
+  const setEventStatus = useEventsStore((s) => s.setEventStatus);
   const [addTicketOpen, setAddTicketOpen] = useState(false);
 
   if (!event) {
@@ -90,9 +92,12 @@ export function OrganizerEventScreen() {
         onToggleAttendees={(v) => upsertEvent({ ...event, showAttendeesPublic: v })}
         onEditTicket={editTicket}
         footer={
-          <View style={styles.footer}>
-            <Button title="Delete" variant="danger" style={styles.flex} onPress={() => setConfirmDelete(true)} />
-            <Button title="Edit" variant="white" style={styles.flex} onPress={edit} />
+          <View style={styles.footerCol}>
+            {event.status === 'draft' ? <Button title="Publish event" onPress={() => setConfirmPublish(true)} /> : null}
+            <View style={styles.footer}>
+              <Button title="Delete" variant="danger" style={styles.flex} onPress={() => setConfirmDelete(true)} />
+              <Button title="Edit" variant="white" style={styles.flex} onPress={edit} />
+            </View>
           </View>
         }>
         <Button
@@ -117,6 +122,25 @@ export function OrganizerEventScreen() {
       />
 
       <ConfirmDialog
+        visible={confirmPublish}
+        onClose={() => setConfirmPublish(false)}
+        title="Publish event?"
+        message={`"${event.title}" will go live and guests can find it.`}
+        icon={<Icon name="rocket-outline" size={34} color={colors.primary} />}
+        confirmLabel="Publish"
+        onConfirm={() => {
+          if (event.attendance === 'ticketed' && !event.ticketTypes.some((t) => t.enabled)) {
+            haptic.error();
+            toast('Add at least one ticket type before publishing', 'error');
+            return;
+          }
+          haptic.success();
+          setEventStatus(event.id, 'live');
+          toast('Event published', 'success');
+        }}
+      />
+
+      <ConfirmDialog
         visible={confirmDelete}
         onClose={() => setConfirmDelete(false)}
         title="Delete event?"
@@ -135,6 +159,7 @@ export default OrganizerEventScreen;
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   footer: { flexDirection: 'row', gap: 12 },
+  footerCol: { gap: 12 },
   sectionTitle: { marginTop: 12, marginBottom: 10 },
   addTicket: { marginTop: 4, marginBottom: 8 },
 });

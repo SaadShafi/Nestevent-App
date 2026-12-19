@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
 import { ORDERS, ORGANIZER_TICKETS, TICKETS } from '@/data/mock';
-import type { Order, Ticket } from '@/data/types';
+import type { Order, RsvpEntry, Ticket } from '@/data/types';
 import { zustandStorage } from '@/lib/storage';
 import { ticketValidity, validityState, validityWindow } from '@/lib/ticketing';
 import { useEventsStore } from './events.store';
@@ -38,7 +38,19 @@ type TicketsState = {
     payment: 'cash' | 'card';
   }) => Ticket[];
   resolveRefund: (orderId: string, action: 'approve' | 'decline') => void;
-  requestRefund: (orderId: string, reason: string) => void;
+  /**
+   * Guest "Request Refund": marks the order Under Review. Tickets bought before orders were stored
+   * (mock data) get an order rebuilt from their tickets. Returns the updated order.
+   */
+  requestRefund: (orderId: string, reason: string, details?: string) => Order | undefined;
+
+  /** Event id → the current user's RSVP (RSVP events). */
+  rsvps: Record<string, RsvpEntry>;
+  rsvp: (eventId: string, entry: Omit<RsvpEntry, 'at'>) => void;
+  cancelRsvp: (eventId: string) => void;
+  /** Password-protected events the user has unlocked with the event password. */
+  unlockedEvents: string[];
+  unlockEvent: (eventId: string) => void;
 };
 
 export const useTicketsStore = create<TicketsState>()(
@@ -179,10 +191,43 @@ export const useTicketsStore = create<TicketsState>()(
         set((s) => ({
           orders: s.orders.map((o) => (o.id === orderId ? { ...o, status: action === 'approve' ? 'refunded' : 'declined' } : o)),
         })),
-      requestRefund: (orderId, reason) =>
-        set((s) => ({
-          orders: s.orders.map((o) => (o.id === orderId ? { ...o, status: 'refund_requested', refundReason: reason } : o)),
-        })),
+      requestRefund: (orderId, reason, details) => {
+        const s = get();
+        const at = new Date().toISOString();
+        let order = s.orders.find((o) => o.id === orderId);
+        if (!order) {
+          const tickets = s.myTickets.filter((t) => t.orderId === orderId);
+          if (!tickets.length) return undefined;
+          const total = +tickets.reduce((n, t) => n + t.cost, 0).toFixed(2);
+          order = {
+            id: orderId,
+            eventId: tickets[0]!.eventId,
+            buyerId: 'me',
+            buyerName: tickets[0]!.holderName,
+            buyerAvatar: tickets[0]!.holderAvatar ?? '',
+            lines: tickets.map((t) => ({ ticketTypeId: t.ticketTypeId, ticketTypeName: t.ticketTypeName, qty: t.qty, price: t.qty ? +(t.cost / t.qty).toFixed(2) : 0 })),
+            subtotal: total,
+            tax: 0,
+            total,
+            createdAt: tickets[0]!.purchasedAt,
+            status: 'paid',
+            ticketIds: tickets.map((t) => t.id),
+          };
+        }
+        const updated: Order = { ...order, status: 'refund_requested', refundReason: reason, refundDetails: details || undefined, refundRequestedAt: at };
+        set((st) => ({ orders: st.orders.some((o) => o.id === orderId) ? st.orders.map((o) => (o.id === orderId ? updated : o)) : [updated, ...st.orders] }));
+        return updated;
+      },
+
+      rsvps: {},
+      rsvp: (eventId, entry) => set((s) => ({ rsvps: { ...s.rsvps, [eventId]: { ...entry, at: new Date().toISOString() } } })),
+      cancelRsvp: (eventId) =>
+        set((s) => {
+          const { [eventId]: _removed, ...rest } = s.rsvps;
+          return { rsvps: rest };
+        }),
+      unlockedEvents: [],
+      unlockEvent: (eventId) => set((s) => ({ unlockedEvents: s.unlockedEvents.includes(eventId) ? s.unlockedEvents : [...s.unlockedEvents, eventId] })),
     }),
     { name: 'nest.tickets', storage: zustandStorage },
   ),

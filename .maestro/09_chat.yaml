@@ -1,0 +1,17 @@
+# G-C-01, G-C-02: chat header and sending a message
+appId: com.nestevent.app
+name: Chat
+---
+- runFlow: subflows/signin_guest.yaml
+- tapOn: "Message"
+- extendedWaitUntil:
+    visible: "David Martinez"
+    timeout: 10000
+- tapOn: "David Martinez"
+- extendedWaitUntil:
+    visible: "Tap to view profile"
+    timeout: 8000
+- tapOn: "Type a message ..."
+- inputText: "Hello from Maestro"
+- tapOn: "Send"
+- assertVisible: "Hello from Maestro"

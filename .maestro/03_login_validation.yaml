@@ -1,0 +1,18 @@
+# A-06: login form validation
+appId: com.nestevent.app
+name: Login validation
+---
+- runFlow:
+    file: subflows/start_role.yaml
+    env:
+      ROLE: "I'm here to Explore Event"
+- tapOn: "Login or Sign Up"
+- tapOn:
+    text: "Skip"
+    optional: true
+- extendedWaitUntil:
+    visible: "Enter your email and password to log in"
+    timeout: 15000
+- tapOn: "Sign in"
+- assertVisible: "Enter a valid email address"
+- assertVisible: "Password is required"

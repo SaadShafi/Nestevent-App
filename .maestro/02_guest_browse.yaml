@@ -1,0 +1,24 @@
+# A-03: browse without an account; buying asks to sign in
+appId: com.nestevent.app
+name: Guest browse mode
+---
+- runFlow:
+    file: subflows/start_role.yaml
+    env:
+      ROLE: "I'm here to Explore Event"
+- tapOn: "Browse Event"
+- extendedWaitUntil:
+    visible: "Explore Event"
+    timeout: 20000
+- assertVisible: "Browse Mode.*"
+- runFlow:
+    file: subflows/open.yaml
+    env:
+      ROUTE: event/ev_sunset
+- extendedWaitUntil:
+    visible: "Buy Ticket"
+    timeout: 15000
+- tapOn: "Buy Ticket"
+- extendedWaitUntil:
+    visible: "Enter your email and password to log in"
+    timeout: 10000

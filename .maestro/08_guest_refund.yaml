@@ -1,0 +1,32 @@
+# G-M-01, G-F-01, G-F-03 … G-F-05: Request Refund → Review → Sent → Ticket Order
+appId: com.nestevent.app
+name: Guest refund request
+---
+- runFlow: subflows/signin_guest.yaml
+- tapOn: "Tickets"
+- extendedWaitUntil:
+    visible: "The Rolling Stones Live in Concert"
+    timeout: 10000
+- tapOn: "The Rolling Stones Live in Concert"
+- extendedWaitUntil:
+    visible: "Request Refund"
+    timeout: 10000
+- tapOn: "Request Refund"
+- extendedWaitUntil:
+    visible: "Why are you requesting a refund?"
+    timeout: 8000
+- assertVisible: "Event was cancelled"
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible: "Refund Request Details"
+    timeout: 8000
+- tapOn: "Submit Refund Request"
+- extendedWaitUntil:
+    visible: "Refund Request Sent!"
+    timeout: 8000
+- assertVisible: "Under Review"
+- assertVisible: "EVT-.*"
+- tapOn: "Back to my Tickets"
+- extendedWaitUntil:
+    visible: "Request Status · Under Review"
+    timeout: 10000

@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { formatBytes } from '@/components/AttachmentPicker';
 import { AppText, Icon } from '@/components/ui';
@@ -9,48 +9,70 @@ import { haptic } from '@/lib/haptics';
 import { colors, fonts, radius } from '@/theme';
 
 type Props = {
-  onSend: (text: string, attachment?: Attachment) => void;
+  onSend: (text: string, attachments: Attachment[]) => void;
   onAttach: () => void;
-  /** Attachment staged for the next message (shown as a preview chip above the input). */
-  pending?: Attachment | null;
-  onClearPending?: () => void;
+  /** Attachments staged for the next message (thumbnail strip above the input). */
+  pending?: Attachment[];
+  onRemovePending?: (index: number) => void;
+  /** "+ Add more": pick more photos / videos into the staged set (hidden once the limit is reached). */
+  onAddMore?: () => void;
+  canAddMore?: boolean;
   bottomInset?: number;
 };
 
-/** Pill "Type a message ..." input with emoji + attach icons, a staged-attachment preview and an orange send button. */
-export function ChatInput({ onSend, onAttach, pending, onClearPending, bottomInset = 0 }: Props) {
+/** Pill "Type a message ..." input with emoji + attach icons, a strip of staged attachments and an orange send button. */
+export function ChatInput({ onSend, onAttach, pending = [], onRemovePending, onAddMore, canAddMore = true, bottomInset = 0 }: Props) {
   const [text, setText] = useState('');
-  const canSend = text.trim().length > 0 || !!pending;
+  const canSend = text.trim().length > 0 || pending.length > 0;
 
   const send = () => {
     if (!canSend) return;
     haptic.light();
-    onSend(text.trim(), pending ?? undefined);
+    onSend(text.trim(), pending);
     setText('');
   };
 
   return (
     <View style={[styles.wrap, { paddingBottom: Math.max(bottomInset, 12) }]}>
-      {pending ? (
+      {pending.length ? (
         <View style={styles.pending}>
-          {pending.kind === 'file' ? (
-            <View style={styles.pendingFileIcon}>
-              <Icon name="document-text" size={18} color={colors.white} />
-            </View>
-          ) : (
-            <Image source={{ uri: pending.uri }} style={styles.pendingThumb} contentFit="cover" />
-          )}
-          <View style={styles.flex}>
-            <AppText variant="label" numberOfLines={1}>
-              {pending.name ?? (pending.kind === 'video' ? 'Video' : 'Photo')}
+          <View style={styles.pendingHead}>
+            <AppText variant="caption" secondary>
+              {pending.length === 1 ? (pending[0]!.kind === 'file' ? formatBytes(pending[0]!.size) || '1 file' : '1 item') : `${pending.length} items`}
             </AppText>
-            <AppText variant="caption" secondary numberOfLines={1}>
-              {[pending.kind === 'file' ? pending.mimeType : pending.kind, formatBytes(pending.size)].filter(Boolean).join(' · ')}
-            </AppText>
+            {onAddMore && canAddMore ? (
+              <Pressable onPress={onAddMore} hitSlop={8} accessibilityRole="button" accessibilityLabel="Add more photos or videos" style={styles.addMore}>
+                <Icon name="add" size={16} color={colors.primary} />
+                <AppText variant="label" color={colors.primary}>
+                  Add more
+                </AppText>
+              </Pressable>
+            ) : null}
           </View>
-          <Pressable onPress={onClearPending} hitSlop={8} accessibilityLabel="Remove attachment">
-            <Icon name="close-circle" size={22} color={colors.textSecondary} />
-          </Pressable>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.strip} keyboardShouldPersistTaps="handled">
+            {pending.map((a, i) => (
+              <View key={`${a.uri}-${i}`} style={styles.thumbWrap}>
+                {a.kind === 'file' ? (
+                  <View style={[styles.thumb, styles.fileThumb]}>
+                    <Icon name="document-text" size={20} color={colors.white} />
+                    <AppText variant="caption" numberOfLines={1} style={styles.fileName}>
+                      {a.name ?? 'File'}
+                    </AppText>
+                  </View>
+                ) : (
+                  <Image source={{ uri: a.uri }} style={styles.thumb} contentFit="cover" />
+                )}
+                {a.kind === 'video' ? (
+                  <View style={styles.videoBadge}>
+                    <Icon name="videocam" size={12} color={colors.white} />
+                  </View>
+                ) : null}
+                <Pressable onPress={() => onRemovePending?.(i)} hitSlop={8} style={styles.remove} accessibilityLabel={`Remove ${a.name ?? 'attachment'}`}>
+                  <Icon name="close" size={12} color={colors.white} />
+                </Pressable>
+              </View>
+            ))}
+          </ScrollView>
         </View>
       ) : null}
       <View style={styles.row}>
@@ -104,7 +126,14 @@ const styles = StyleSheet.create({
   send: { width: 54, height: 54, borderRadius: 27, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   sendDisabled: { opacity: 0.6 },
   pressed: { opacity: 0.8 },
-  pending: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.surface, borderRadius: radius.md, padding: 8 },
-  pendingThumb: { width: 44, height: 44, borderRadius: 8 },
-  pendingFileIcon: { width: 44, height: 44, borderRadius: 8, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  pending: { backgroundColor: colors.surface, borderRadius: radius.md, paddingVertical: 8, gap: 6 },
+  strip: { gap: 8, paddingHorizontal: 8 },
+  thumbWrap: { paddingTop: 6, paddingRight: 6 },
+  thumb: { width: 60, height: 60, borderRadius: 10, backgroundColor: colors.surfaceHigh },
+  fileThumb: { backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4, gap: 2 },
+  fileName: { color: colors.white, fontSize: 9, lineHeight: 11 },
+  videoBadge: { position: 'absolute', left: 4, bottom: 4, backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: 6, padding: 3 },
+  remove: { position: 'absolute', top: 0, right: 0, width: 20, height: 20, borderRadius: 10, backgroundColor: colors.black, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  pendingHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 10 },
+  addMore: { flexDirection: 'row', alignItems: 'center', gap: 2 },
 });

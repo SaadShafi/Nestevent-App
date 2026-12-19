@@ -1,8 +1,8 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
-import { BANK_ACCOUNTS, BOOSTS, PROMO_CODES, SMS_BLASTS, TEAM, TRACKING_LINKS, TRANSACTIONS } from '@/data/mock';
-import type { BankAccount, Boost, CheckoutSettings, PromoCode, SmsBlast, TeamMember, TicketGroup, TrackingLink, Transaction } from '@/data/types';
+import { BANK_ACCOUNTS, BOOSTS, PROMO_CODES, SMS_BLASTS, TEAM, TEAM_INVITES, TRACKING_LINKS, TRANSACTIONS } from '@/data/mock';
+import type { BankAccount, Boost, CheckoutSettings, PromoCode, SmsBlast, TeamInvite, TeamMember, TicketGroup, TrackingLink, Transaction } from '@/data/types';
 import { uid } from '@/lib/format';
 import { zustandStorage } from '@/lib/storage';
 
@@ -30,6 +30,8 @@ export type EventDraft = {
   attendance: 'ticketed' | 'rsvp';
   ticketTypes: import('@/data/types').TicketType[];
   ticketGroups: TicketGroup[];
+  /** Invite-Only events: users picked on Invite Guests. */
+  invitedUserIds: string[];
   guestList: { enabled: boolean; capacity: string; eligibility: string; contactCapture: string; marketingConsent: string };
   boost: { duration: string; budget: string; start: string } | null;
   showAttendeesPublic: boolean;
@@ -61,6 +63,7 @@ export const emptyDraft = (): EventDraft => ({
   attendance: 'ticketed',
   ticketTypes: [],
   ticketGroups: [],
+  invitedUserIds: [],
   guestList: {
     enabled: true,
     capacity: '75',
@@ -83,6 +86,12 @@ type OrganizerState = {
   transactions: Transaction[];
   walletBalance: number;
   draft: EventDraft;
+  /** Invitations to join other organizers' teams (Notifications → Team Invitation). */
+  teamInvites: TeamInvite[];
+  /** Door Manager mode: Home / Events show only the events this user scans tickets for. */
+  doorMode: boolean;
+  respondToInvite: (id: string, accept: boolean) => void;
+  setDoorMode: (on: boolean) => void;
 
   setDraft: (patch: Partial<EventDraft>) => void;
   resetDraft: () => void;
@@ -123,6 +132,14 @@ export const useOrganizerStore = create<OrganizerState>()(
       transactions: TRANSACTIONS,
       walletBalance: 24554.96,
       draft: emptyDraft(),
+      teamInvites: TEAM_INVITES,
+      doorMode: false,
+      respondToInvite: (id, accept) =>
+        set((s) => ({
+          teamInvites: s.teamInvites.map((i) => (i.id === id ? { ...i, status: accept ? 'accepted' : 'declined' } : i)),
+          doorMode: accept ? true : s.doorMode,
+        })),
+      setDoorMode: (on) => set({ doorMode: on }),
 
       setDraft: (patch) => set((s) => ({ draft: { ...s.draft, ...patch } })),
       resetDraft: () => set({ draft: emptyDraft() }),
@@ -152,6 +169,7 @@ export const useOrganizerStore = create<OrganizerState>()(
             attendance: e.attendance,
             ticketTypes: e.ticketTypes,
             ticketGroups: e.ticketGroups ?? [],
+            invitedUserIds: e.invitedUserIds ?? [],
             guestList: { ...e.guestList, capacity: String(e.guestList.capacity) },
             showAttendeesPublic: e.showAttendeesPublic,
             checkout: e.checkout ?? emptyCheckout(),
@@ -235,7 +253,7 @@ export const useOrganizerStore = create<OrganizerState>()(
     {
       name: 'nest.organizer',
       storage: zustandStorage,
-      version: 2,
+      version: 3,
       // v1: tracking links became event-scoped {name, source}; the draft gained checkout settings.
       // v2: the draft gained event-level ticket groups.
       migrate: (persisted, version) => {
@@ -245,8 +263,19 @@ export const useOrganizerStore = create<OrganizerState>()(
           s.draft = { ...emptyDraft(), ...s.draft, checkout: s.draft?.checkout ?? emptyCheckout() };
         }
         if (version < 2 && s?.draft) s.draft = { ...s.draft, ticketGroups: s.draft.ticketGroups ?? [] };
+        // v3: invited guests on the draft; team invitations + Door Manager mode.
+        if (version < 3 && s) {
+          if (s.draft) s.draft = { ...s.draft, invitedUserIds: s.draft.invitedUserIds ?? [] };
+          s.teamInvites = s.teamInvites ?? TEAM_INVITES;
+          s.doorMode = s.doorMode ?? false;
+        }
         return s;
       },
     },
   ),
 );
+
+/** Event ids the user manages at the door (accepted Door Manager invitations). */
+export function doorEventIds(invites: TeamInvite[]) {
+  return [...new Set(invites.filter((i) => i.status === 'accepted' && i.role === 'Door Manager').flatMap((i) => i.eventIds))];
+}

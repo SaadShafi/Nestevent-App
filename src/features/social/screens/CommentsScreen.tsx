@@ -1,9 +1,9 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AppText, IconButton, Screen } from '@/components/ui';
+import { AppText, IconButton, KeyboardAvoider, Screen } from '@/components/ui';
 import type { Comment } from '@/data/types';
 import { formatCompact } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
@@ -35,7 +35,7 @@ export function CommentsScreen() {
 
   return (
     <Screen padded={false} glow>
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <KeyboardAvoider style={styles.flex} bottomOffset={Math.max(insets.bottom, 12) - 12}>
         <View style={styles.header}>
           <IconButton name="chevron-back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} accessibilityLabel="Go back" />
           <AppText variant="h3" center style={styles.title}>
@@ -64,7 +64,7 @@ export function CommentsScreen() {
           onSend={send}
           bottomInset={insets.bottom}
         />
-      </KeyboardAvoidingView>
+      </KeyboardAvoider>
       <SortMenu visible={sortOpen} value={sort} onClose={() => setSortOpen(false)} onChange={setSort} />
     </Screen>
   );

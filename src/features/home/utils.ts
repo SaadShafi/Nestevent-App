@@ -9,8 +9,8 @@ export type TabName = 'home' | 'search' | 'social' | 'tickets' | 'profile' | 'ev
 export function tabPath(tab: TabName): string {
   const role = useAuthStore.getState().role;
   const group = role === 'organizer' ? '(organizer)' : '(guest)';
-  // The guest group has no "events" tab and the organizer group has no "tickets" tab — fall back to home.
-  const missing = role === 'organizer' ? tab === 'tickets' : tab === 'events';
+  // The guest group has no "events" tab — fall back to home.
+  const missing = role !== 'organizer' && tab === 'events';
   const name = missing ? 'home' : tab;
   return `/${group}/(tabs)/${name}`;
 }

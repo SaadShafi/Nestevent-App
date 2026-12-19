@@ -1,0 +1,16 @@
+# A-01, A-02, A-04: splash → Select Role → onboarding → social sign-in → guest Home
+appId: com.nestevent.app
+name: Guest onboarding + sign-in
+---
+- runFlow:
+    file: subflows/start_role.yaml
+    env:
+      ROLE: "I'm here to Explore Event"
+- assertVisible: "Continue with Google"
+- assertVisible: "Login or Sign Up"
+- assertVisible: "Browse Event"
+- tapOn: "Continue with Apple"
+- extendedWaitUntil:
+    visible: "Explore Event"
+    timeout: 20000
+- assertVisible: "Top Organizer Event"

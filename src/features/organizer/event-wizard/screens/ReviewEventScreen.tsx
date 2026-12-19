@@ -1,18 +1,23 @@
 import { useRouter } from 'expo-router';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { AppText, Button, ListRow, useToast } from '@/components/ui';
+import { AppText, Button, ConfirmDialog, Icon, ListRow, useToast } from '@/components/ui';
 import type { EventStatus, TicketType } from '@/data/types';
 import { useMyOrganizations } from '@/features/organizer/hooks';
 import { haptic } from '@/lib/haptics';
 import { feeSummary, isFeeEnabled, isRuleActive } from '@/lib/ticketing';
 import { useEventsStore, useOrganizerStore } from '@/store';
+import { colors } from '@/theme';
 
 import { EventOverview } from '../../event-ops/components/EventOverview';
 import { buildEvent } from '../buildEvent';
 
-/** Review Event — final wizard step; previews the event exactly like the guest details page. */
+/**
+ * Review Event — previews the event like the guest details page. Figma order: Review → Boost → Event Submitted.
+ * Publishing a new (or draft) event asks for confirmation, saves it, then offers Boost; editing a published
+ * event saves straight to "Event Updated"; Save draft goes to Event Submitted without boosting.
+ */
 export function ReviewEventScreen() {
   const router = useRouter();
   const toast = useToast();
@@ -28,9 +33,13 @@ export function ReviewEventScreen() {
     () => organizations.find((o) => o.id === draft.organizationId) ?? myOrgs[0],
     [organizations, draft.organizationId, myOrgs],
   );
+  const [confirmPublish, setConfirmPublish] = useState(false);
+  // Editing an event that is already live / past: no boost step, the success screen says "Event Updated".
+  const isUpdate = !!existing && existing.status !== 'draft';
+
   const preview = useMemo(() => buildEvent(draft, org, existing?.status ?? 'draft', existing), [draft, org, existing]);
 
-  const submit = (status: EventStatus) => {
+  const validate = (status: EventStatus) => {
     if (!draft.name.trim()) {
       haptic.error();
       toast('Give your event a name first', 'error');
@@ -40,14 +49,29 @@ export function ReviewEventScreen() {
       haptic.error();
       toast('Add at least one ticket type before publishing', 'error');
       router.push('/organizer/create-event/ticket-types');
-      return;
+      return false;
     }
+    return true;
+  };
+
+  const askPublish = () => {
+    if (validate('live')) setConfirmPublish(true);
+  };
+
+  const submit = (status: EventStatus) => {
+    if (!validate(status)) return;
     const finalStatus: EventStatus = status === 'live' && existing?.status === 'past' ? 'past' : status;
     upsertEvent(buildEvent(draft, org, finalStatus, existing));
-    resetDraft();
     haptic.success();
-    toast(status === 'draft' ? 'Draft saved' : 'Event published', 'success');
-    router.replace('/organizer/create-event/submitted');
+    if (status === 'live' && !isUpdate) {
+      // Keep the draft: the Boost step attaches the boost to this event, then resets it.
+      toast('Event published', 'success');
+      router.push('/organizer/create-event/boost');
+      return;
+    }
+    resetDraft();
+    toast(status === 'draft' ? 'Draft saved' : 'Event updated', 'success');
+    router.replace({ pathname: '/organizer/create-event/submitted', params: isUpdate && status === 'live' ? { mode: 'updated' } : {} });
   };
 
   const editTicket = (tt: TicketType) => router.push({ pathname: '/organizer/create-event/ticket-type', params: { id: tt.id } });
@@ -71,7 +95,7 @@ export function ReviewEventScreen() {
       footer={
         <View style={styles.footer}>
           <Button title="Save draft" variant="white" style={styles.flex} onPress={() => submit('draft')} />
-          <Button title="Publish event" style={styles.flex} onPress={() => submit('live')} />
+          <Button title={isUpdate ? 'Save changes' : 'Publish event'} style={styles.flex} onPress={isUpdate ? () => submit('live') : askPublish} />
         </View>
       }>
       {draft.attendance === 'ticketed' ? (
@@ -110,6 +134,15 @@ export function ReviewEventScreen() {
           />
         </>
       ) : null}
+      <ConfirmDialog
+        visible={confirmPublish}
+        onClose={() => setConfirmPublish(false)}
+        title="Publish event?"
+        message={`"${draft.name.trim() || 'Your event'}" will go live and guests can find it${draft.attendance === 'ticketed' ? ' and buy tickets' : ''}.`}
+        icon={<Icon name="rocket-outline" size={34} color={colors.primary} />}
+        confirmLabel="Publish"
+        onConfirm={() => submit('live')}
+      />
     </EventOverview>
   );
 }

@@ -12,6 +12,8 @@ import { isEventPast, isEventUpcoming } from '@/lib/eventStatus';
 import { useAuthStore, useOrganizerStore } from '@/store';
 import { colors } from '@/theme';
 
+import { DoorManagerEvents } from '../../door-manager/components/DoorManagerEvents';
+
 type Tab = 'upcoming' | 'draft' | 'past';
 
 const TABS: { key: Tab; label: string }[] = [
@@ -38,6 +40,7 @@ export function MyEventsScreen() {
   const router = useRouter();
   const locationLabel = useAuthStore((s) => s.locationLabel);
   const resetDraft = useOrganizerStore((s) => s.resetDraft);
+  const doorMode = useOrganizerStore((s) => s.doorMode);
   const events = useMyEvents();
   const [tab, setTab] = useState<Tab>('upcoming');
   const [locationOpen, setLocationOpen] = useState(false);
@@ -68,11 +71,16 @@ export function MyEventsScreen() {
           </View>
         </Pressable>
         <View style={styles.actions}>
-          <IconButton name="add" iconSize={24} onPress={createEvent} accessibilityLabel="Create event" />
+          {doorMode ? null : <IconButton name="add" iconSize={24} onPress={createEvent} accessibilityLabel="Create event" />}
           <IconButton name="chatbubble-ellipses-outline" onPress={() => router.navigate(inboxPath() as never)} accessibilityLabel="Messages" />
         </View>
       </View>
 
+      {doorMode ? (
+        // Accepted Team Invitation: only the assigned events, each opening View Event - Door Manager.
+        <DoorManagerEvents />
+      ) : (
+        <>
       <SegmentTabs items={TABS} value={tab} onChange={setTab} style={styles.tabs} />
 
       {rows.length === 0 ? (
@@ -82,6 +90,8 @@ export function MyEventsScreen() {
         </View>
       ) : (
         rows.map((e) => <EventCard key={e.id} event={e} favoritable={false} onPress={() => router.push(`/organizer/event/${e.id}`)} />)
+      )}
+        </>
       )}
 
       <LocationSheet visible={locationOpen} onClose={() => setLocationOpen(false)} />

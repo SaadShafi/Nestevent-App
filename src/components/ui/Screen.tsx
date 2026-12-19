@@ -9,10 +9,14 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import { KeyboardAvoidingView, KeyboardAwareScrollView, KeyboardStickyView } from 'react-native-keyboard-controller';
+import { KeyboardAwareScrollView, KeyboardStickyView, useReanimatedFocusedInput } from 'react-native-keyboard-controller';
+import { useAnimatedReaction } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets, type Edge } from 'react-native-safe-area-context';
 
 import { colors, layout } from '@/theme';
+
+import { KeyboardAvoider } from './KeyboardAvoider';
 
 type ScreenProps = {
   children: ReactNode;
@@ -61,13 +65,24 @@ export function Screen({
   const [footerHeight, setFooterHeight] = useState(0);
   const footerPadBottom = Math.max(insets.bottom, 12);
 
+  // KeyboardAwareScrollView keeps the *caret* clear of the keyboard. In a tall multiline field the caret sits at the
+  // top, so the rest of the field (and its counter) could end up under the sticky footer: add the field's extra height.
+  const { input: focusedInput } = useReanimatedFocusedInput();
+  const [focusExtra, setFocusExtra] = useState(0);
+  useAnimatedReaction(
+    () => focusedInput.value?.layout.height ?? 0,
+    (h, prev) => {
+      if (h !== prev) scheduleOnRN(setFocusExtra, Math.max(0, h - 48));
+    },
+  );
+
   const ScrollComponent = keyboard ? KeyboardAwareScrollView : ScrollView;
   const inner = scroll ? (
     <ScrollComponent
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
       contentInsetAdjustmentBehavior="never"
-      {...(keyboard ? { bottomOffset: (footer ? footerHeight : 0) + 48 } : null)}
+      {...(keyboard ? { bottomOffset: (footer ? footerHeight : 0) + 48 + focusExtra } : null)}
       {...scrollProps}
       contentContainerStyle={[
         padded && styles.padded,
@@ -97,11 +112,13 @@ export function Screen({
       ) : null}
     </>
   ) : keyboard ? (
-    <KeyboardAvoidingView style={styles.flex} behavior="padding">
+    // Non-scroll screens: lift everything by the keyboard height, minus the bottom safe-area padding already under
+    // the content and the footer's extra padding beyond its 12pt gap (so the CTA ends 12pt above the keyboard).
+    <KeyboardAvoider style={styles.flex} bottomOffset={padBottom + (footer ? footerPadBottom - 12 : 0)}>
       {header}
       {inner}
       {footer ? <View style={[styles.footer, { paddingBottom: footerPadBottom }]}>{footer}</View> : null}
-    </KeyboardAvoidingView>
+    </KeyboardAvoider>
   ) : (
     <>
       {header}
