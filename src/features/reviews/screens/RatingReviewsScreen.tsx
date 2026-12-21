@@ -1,20 +1,23 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
+import { API_ENABLED } from '@/api';
+import { reviewGateMessage } from '@/api/ext/social';
 import { AppText, Avatar, Button, EmptyState, Header, Icon, Screen } from '@/components/ui';
-import { findUser } from '@/data/mock';
+import { useUser } from '@/features/social/api';
 import type { Review } from '@/data/types';
 import { useEvent } from '@/hooks/useEvent';
 import { timeAgo } from '@/lib/format';
 import { colors, fonts, radius } from '@/theme';
 
 import { StarRating } from '../components/StarRating';
-import { RATING_LABELS, averageRating, useCanReview, useEventReviews, useMyReview } from '../utils';
+import { RATING_LABELS, averageRating, useCanReview, useEventReviews, useEventReviewsSync, useMyReview, useReviewGate, useReviewSummary } from '../utils';
 
 const AVATAR = 36;
 
 function ReviewCard({ review }: { review: Review }) {
-  const author = review.anonymous ? null : findUser(review.authorId);
+  const user = useUser(review.authorId || undefined);
+  const author = review.anonymous || !review.authorId ? null : user;
   return (
     <View style={styles.reviewCard}>
       <View style={styles.reviewHead}>
@@ -59,6 +62,9 @@ export function RatingReviewsScreen() {
   const reviews = useEventReviews(id);
   const canReview = useCanReview(id);
   const mine = useMyReview(id);
+  const { gate } = useReviewGate(id);
+  const sync = useEventReviewsSync(id);
+  const summary = useReviewSummary(id);
 
   if (!event) {
     return (
@@ -69,8 +75,10 @@ export function RatingReviewsScreen() {
     );
   }
 
-  const avg = averageRating(reviews);
-  const counts = RATING_LABELS.map((l) => reviews.filter((r) => Math.round(r.rating) === l.stars).length);
+  // API: the server summary counts every review, not just the loaded pages.
+  const avg = summary ? summary.avg : averageRating(reviews);
+  const total = summary ? summary.count : reviews.length;
+  const counts = RATING_LABELS.map((l) => (summary ? (summary.distribution[l.stars] ?? 0) : reviews.filter((r) => Math.round(r.rating) === l.stars).length));
   const writeReview = () => router.push({ pathname: '/event/[id]/review', params: { id: event.id } });
 
   return (
@@ -88,7 +96,7 @@ export function RatingReviewsScreen() {
         <View style={styles.overallRight}>
           <StarRating value={avg} size={22} gap={3} />
           <AppText variant="label" secondary>
-            Based On {reviews.length} Rating{reviews.length === 1 ? '' : 's'}
+            Based On {total} Rating{total === 1 ? '' : 's'}
           </AppText>
         </View>
       </View>
@@ -110,12 +118,36 @@ export function RatingReviewsScreen() {
       </View>
 
       {reviews.length ? (
-        reviews.map((r) => <ReviewCard key={r.id} review={r} />)
+        <>
+          {reviews.map((r) => (
+            <ReviewCard key={r.id} review={r} />
+          ))}
+          {API_ENABLED && (sync.hasMore || sync.loading) ? (
+            <Pressable onPress={() => void sync.loadMore()} disabled={sync.loading} style={styles.more} accessibilityRole="button">
+              {sync.loading ? <ActivityIndicator color={colors.textSecondary} /> : <AppText variant="captionMedium">Load more reviews</AppText>}
+            </Pressable>
+          ) : null}
+        </>
+      ) : API_ENABLED && sync.loading ? (
+        <ActivityIndicator color={colors.primary} style={styles.spinner} />
+      ) : API_ENABLED && sync.error ? (
+        <>
+          <EmptyState icon="cloud-offline-outline" title="Couldn't load reviews" message={sync.error} />
+          <AppText variant="label" color={colors.primary} center onPress={() => void sync.refresh()}>
+            Try again
+          </AppText>
+        </>
       ) : (
         <EmptyState
           icon="chatbubble-ellipses-outline"
           title="No reviews yet"
-          message={canReview ? 'You attended this event — be the first to share how it went.' : 'Reviews from guests will appear here after the event.'}
+          message={
+            canReview
+              ? 'You attended this event — be the first to share how it went.'
+              : API_ENABLED && gate?.reason
+                ? reviewGateMessage(gate.reason)
+                : 'Reviews from guests will appear here after the event.'
+          }
         />
       )}
 
@@ -151,6 +183,8 @@ const styles = StyleSheet.create({
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   reviewText: { marginTop: 10, lineHeight: 18 },
   edit: { marginTop: 4 },
+  more: { alignItems: 'center', paddingVertical: 12 },
+  spinner: { marginTop: 24 },
 });
 
 export default RatingReviewsScreen;

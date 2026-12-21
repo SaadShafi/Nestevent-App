@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
+import { API_ENABLED } from '@/api/config';
+import { eventsApi } from '@/api/services/events';
+import { organizationsApi } from '@/api/services/organizations';
+import { currentTokens } from '@/api/session';
 import { EVENTS, ORGANIZATIONS } from '@/data/mock';
 import type { EventItem, Organization, TicketType } from '@/data/types';
 import { zustandStorage } from '@/lib/storage';
@@ -71,15 +75,24 @@ export const useEventsStore = create<EventsState>()(
       recentSearches: ['u_talan', 'u_kesha', 'u_robert'],
       filters: DEFAULT_FILTERS,
 
-      toggleFavorite: (eventId) =>
-        set((s) => ({
-          favorites: s.favorites.includes(eventId) ? s.favorites.filter((f) => f !== eventId) : [...s.favorites, eventId],
-        })),
+      toggleFavorite: (eventId) => {
+        const was = get().favorites.includes(eventId);
+        set((s) => ({ favorites: was ? s.favorites.filter((f) => f !== eventId) : [...s.favorites, eventId] }));
+        if (API_ENABLED && currentTokens())
+          (was ? eventsApi.unfavorite(eventId) : eventsApi.favorite(eventId)).catch(() =>
+            // Roll back the optimistic toggle.
+            set((s) => ({ favorites: was ? [...s.favorites, eventId] : s.favorites.filter((f) => f !== eventId) })),
+          );
+      },
       isFavorite: (eventId) => get().favorites.includes(eventId),
-      toggleFollowOrg: (orgId) =>
-        set((s) => ({
-          followedOrgs: s.followedOrgs.includes(orgId) ? s.followedOrgs.filter((f) => f !== orgId) : [...s.followedOrgs, orgId],
-        })),
+      toggleFollowOrg: (orgId) => {
+        const was = get().followedOrgs.includes(orgId);
+        set((s) => ({ followedOrgs: was ? s.followedOrgs.filter((f) => f !== orgId) : [...s.followedOrgs, orgId] }));
+        if (API_ENABLED && currentTokens())
+          (was ? organizationsApi.unfollow(orgId) : organizationsApi.follow(orgId)).catch(() =>
+            set((s) => ({ followedOrgs: was ? [...s.followedOrgs, orgId] : s.followedOrgs.filter((f) => f !== orgId) })),
+          );
+      },
       addRecentSearch: (userId) =>
         set((s) => ({ recentSearches: [userId, ...s.recentSearches.filter((r) => r !== userId)].slice(0, 8) })),
       setFilters: (f) => set((s) => ({ filters: { ...s.filters, ...f } })),

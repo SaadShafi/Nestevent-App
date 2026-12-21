@@ -9,8 +9,20 @@ import { feeLineLabel } from '@/lib/ticketing';
 export type CheckoutAnswer = string | string[] | Attachment | undefined;
 export type CheckoutAnswers = Record<string, CheckoutAnswer>;
 
+/** Mock mode only — in API mode tax and every fee come from POST /orders/quote (C3). */
 export const TAX_RATE = 0.0102; // matches "$2.55 tax on $250" in Figma
 
+/**
+ * C1 — API mode: the server takes cards only (Stripe PaymentSheet, which also offers Apple Pay / Google Pay).
+ * No PayPal, no separate "Stripe" row, no per-method surcharge; the choice here only labels the sheet.
+ */
+export const CARD_PAYMENT_METHODS: PaymentMethod[] = [
+  { id: 'pm_card', brand: 'visa', label: 'Debit/Credit Card', fee: 'Visa, Mastercard, Amex & more' },
+  { id: 'pm_apple', brand: 'applepay', label: 'Apple Pay', fee: 'Choose it in the payment sheet' },
+  { id: 'pm_google', brand: 'googlepay', label: 'Google Pay', fee: 'Choose it in the payment sheet' },
+];
+
+/** Mock-mode payment rows (Figma). Organizer screens reuse them for cards. */
 export const PAYMENT_METHODS: PaymentMethod[] = [
   { id: 'pm_card', brand: 'mastercard', label: 'Debit/Credit Card', last4: '1121' },
   { id: 'pm_paypal', brand: 'paypal', label: 'PayPal', fee: 'No Fee' },
@@ -112,7 +124,10 @@ export function cartTotals(lines: CartLine[], priceOf: (ttId: string) => number,
   return { quantity, subtotal, discountAmt, tax, total };
 }
 
-/** Nest service fee on paid tickets: 10% + $1.29 per ticket (free tickets carry no fee). */
+/**
+ * Nest service fee on paid tickets: 10% + $1.29 per ticket (free tickets carry no fee).
+ * Mock mode / organizer previews only — guest checkout in API mode shows the server quote (C3).
+ */
 export const SERVICE_FEE_RATE = 0.1;
 export const SERVICE_FEE_FIXED = 1.29;
 
@@ -146,6 +161,7 @@ export type OrderTotals = {
 };
 
 /**
+ * Mock mode only (API mode prices with POST /orders/quote — see `useServerQuote`).
  * Event-aware totals: ticket subtotal, promo discount, Nest service fee (skipped for absorb-fee tickets),
  * organizer custom fees (fixed per paid ticket / per paid order, or a percentage of the subtotal) and tax.
  */

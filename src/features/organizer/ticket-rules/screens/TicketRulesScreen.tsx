@@ -8,7 +8,8 @@ import { isRuleActive, ruleSentence, ruleSummary } from '@/lib/ticketing';
 import { colors, radius } from '@/theme';
 
 import { MissingEvent } from '../../checkout-setup/screens/CustomFeesScreen';
-import { editorParams, useEventSetup, useSetupStep } from '../../shared/useEventSetup';
+import { editorParams, useSetupStep } from '../../shared/useEventSetup';
+import { useEventSetup } from '../../event-wizard/useRemoteSetup';
 
 /**
  * Figma "Ticket Rules" — conditional purchase rules ("Tier 3 available after Door Price sells out").

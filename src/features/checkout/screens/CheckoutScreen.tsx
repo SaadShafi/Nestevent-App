@@ -1,24 +1,30 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Fragment, useCallback, useMemo, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { API_ENABLED, errorMessage, eventAccessToken, hydrateMyTickets, isApiError, mediaApi, newIdempotencyKey, ordersApi, toDollars, type OrderAnswerInput } from '@/api';
 import { EventRow } from '@/components/EventCard';
 import { AppText, BottomSheet, Button, Card, EmptyState, Header, Icon, IconButton, Screen, useToast } from '@/components/ui';
 import { useEvent } from '@/hooks/useEvent';
 import { formatCurrency, maskCard } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
-import { PAYMENT_METHODS, orderTotals, round2, useAuthStore, useCartStore, useTicketsStore } from '@/store';
+import { collectPayment, PaymentError } from '@/lib/payments';
+import type { Attachment } from '@/data/types';
+import { CARD_PAYMENT_METHODS, PAYMENT_METHODS, orderTotals, round2, useAuthStore, useCartStore, useTicketsStore, type CheckoutAnswers } from '@/store';
 import { colors, fonts, layout, radius } from '@/theme';
 
 import { AddressCard } from '../components/AddressCard';
 import { CheckoutSteps } from '../components/CheckoutSteps';
 import { validateAnswers } from '../components/CheckoutQuestionsForm';
 import { PaymentBrand } from '../components/PaymentBrand';
+import { useServerQuote } from '../useServerQuote';
 
 const money = (n: number) => formatCurrency(n, { decimals: 2 });
 
-const METHODS = PAYMENT_METHODS.filter((m) => {
+/** C1: API mode lists card methods only (Apple Pay / Google Pay run inside the Stripe sheet). */
+const ALL_METHODS = API_ENABLED ? CARD_PAYMENT_METHODS : PAYMENT_METHODS;
+const METHODS = ALL_METHODS.filter((m) => {
   if (m.brand === 'applepay') return Platform.OS === 'ios';
   if (m.brand === 'googlepay') return Platform.OS === 'android';
   return true;
@@ -59,17 +65,29 @@ function CheckoutBody() {
   const [sheet, setSheet] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [feesInfo, setFeesInfo] = useState(false);
+  /** Server price (API mode): fees, promo and total always come from /orders/quote, never from local math. */
+  const server = useServerQuote(API_ENABLED ? event?.id : undefined, lines, promoCode);
+  const { quote, setQuote } = server;
+  /** One key per Place Order attempt so a retry after a network error can't double-charge. */
+  const orderKey = useRef<string | null>(null);
   /** Set when Place Order sent the guest to the Terms screen; the order completes once they accept. */
   const pendingTerms = useRef(false);
 
   const address = addresses.find((a) => a.id === selectedAddressId) ?? addresses.find((a) => a.isDefault) ?? addresses[0];
-  const method = PAYMENT_METHODS.find((m) => m.id === paymentMethodId) ?? PAYMENT_METHODS[0];
+  const method = METHODS.find((m) => m.id === paymentMethodId) ?? METHODS[0]!;
 
   const totals = useMemo(() => orderTotals(event, lines, promoDiscount), [event, lines, promoDiscount]);
   const questions = event?.checkout?.questions ?? [];
   const terms = event?.checkout?.termsOfService?.trim() ?? '';
-  const perPerson = totals.quantity > 0 ? totals.total / totals.quantity : 0;
+  const perPerson = API_ENABLED
+    ? quote && quote.quantity > 0
+      ? toDollars(quote.total) / quote.quantity
+      : 0
+    : totals.quantity > 0
+      ? totals.total / totals.quantity
+      : 0;
   const agreed = !!event && termsAcceptedFor === event.id;
+
 
   // Back from Terms of Service: finish the order the guest started, if they accepted.
   const placeRef = useRef<(accepted: boolean) => void>(() => {});
@@ -96,6 +114,7 @@ function CheckoutBody() {
       haptic.error();
       return;
     }
+    if (API_ENABLED) return void applyPromoRemote(promo.trim().toUpperCase());
     const ok = applyPromo(promo);
     if (ok) {
       setPromoError(null);
@@ -103,6 +122,29 @@ function CheckoutBody() {
       toast(`Promo ${promo.trim().toUpperCase()} applied`, 'success');
     } else {
       setPromoError('Invalid promo code');
+      haptic.error();
+    }
+  };
+
+  const applyPromoRemote = async (code: string) => {
+    try {
+      const q = await ordersApi.quote(
+        { eventId: event.id, lines: lines.map(({ ticketTypeId, qty }) => ({ ticketTypeId, qty })), promoCode: code },
+        { token: eventAccessToken(event.id) },
+      );
+      if (!q.promoCode && !q.discount) {
+        // Quote succeeded but ignored the code (not valid for these tickets).
+        setPromoError("This promo code doesn't apply to your tickets");
+        haptic.error();
+        return;
+      }
+      setQuote(q);
+      useCartStore.setState({ promoCode: code, promoDiscount: 0 });
+      setPromoError(null);
+      haptic.success();
+      toast(`Promo ${code} applied`, 'success');
+    } catch (e) {
+      setPromoError(errorMessage(e, 'Invalid promo code'));
       haptic.error();
     }
   };
@@ -128,6 +170,7 @@ function CheckoutBody() {
       return;
     }
     const needsApproval = lines.some((l) => event.ticketTypes.find((t) => t.id === l.ticketTypeId)?.options?.requireApproval);
+    if (API_ENABLED) return void placeOrderRemote();
     setPlacing(true);
     haptic.medium();
     purchase({
@@ -151,13 +194,83 @@ function CheckoutBody() {
     router.replace(needsApproval ? `/event/${event.id}/checkout-success?approval=1` : `/event/${event.id}/checkout-success`);
   };
 
+  const placeOrderRemote = async () => {
+    setPlacing(true);
+    haptic.medium();
+    orderKey.current ??= newIdempotencyKey();
+    try {
+      const apiAnswers = await buildApiAnswers(answers);
+      const r = await ordersApi.create(
+        {
+          eventId: event.id,
+          lines: lines.map(({ ticketTypeId, qty }) => ({ ticketTypeId, qty })),
+          promoCode: promoCode ?? undefined,
+          answers: apiAnswers.length ? apiAnswers : undefined,
+          acceptedTermsVersion: terms ? (quote?.termsVersion ?? undefined) : undefined,
+          contact: { email: user.email || undefined },
+        },
+        orderKey.current,
+        { token: eventAccessToken(event.id) },
+      );
+      if (r.requiresPayment) {
+        if (!r.clientSecret || !r.publishableKey) {
+          await ordersApi.cancel(r.order.id).catch(() => undefined);
+          orderKey.current = null;
+          toast('Card payments are not available right now. Please try again later.', 'error');
+          return;
+        }
+        let outcome: 'paid' | 'cancelled';
+        try {
+          outcome = await collectPayment({ clientSecret: r.clientSecret, publishableKey: r.publishableKey, email: user.email || undefined, name: user.displayName });
+        } catch (e) {
+          // Release the reserved tickets so the next attempt starts clean.
+          await ordersApi.cancel(r.order.id).catch(() => undefined);
+          orderKey.current = null;
+          throw e;
+        }
+        if (outcome === 'cancelled') {
+          await ordersApi.cancel(r.order.id).catch(() => undefined);
+          orderKey.current = null;
+          return;
+        }
+      }
+      const paid = r.order.status === 'paid' ? r.order : await ordersApi.waitUntilPaid(r.order.id);
+      orderKey.current = null;
+      await hydrateMyTickets().catch(() => undefined);
+      clearCart();
+      haptic.success();
+      const pending = paid.status === 'pending' || paid.status === 'refund_requested';
+      router.replace(pending ? `/event/${event.id}/checkout-success?approval=1` : `/event/${event.id}/checkout-success`);
+    } catch (e) {
+      haptic.error();
+      // A business error means the order was rejected — the next tap is a new attempt.
+      if (isApiError(e) && e.status < 500 && e.status !== 0) orderKey.current = null;
+      toast(e instanceof PaymentError ? e.message : errorMessage(e, 'Could not place your order'), 'error');
+    } finally {
+      setPlacing(false);
+    }
+  };
+
   placeRef.current = onPlaceOrder;
 
-  const feeLines = [
-    ...totals.customFees.map((f) => ({ key: f.id, label: f.name, amount: f.amount })),
-    ...(totals.serviceFee ? [{ key: 'platform', label: 'Platform Fee', amount: totals.serviceFee }] : []),
-    ...(totals.tax ? [{ key: 'processing', label: 'Processing Fee', amount: totals.tax }] : []),
-  ];
+  // C3: API mode renders the quote's fee lines exactly as returned; the local math below is mock-only.
+  const feeLines = quote
+    ? quote.feeLines.map((f) => ({ key: f.key, label: f.label, amount: toDollars(f.amount) }))
+    : API_ENABLED
+      ? []
+      : [
+        ...totals.customFees.map((f) => ({ key: f.id, label: f.name, amount: f.amount })),
+        ...(totals.serviceFee ? [{ key: 'platform', label: 'Platform Fee', amount: totals.serviceFee }] : []),
+        ...(totals.tax ? [{ key: 'processing', label: 'Processing Fee', amount: totals.tax }] : []),
+      ];
+  const shown = quote
+    ? { subtotal: toDollars(quote.subtotal), discount: toDollars(quote.discount), total: toDollars(quote.total) }
+    : { subtotal: totals.subtotal, discount: totals.discountAmt, total: totals.total };
+  const priced = !API_ENABLED || (!!quote && !server.loading);
+  const unitPrice = (ttId: string, fallback: number) => {
+    const ql = quote?.lines.find((l) => l.ticketTypeId === ttId);
+    return ql ? toDollars(ql.unitPrice) : fallback;
+  };
 
   return (
     <Screen padded={false} edges={['top']} keyboard>
@@ -170,6 +283,9 @@ function CheckoutBody() {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingBottom: 130 + insets.bottom }}>
         <View style={styles.padded}>
+          {/* C2: tickets are digital — no delivery address step in API mode. */}
+          {API_ENABLED ? null : (
+          <>
           <AppText variant="label" style={styles.label}>
             Delivery Address
           </AppText>
@@ -187,6 +303,8 @@ function CheckoutBody() {
             </View>
           </Pressable>
           {address ? <AddressCard address={address} onEdit={() => router.push(`/delivery-address?id=${address.id}`)} /> : null}
+          </>
+          )}
 
           <AppText variant="label" style={styles.label}>
             Order Details
@@ -213,13 +331,29 @@ function CheckoutBody() {
                     Qty: {l.qty}
                   </AppText>
                 </View>
-                <AppText variant="bodyMedium">{money(tt.price)}</AppText>
+                <AppText variant="bodyMedium">{money(unitPrice(tt.id, tt.price))}</AppText>
               </View>
             );
           })}
           <View style={styles.rule} />
-          <BreakdownRow label="Subtotal" value={money(totals.subtotal)} />
-          {promoCode && totals.discountAmt ? <BreakdownRow label={`Promo ${promoCode}`} value={`-${money(totals.discountAmt)}`} color={colors.success} /> : null}
+          {API_ENABLED && !priced ? (
+            server.error && !server.loading ? (
+              <Pressable onPress={server.retry} style={styles.quoteState} accessibilityRole="button">
+                <AppText variant="caption" color={colors.danger}>
+                  {server.error} · Tap to retry
+                </AppText>
+              </Pressable>
+            ) : (
+              <View style={styles.quoteState}>
+                <ActivityIndicator color={colors.primary} />
+                <AppText variant="caption" secondary>
+                  Calculating fees…
+                </AppText>
+              </View>
+            )
+          ) : null}
+          <BreakdownRow label="Subtotal" value={money(shown.subtotal)} />
+          {promoCode && shown.discount ? <BreakdownRow label={`Promo ${promoCode}`} value={`-${money(shown.discount)}`} color={colors.success} /> : null}
           {feeLines.length ? (
             <>
               <Pressable onPress={() => setFeesInfo(true)} style={styles.feesHead} hitSlop={6} accessibilityRole="button" accessibilityLabel="What are these fees?">
@@ -238,7 +372,7 @@ function CheckoutBody() {
             <AppText variant="h3" style={styles.flex}>
               Total
             </AppText>
-            <AppText variant="h1">{money(totals.total)}</AppText>
+            <AppText variant="h1">{money(shown.total)}</AppText>
           </View>
 
           <View style={[styles.promo, promoError ? styles.promoError : null]}>
@@ -297,7 +431,7 @@ function CheckoutBody() {
         <Button
           title="Place Order"
           fullWidth={false}
-          disabled={totals.quantity === 0}
+          disabled={totals.quantity === 0 || !priced}
           loading={placing}
           onPress={() => onPlaceOrder()}
           style={styles.cta}
@@ -340,6 +474,26 @@ function CheckoutBody() {
       </BottomSheet>
     </Screen>
   );
+}
+
+/**
+ * Checkout answers → API answers. G9: file answers are uploaded first (purpose `checkout_upload`) and sent as
+ * `fileKey`; text / select answers pass through.
+ */
+async function buildApiAnswers(answers: CheckoutAnswers | undefined): Promise<OrderAnswerInput[]> {
+  const out: OrderAnswerInput[] = [];
+  for (const [questionId, v] of Object.entries(answers ?? {})) {
+    if (Array.isArray(v)) out.push({ questionId, values: v.map(String) });
+    else if (typeof v === 'string' && v) out.push({ questionId, text: v });
+    else if (v && typeof v === 'object' && 'uri' in v) {
+      const file = v as Attachment;
+      let size = file.size ?? 0;
+      if (!size) size = (await (await fetch(file.uri)).blob()).size;
+      const up = await mediaApi.uploadCheckoutFile({ uri: file.uri, mimeType: file.mimeType || 'application/octet-stream', size, name: file.name });
+      out.push({ questionId, fileKey: up.key });
+    }
+  }
+  return out;
 }
 
 function BreakdownRow({ label, value, color }: { label: string; value: string; color?: string }) {
@@ -387,6 +541,7 @@ const styles = StyleSheet.create({
   qty: { marginTop: 6 },
   rule: { height: StyleSheet.hairlineWidth, backgroundColor: '#3A3A3A', marginVertical: 16 },
   breakRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
+  quoteState: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 16 },
   feesHead: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4, marginBottom: 16, alignSelf: 'flex-start' },
   totalRow: { flexDirection: 'row', alignItems: 'center' },
   sheetCopy: { marginBottom: 20 },

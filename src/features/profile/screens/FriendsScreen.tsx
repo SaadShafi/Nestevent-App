@@ -1,12 +1,14 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
+import { API_ENABLED, errorMessage } from '@/api';
 import { AppText, Button, EmptyState, Header, Screen, SegmentTabs, useToast } from '@/components/ui';
-import { findUser } from '@/data/mock';
+import { getUser, useFriends, useUser } from '@/features/social/api';
 import { formatCompact } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { useSocialStore } from '@/store';
+import { colors } from '@/theme';
 
 import { FriendRow } from '../components/FriendRow';
 
@@ -25,9 +27,7 @@ export function FriendsScreen() {
   const params = useLocalSearchParams<{ tab?: string }>();
   const toast = useToast();
 
-  const followers = useSocialStore((s) => s.followers);
   const following = useSocialStore((s) => s.following);
-  const followRequests = useSocialStore((s) => s.followRequests);
   const toggleFollow = useSocialStore((s) => s.toggleFollow);
   const removeFollower = useSocialStore((s) => s.removeFollower);
   const acceptRequest = useSocialStore((s) => s.acceptRequest);
@@ -38,27 +38,33 @@ export function FriendsScreen() {
     if (isTab(params.tab)) setTab(params.tab);
   }, [params.tab]);
 
-  const ids = tab === 'followers' ? followers : tab === 'following' ? following : followRequests;
-  const count = ids.length;
+  const friends = useFriends(tab);
+  const ids = friends.ids;
+  const count = friends.total;
   const heading = tab === 'followers' ? 'All Followers' : tab === 'following' ? 'All Followings' : 'Follow Requests';
 
+  const fail = (e: unknown) => {
+    haptic.error();
+    toast(errorMessage(e), 'error');
+  };
   const onRemove = (id: string) => {
     haptic.medium();
-    removeFollower(id);
-    toast(`${findUser(id).displayName} removed`, 'info');
+    removeFollower(id).then(() => toast(`${getUser(id).displayName} removed`, 'info'), fail);
   };
-  const onUnfollow = (id: string) => {
+  const onFollow = (id: string) => {
     haptic.selection();
-    toggleFollow(id);
+    toggleFollow(id).catch(fail);
   };
+  const onUnfollow = onFollow;
   const onAccept = (id: string) => {
-    haptic.success();
-    acceptRequest(id);
-    toast(`You accepted ${findUser(id).displayName}`, 'success');
+    acceptRequest(id).then(() => {
+      haptic.success();
+      toast(`You accepted ${getUser(id).displayName}`, 'success');
+    }, fail);
   };
   const onDecline = (id: string) => {
     haptic.selection();
-    declineRequest(id);
+    declineRequest(id).catch(fail);
   };
 
   return (
@@ -73,7 +79,16 @@ export function FriendsScreen() {
         <AppText variant="h3">{heading}</AppText>
       </View>
 
-      {ids.length === 0 ? (
+      {ids.length === 0 && API_ENABLED && friends.loading ? (
+        <ActivityIndicator color={colors.primary} style={styles.spinner} />
+      ) : ids.length === 0 && API_ENABLED && friends.error ? (
+        <>
+          <EmptyState icon="cloud-offline-outline" title="Couldn't load this list" message={friends.error} />
+          <AppText variant="label" color={colors.primary} center onPress={() => void friends.refresh()}>
+            Try again
+          </AppText>
+        </>
+      ) : ids.length === 0 ? (
         <EmptyState
           icon="people-outline"
           title={tab === 'requests' ? 'No pending requests' : tab === 'followers' ? 'No followers yet' : 'Not following anyone'}
@@ -81,31 +96,30 @@ export function FriendsScreen() {
         />
       ) : (
         ids.map((id) => {
-          const user = findUser(id);
           if (tab === 'followers') {
             const followBack = !following.includes(id);
             return (
-              <FriendRow
+              <Friend
                 key={id}
-                user={user}
-                inlineAction={followBack ? { label: 'Follow', onPress: () => toggleFollow(id) } : undefined}
+                id={id}
+                inlineAction={followBack ? { label: 'Follow', onPress: () => onFollow(id) } : undefined}
                 right={<Button title="Remove" variant="white" size="sm" fullWidth={false} onPress={() => onRemove(id)} />}
               />
             );
           }
           if (tab === 'following') {
             return (
-              <FriendRow
+              <Friend
                 key={id}
-                user={user}
+                id={id}
                 right={<Button title="Following" variant="surface" size="sm" fullWidth={false} onPress={() => onUnfollow(id)} />}
               />
             );
           }
           return (
-            <FriendRow
+            <Friend
               key={id}
-              user={user}
+              id={id}
               right={
                 <>
                   <Button title="Decline" variant="danger" size="sm" fullWidth={false} onPress={() => onDecline(id)} />
@@ -116,11 +130,23 @@ export function FriendsScreen() {
           );
         })
       )}
+      {API_ENABLED && ids.length > 0 && (friends.hasMore || friends.loading) ? (
+        <Pressable onPress={() => void friends.loadMore()} disabled={friends.loading} style={styles.more} accessibilityRole="button">
+          {friends.loading ? <ActivityIndicator color={colors.textSecondary} /> : <AppText variant="captionMedium">Load more</AppText>}
+        </Pressable>
+      ) : null}
     </Screen>
   );
 }
 
+/** FriendRow for a user id (cached API user or mock directory). */
+function Friend({ id, ...rest }: { id: string } & Omit<Parameters<typeof FriendRow>[0], 'user'>) {
+  return <FriendRow user={useUser(id)} {...rest} />;
+}
+
 const styles = StyleSheet.create({
+  spinner: { marginTop: 32 },
+  more: { alignItems: 'center', paddingVertical: 16 },
   tabs: { paddingVertical: 4 },
   summary: { marginTop: 16, marginBottom: 4, gap: 2 },
   bigNumber: { fontSize: 34, lineHeight: 40 },

@@ -1,8 +1,10 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { AppText, Button, EmptyState, Header, IconButton, Screen, Select, useToast } from '@/components/ui';
+import { API_ENABLED, errorMessage } from '@/api';
+import { deletePromoRemote, refreshPromo, togglePromoRemote } from '@/api/ext/organizerBusiness';
+import { AppText, Button, ConfirmDialog, EmptyState, Header, IconButton, Screen, Select, useToast } from '@/components/ui';
 import { useMyEvents } from '@/features/organizer/hooks';
 import { formatCurrency } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
@@ -13,6 +15,7 @@ import { colors, radius } from '@/theme';
 import { StatsRow } from '../../components/StatsRow';
 import { MarketingEventCard } from '../components/MarketingEventCard';
 import { promoDiscountLabel } from '../components/PromoCard';
+import { useRemoteSync } from '../useRemoteList';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -36,12 +39,21 @@ export function PromoCodeDetailScreen() {
   const updatePromo = useOrganizerStore((s) => s.updatePromo);
   const events = useMyEvents();
   const eventOptions = useMemo(() => events.map((e) => ({ value: e.id, label: e.title })), [events]);
+  // API mode: fresh stats on focus; the code's event is fixed (the API cannot move a code to another event).
+  const remote = useRemoteSync(() => refreshPromo(id), [id], 'Could not load this promo code');
+  const promoEvent = useEventsStore((s) => (API_ENABLED && promo?.eventId ? s.events.find((e) => e.id === promo.eventId) : undefined));
+  const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   if (!promo) {
     return (
       <Screen>
         <Header title="Promo Code Detail" />
-        <EmptyState icon="pricetag-outline" title="Promo code not found" />
+        <EmptyState
+          icon="pricetag-outline"
+          title={remote.enabled && remote.loading ? 'Loading…' : 'Promo code not found'}
+          message={remote.error}
+        />
       </Screen>
     );
   }
@@ -99,17 +111,29 @@ export function PromoCodeDetailScreen() {
           variant="white"
           size="sm"
           fullWidth={false}
-          onPress={() => {
-            togglePromo(promo.id);
+          loading={busy}
+          onPress={async () => {
+            if (API_ENABLED) {
+              setBusy(true);
+              try {
+                await togglePromoRemote(promo.id, promo.active);
+              } catch (e) {
+                toast(errorMessage(e, 'Could not update the promo code'), 'error');
+                return;
+              } finally {
+                setBusy(false);
+              }
+            } else togglePromo(promo.id);
             haptic.success();
             toast(promo.active ? 'Promo paused' : 'Promo resumed', 'success');
           }}
         />
+        {API_ENABLED ? <Button title="Delete" variant="surface" size="sm" fullWidth={false} onPress={() => setConfirmDelete(true)} /> : null}
       </View>
 
-      {lockedEvent ? (
-        <MarketingEventCard event={lockedEvent} />
-      ) : (
+      {lockedEvent || promoEvent ? (
+        <MarketingEventCard event={(lockedEvent ?? promoEvent)!} />
+      ) : API_ENABLED ? null : (
         <>
           <AppText variant="label" style={styles.selectLabel}>
             Select Event
@@ -127,6 +151,25 @@ export function PromoCodeDetailScreen() {
           />
         </>
       )}
+
+      <ConfirmDialog
+        visible={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        title="Delete promo code?"
+        message={`${promo.code} will stop working at checkout.`}
+        confirmLabel="Delete"
+        confirmVariant="danger"
+        onConfirm={() =>
+          deletePromoRemote(promo.id).then(
+            () => {
+              haptic.success();
+              toast('Promo code deleted', 'success');
+              router.back();
+            },
+            (e) => toast(errorMessage(e, 'Could not delete the promo code'), 'error'),
+          )
+        }
+      />
     </Screen>
   );
 }

@@ -1,7 +1,21 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
+import {
+  cancelEventRemote,
+  cancellationMessage,
+  cancellationPreview,
+  cannotDelete,
+  deleteEventRemote,
+  isRemote,
+  loadHostEvent,
+  patchEventRemote,
+  publishErrorMessage,
+  publishRemote,
+  unpublishRemote,
+  type CancellationPreview,
+} from '@/api/ext/organizerEvents';
 import { AppText, Button, ConfirmDialog, EmptyState, Header, Icon, IconButton, ListRow, Screen, useToast, type IoniconName } from '@/components/ui';
 import type { TicketType } from '@/data/types';
 import { useEvent, useOrganization } from '@/hooks/useEvent';
@@ -45,6 +59,33 @@ export function OrganizerEventScreen() {
   const [confirmPublish, setConfirmPublish] = useState(false);
   const setEventStatus = useEventsStore((s) => s.setEventStatus);
   const [addTicketOpen, setAddTicketOpen] = useState(false);
+  const remote = isRemote(id);
+  const [loading, setLoading] = useState(remote && !event);
+  const [busy, setBusy] = useState<null | 'publish' | 'delete' | 'unpublish'>(null);
+  // API mode: an event with sales can't be deleted — it is cancelled (preview first, then confirm:true).
+  const [cancelPreview, setCancelPreview] = useState<CancellationPreview | null | undefined>(undefined);
+  const [confirmUnpublish, setConfirmUnpublish] = useState(false);
+
+  useEffect(() => {
+    if (!isRemote(id)) return;
+    let alive = true;
+    loadHostEvent(id)
+      .catch((e) => alive && toast(publishErrorMessage(e), 'error'))
+      .finally(() => alive && setLoading(false));
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
+  if (!event && loading) {
+    return (
+      <Screen>
+        <Header title="View Event" />
+        <ActivityIndicator color={colors.primary} style={styles.loader} />
+      </Screen>
+    );
+  }
 
   if (!event) {
     return (
@@ -67,7 +108,101 @@ export function OrganizerEventScreen() {
   const editTicket = (tt: TicketType) =>
     router.push({ pathname: '/organizer/create-event/ticket-type', params: { id: tt.id, eventId: event.id } });
 
+  const leave = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace('/(organizer)/(tabs)/events');
+  };
+
+  const askCancel = async () => {
+    setBusy('delete');
+    try {
+      setCancelPreview(await cancellationPreview(event.id));
+    } catch {
+      setCancelPreview(null);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const removeRemote = async () => {
+    // Only drafts can be deleted; published / in-review events are cancelled instead.
+    if (event.status !== 'draft' || event.inReview) return askCancel();
+    setBusy('delete');
+    try {
+      await deleteEventRemote(event.id);
+      haptic.medium();
+      deleteEvent(event.id);
+      toast('Event deleted', 'success');
+      leave();
+    } catch (e) {
+      if (cannotDelete(e)) {
+        toast('This event has orders — cancel it instead', 'error');
+        setBusy(null);
+        return askCancel();
+      }
+      toast(publishErrorMessage(e), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const cancelRemote = async () => {
+    setBusy('delete');
+    try {
+      await cancelEventRemote(event.id);
+      haptic.medium();
+      // Cancelled events leave every listing (guest catalog and My Events tabs).
+      deleteEvent(event.id);
+      toast('Event cancelled — paid orders are being refunded', 'success');
+      leave();
+    } catch (e) {
+      toast(publishErrorMessage(e), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const unpublish = async () => {
+    setBusy('unpublish');
+    try {
+      await unpublishRemote(event.id);
+      toast(event.inReview ? 'Submission withdrawn' : 'Event moved back to drafts', 'success');
+    } catch (e) {
+      toast(publishErrorMessage(e), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const publish = async () => {
+    setBusy('publish');
+    try {
+      const res = await publishRemote(event.id, 'event');
+      haptic.success();
+      toast(res.inReview ? 'Submitted — your event is in review' : 'Event published', 'success');
+    } catch (e) {
+      haptic.error();
+      toast(publishErrorMessage(e), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const toggleAttendees = (v: boolean) => {
+    upsertEvent({ ...event, showAttendeesPublic: v });
+    if (remote)
+      patchEventRemote(event.id, { showAttendeesPublic: v }).catch((e) => {
+        toast(publishErrorMessage(e), 'error');
+        const cur = useEventsStore.getState().events.find((x) => x.id === event.id);
+        if (cur) upsertEvent({ ...cur, showAttendeesPublic: !v });
+      });
+  };
+
   const remove = () => {
+    if (remote) {
+      void removeRemote();
+      return;
+    }
     haptic.medium();
     deleteEvent(event.id);
     toast('Event deleted', 'success');
@@ -89,13 +224,25 @@ export function OrganizerEventScreen() {
             <IconButton name="create-outline" size={40} backgroundColor={GLASS} onPress={edit} accessibilityLabel="Edit event" />
           </>
         }
-        onToggleAttendees={(v) => upsertEvent({ ...event, showAttendeesPublic: v })}
+        onToggleAttendees={toggleAttendees}
         onEditTicket={editTicket}
         footer={
           <View style={styles.footerCol}>
-            {event.status === 'draft' ? <Button title="Publish event" onPress={() => setConfirmPublish(true)} /> : null}
+            {event.status === 'draft' && event.inReview ? (
+              <Button title="In review" disabled onPress={() => undefined} />
+            ) : event.status === 'draft' ? (
+              <Button title="Publish event" loading={busy === 'publish'} onPress={() => setConfirmPublish(true)} />
+            ) : remote && event.status === 'live' ? (
+              <Button title="Unpublish" variant="surface" loading={busy === 'unpublish'} onPress={() => setConfirmUnpublish(true)} />
+            ) : null}
             <View style={styles.footer}>
-              <Button title="Delete" variant="danger" style={styles.flex} onPress={() => setConfirmDelete(true)} />
+              <Button
+                title={remote && (event.status !== 'draft' || event.inReview) ? 'Cancel event' : 'Delete'}
+                variant="danger"
+                style={styles.flex}
+                loading={busy === 'delete'}
+                onPress={() => (remote && (event.status !== 'draft' || event.inReview) ? void askCancel() : setConfirmDelete(true))}
+              />
               <Button title="Edit" variant="white" style={styles.flex} onPress={edit} />
             </View>
           </View>
@@ -134,10 +281,35 @@ export function OrganizerEventScreen() {
             toast('Add at least one ticket type before publishing', 'error');
             return;
           }
+          if (remote) {
+            void publish();
+            return;
+          }
           haptic.success();
           setEventStatus(event.id, 'live');
           toast('Event published', 'success');
         }}
+      />
+
+      <ConfirmDialog
+        visible={cancelPreview !== undefined}
+        onClose={() => setCancelPreview(undefined)}
+        title="Cancel event?"
+        message={cancellationMessage(event.title, cancelPreview ?? null)}
+        icon={<Icon name="close-circle-outline" size={34} color={colors.danger} />}
+        confirmLabel="Cancel event"
+        cancelLabel="Keep event"
+        confirmVariant="danger"
+        onConfirm={() => void cancelRemote()}
+      />
+
+      <ConfirmDialog
+        visible={confirmUnpublish}
+        onClose={() => setConfirmUnpublish(false)}
+        title="Unpublish event?"
+        message={`"${event.title}" goes back to drafts and guests can no longer find it. Events with sales or RSVPs can't be unpublished.`}
+        confirmLabel="Unpublish"
+        onConfirm={() => void unpublish()}
       />
 
       <ConfirmDialog
@@ -162,4 +334,5 @@ const styles = StyleSheet.create({
   footerCol: { gap: 12 },
   sectionTitle: { marginTop: 12, marginBottom: 10 },
   addTicket: { marginTop: 4, marginBottom: 8 },
+  loader: { marginTop: 40 },
 });

@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
+import { API_ENABLED } from '@/api/config';
+import type { OrgBoost, OrgPromoCode, OrgSmsBlast, OrgTeamMember, OrgTrackingLink } from '@/api/ext/organizerBusiness';
 import { BANK_ACCOUNTS, BOOSTS, PROMO_CODES, SMS_BLASTS, TEAM, TEAM_INVITES, TRACKING_LINKS, TRANSACTIONS } from '@/data/mock';
 import type { BankAccount, Boost, CheckoutSettings, PromoCode, SmsBlast, TeamInvite, TeamMember, TicketGroup, TrackingLink, Transaction } from '@/data/types';
 import { uid } from '@/lib/format';
@@ -76,12 +78,16 @@ export const emptyDraft = (): EventDraft => ({
   checkout: emptyCheckout(),
 });
 
+/**
+ * In API mode the lists below are loaded from the server (src/api/ext/organizerBusiness.ts) and carry a few
+ * server-only extras (invite status, review state…); the offline build keeps the bundled mock data.
+ */
 type OrganizerState = {
-  team: TeamMember[];
-  promoCodes: PromoCode[];
-  trackingLinks: TrackingLink[];
-  smsBlasts: SmsBlast[];
-  boosts: Boost[];
+  team: OrgTeamMember[];
+  promoCodes: OrgPromoCode[];
+  trackingLinks: OrgTrackingLink[];
+  smsBlasts: OrgSmsBlast[];
+  boosts: OrgBoost[];
   bankAccounts: BankAccount[];
   transactions: Transaction[];
   walletBalance: number;
@@ -123,16 +129,17 @@ type OrganizerState = {
 export const useOrganizerStore = create<OrganizerState>()(
   persist(
     (set, get) => ({
-      team: TEAM,
-      promoCodes: PROMO_CODES,
-      trackingLinks: TRACKING_LINKS,
-      smsBlasts: SMS_BLASTS,
-      boosts: BOOSTS,
-      bankAccounts: BANK_ACCOUNTS,
-      transactions: TRANSACTIONS,
-      walletBalance: 24554.96,
+      // API mode starts empty and is filled from the server; never show the demo data there.
+      team: API_ENABLED ? [] : TEAM,
+      promoCodes: API_ENABLED ? [] : PROMO_CODES,
+      trackingLinks: API_ENABLED ? [] : TRACKING_LINKS,
+      smsBlasts: API_ENABLED ? [] : SMS_BLASTS,
+      boosts: API_ENABLED ? [] : BOOSTS,
+      bankAccounts: API_ENABLED ? [] : BANK_ACCOUNTS,
+      transactions: API_ENABLED ? [] : TRANSACTIONS,
+      walletBalance: API_ENABLED ? 0 : 24554.96,
       draft: emptyDraft(),
-      teamInvites: TEAM_INVITES,
+      teamInvites: API_ENABLED ? [] : TEAM_INVITES,
       doorMode: false,
       respondToInvite: (id, accept) =>
         set((s) => ({
@@ -254,6 +261,9 @@ export const useOrganizerStore = create<OrganizerState>()(
       name: 'nest.organizer',
       storage: zustandStorage,
       version: 3,
+      // Server-backed lists are never persisted in API mode (they are re-fetched on every screen focus).
+      partialize: (s) =>
+        (API_ENABLED ? { draft: s.draft, doorMode: s.doorMode } : s) as OrganizerState,
       // v1: tracking links became event-scoped {name, source}; the draft gained checkout settings.
       // v2: the draft gained event-level ticket groups.
       migrate: (persisted, version) => {

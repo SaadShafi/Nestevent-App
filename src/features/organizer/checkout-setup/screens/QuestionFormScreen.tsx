@@ -8,7 +8,8 @@ import { uid } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { colors, radius } from '@/theme';
 
-import { useEventSetup } from '../../shared/useEventSetup';
+import { useBusy } from '../../event-wizard/useBusy';
+import { useEventSetup } from '../../event-wizard/useRemoteSetup';
 
 const KINDS: { kind: CheckoutQuestionKind; label: string; icon: IoniconName }[] = [
   { kind: 'text', label: 'Text\nInput', icon: 'text' },
@@ -32,7 +33,8 @@ export function QuestionFormScreen() {
   const [errors, setErrors] = useState<{ text?: string; options?: string }>({});
   const isSelect = kind === 'single' || kind === 'multi';
 
-  const save = () => {
+  const [saving, run] = useBusy();
+  const save = async () => {
     const e: typeof errors = {};
     const clean = options.map((o) => o.trim()).filter(Boolean);
     if (!text.trim()) e.text = 'Enter the question';
@@ -45,14 +47,14 @@ export function QuestionFormScreen() {
     }
     const q: CheckoutQuestion = { id: existing?.id ?? uid('q'), kind, question: text.trim(), options: isSelect ? clean : [], required };
     const list = checkout.questions;
-    patchCheckout({ questions: existing ? list.map((x) => (x.id === q.id ? q : x)) : [...list, q] });
+    if (!(await patchCheckout({ questions: existing ? list.map((x) => (x.id === q.id ? q : x)) : [...list, q] }))) return;
     haptic.success();
     toast(existing ? 'Question updated' : 'Question added', 'success');
     router.back();
   };
 
   return (
-    <Screen scroll keyboard footer={<Button title="Save Question" variant="white" onPress={save} />}>
+    <Screen scroll keyboard footer={<Button title="Save Question" variant="white" loading={saving} onPress={() => run(save)} />}>
       <Header title={existing ? 'Edit Question' : 'Add Question'} />
 
       <Input

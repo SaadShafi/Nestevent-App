@@ -1,8 +1,11 @@
 import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { AppText, Button, Header, Icon, Input, Screen, Select, useToast } from '@/components/ui';
+import { API_ENABLED, errorMessage, isApiError, newIdempotencyKey } from '@/api';
+import { boostPackages, cancelBoostRemote, createBoostRemote, publishableKey } from '@/api/ext/organizerBusiness';
+import { AppText, Button, DateTimeField, Header, Icon, Input, Screen, Select, useToast } from '@/components/ui';
+import { collectPayment } from '@/lib/payments';
 import { useMyEvents } from '@/features/organizer/hooks';
 import { formatCurrency } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
@@ -18,8 +21,162 @@ const STARTS = [
   { value: 'Schedule', label: 'Schedule', description: 'Starts on the event publish date' },
 ];
 
-/** Create Boost Event: event, duration, budget, start + order summary and payment. */
+const FUNDING = [
+  { value: 'wallet' as const, label: 'Marketing wallet', description: 'Uses your marketing balance' },
+  { value: 'card' as const, label: 'Card', description: 'One card payment' },
+];
+const BOOST_ERROR: Record<string, string> = {
+  BOOST_EXISTS: 'This event already has a boost pending or running.',
+  INSUFFICIENT_MARKETING_BALANCE: 'Your marketing balance is too low. Top up your wallet or pay by card.',
+  EVENT_NOT_BOOSTABLE: 'This event can’t be boosted (it must be published and upcoming).',
+};
+
 export function CreateBoostScreen() {
+  return API_ENABLED ? <RemoteCreateBoost /> : <LocalCreateBoost />;
+}
+
+/**
+ * API mode (O9): fixed packages from GET /boosts/packages (no free budget), funded by the marketing wallet or a
+ * card. Every boost waits for admin review ("Pending review") before it runs.
+ */
+function RemoteCreateBoost() {
+  const router = useRouter();
+  const toast = useToast();
+  const events = useMyEvents();
+  const eventOptions = useMemo(() => events.map((e) => ({ value: e.id, label: e.title })), [events]);
+  const [packages, setPackages] = useState<{ days: number; price: number }[] | null>(null);
+  const [loadError, setLoadError] = useState<string>();
+  const [eventId, setEventId] = useState<string | null>(null);
+  const [days, setDays] = useState<string | null>(null);
+  const [start, setStart] = useState('Immediately');
+  const [startAt, setStartAt] = useState<Date | null>(null);
+  const [funding, setFunding] = useState<'wallet' | 'card'>('wallet');
+  const [errors, setErrors] = useState<{ event?: string; days?: string; start?: string }>({});
+  const [paying, setPaying] = useState(false);
+  // One key per purchase attempt: a retry after a network error reuses it, a successful purchase resets it.
+  const idemKey = useRef(newIdempotencyKey());
+
+  useEffect(() => {
+    boostPackages().then(
+      (p) => {
+        setPackages(p);
+        setDays((d) => d ?? String(p.find((x) => x.days === 3)?.days ?? p[0]?.days ?? ''));
+      },
+      (e) => setLoadError(errorMessage(e, 'Could not load boost packages')),
+    );
+  }, []);
+
+  const durationOptions = (packages ?? []).map((p) => ({
+    value: String(p.days),
+    label: `${p.days} ${p.days === 1 ? 'Day' : 'Days'} · ${formatCurrency(p.price, { decimals: 2 })}`,
+  }));
+  const pkg = packages?.find((p) => String(p.days) === days);
+
+  const submit = async () => {
+    const next: typeof errors = {};
+    if (!eventId) next.event = 'Select an event to boost';
+    if (!pkg) next.days = 'Choose a boost package';
+    if (start === 'Schedule' && !startAt) next.start = 'Pick a start date';
+    setErrors(next);
+    if (Object.keys(next).length || !eventId || !pkg) {
+      haptic.error();
+      return;
+    }
+    setPaying(true);
+    try {
+      const boost = await createBoostRemote(
+        {
+          eventId,
+          durationDays: pkg.days,
+          funding,
+          startMode: start === 'Schedule' ? 'scheduled' : 'immediately',
+          startAt: start === 'Schedule' && startAt ? startAt.toISOString() : undefined,
+        },
+        idemKey.current,
+      );
+      idemKey.current = newIdempotencyKey();
+      if (funding === 'card') {
+        const key = await publishableKey();
+        if (!boost.clientSecret || !key) throw new Error('Card payments are not available right now. Pay from your marketing wallet instead.');
+        const outcome = await collectPayment({ clientSecret: boost.clientSecret, publishableKey: key, label: 'Event boost' });
+        if (outcome === 'cancelled') {
+          // Free the event again (otherwise 409 BOOST_EXISTS on the next try).
+          await cancelBoostRemote(boost.id).catch(() => undefined);
+          toast('Payment cancelled — the boost was not booked', 'info');
+          return;
+        }
+      }
+      haptic.success();
+      toast('Boost booked — pending review. It starts once Nest approves it.', 'success');
+      router.back();
+    } catch (e) {
+      haptic.error();
+      toast(isApiError(e) ? (BOOST_ERROR[e.code] ?? errorMessage(e)) : errorMessage(e, 'Could not book the boost'), 'error');
+    } finally {
+      setPaying(false);
+    }
+  };
+
+  return (
+    <Screen scroll keyboard footer={<Button title="Boost payment" variant="white" loading={paying} onPress={() => void submit()} />}>
+      <Header title="Create Boost Event" />
+      <Select
+        label="Select Event"
+        placeholder="Select event"
+        options={eventOptions}
+        value={eventId}
+        onChange={(v) => {
+          setEventId(v);
+          setErrors((e) => ({ ...e, event: undefined }));
+        }}
+        error={errors.event}
+      />
+      <Select
+        label="Boost Package"
+        placeholder={packages ? 'Choose duration' : 'Loading packages…'}
+        options={durationOptions}
+        value={days}
+        onChange={(v) => {
+          setDays(v);
+          setErrors((e) => ({ ...e, days: undefined }));
+        }}
+        error={errors.days ?? loadError}
+      />
+      <Select label="Start" options={[STARTS[0]!, { value: 'Schedule', label: 'Schedule', description: 'Starts on the date you pick (after approval)' }]} value={start} onChange={setStart} />
+      {start === 'Schedule' ? (
+        <DateTimeField
+          label="Start date"
+          value={startAt}
+          onChange={(d) => {
+            setStartAt(d);
+            setErrors((e) => ({ ...e, start: undefined }));
+          }}
+          minimumDate={new Date()}
+          error={errors.start}
+        />
+      ) : null}
+      <Select label="Pay with" options={FUNDING} value={funding} onChange={setFunding} />
+
+      <View style={styles.summary}>
+        <AppText variant="h2" style={styles.summaryTitle}>
+          Order Summary
+        </AppText>
+        <Row label="Duration" value={pkg ? `${pkg.days} ${pkg.days === 1 ? 'day' : 'days'}` : '—'} />
+        <Row label="Package price" value={pkg ? formatCurrency(pkg.price, { decimals: 2 }) : '—'} />
+        <View style={[styles.row, styles.totalRow]}>
+          <AppText variant="h2">Total Payment</AppText>
+          <AppText variant="h1">{pkg ? formatCurrency(pkg.price) : '—'}</AppText>
+        </View>
+        <AppText variant="caption" secondary>
+          Every boost is reviewed by Nest before it goes live. Cancel before it starts for a full refund.
+        </AppText>
+      </View>
+    </Screen>
+  );
+}
+
+/** Create Boost Event: event, duration, budget, start + order summary and payment. */
+function LocalCreateBoost() {
   const router = useRouter();
   const toast = useToast();
   const events = useMyEvents();

@@ -5,25 +5,44 @@ import { Linking, Pressable, StyleSheet, View, useWindowDimensions } from 'react
 
 import { formatBytes } from '@/components/AttachmentPicker';
 import { AppText, Avatar, Icon } from '@/components/ui';
+import { API_ENABLED } from '@/api/config';
 import { findUser } from '@/data/mock';
-import type { Attachment, Message } from '@/data/types';
-import { messageAttachments } from '@/store';
+import type { Attachment } from '@/data/types';
+import { messageAttachments, type ChatMessage } from '@/store';
 import { colors, radius } from '@/theme';
 
 import { MediaViewer } from './MediaViewer';
 
 import { shortClock } from '../utils';
 
+type Props = {
+  message: ChatMessage;
+  /** The other person (API mode embeds them in the conversation); mock mode looks the sender up. */
+  sender?: { name: string; avatar: string };
+  /** Failed send: tap to retry. */
+  onRetry?: () => void;
+  /** Own message: long-press to delete. */
+  onLongPress?: () => void;
+};
+
 /** Incoming (dark, avatar below-left) or outgoing (orange, double-check) chat bubble with image / file attachments. */
-export function MessageBubble({ message }: { message: Message }) {
+export function MessageBubble({ message, sender: senderProp, onRetry, onLongPress }: Props) {
   const mine = message.senderId === 'me';
   const hasText = message.text.trim().length > 0;
   const attachments = messageAttachments(message);
   const hasMedia = attachments.some((a) => a.kind !== 'file');
   if (mine) {
+    // API mode: clock while sending, alert when failed, single / double check = delivered / read.
+    const receipt =
+      message.status === 'sending' ? 'time-outline' : message.status === 'failed' ? 'alert-circle' : !API_ENABLED || message.read ? 'checkmark-done' : 'checkmark';
     return (
-      <View style={styles.outWrap}>
-        <View style={[styles.outBubble, hasMedia ? styles.mediaBubble : null]}>
+      <Pressable
+        style={styles.outWrap}
+        onPress={onRetry}
+        onLongPress={onLongPress}
+        disabled={!onRetry && !onLongPress}
+        accessibilityHint={onRetry ? 'Not sent. Tap to retry.' : onLongPress ? 'Long press to delete' : undefined}>
+        <View style={[styles.outBubble, hasMedia ? styles.mediaBubble : null, message.status === 'failed' && styles.failed]}>
           {attachments.length ? <Attachments items={attachments} mine /> : null}
           {hasText ? (
             <AppText variant="bodyMedium" style={styles.outText}>
@@ -34,14 +53,19 @@ export function MessageBubble({ message }: { message: Message }) {
             <AppText variant="caption" style={styles.outMeta}>
               {shortClock(message.at)}
             </AppText>
-            <Icon name="checkmark-done" size={13} color={colors.white} />
+            <Icon name={receipt} size={13} color={colors.white} />
           </View>
         </View>
         <View style={styles.outTail} />
-      </View>
+        {message.status === 'failed' ? (
+          <AppText variant="caption" color={colors.danger} style={styles.failedText}>
+            Not sent · Tap to retry
+          </AppText>
+        ) : null}
+      </Pressable>
     );
   }
-  const sender = findUser(message.senderId);
+  const sender = senderProp ? { displayName: senderProp.name, avatar: senderProp.avatar } : findUser(message.senderId);
   return (
     <View style={styles.inWrap}>
       <View style={styles.inBubble}>
@@ -163,6 +187,8 @@ const styles = StyleSheet.create({
   outText: { color: colors.white, marginTop: 4 },
   meta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 3, marginTop: 2 },
   outMeta: { color: 'rgba(255,255,255,0.85)', fontSize: 10 },
+  failed: { opacity: 0.6 },
+  failedText: { alignSelf: 'flex-end', marginTop: 4 },
   outTail: {
     position: 'absolute',
     right: -6,

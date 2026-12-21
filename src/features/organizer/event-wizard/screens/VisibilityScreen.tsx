@@ -9,6 +9,7 @@ import { useOrganizerStore } from '@/store';
 import { colors, radius } from '@/theme';
 
 import { WizardHeading } from '../../shared/WizardHeading';
+import { useDraftSave } from '../useDraftSave';
 
 const OPTIONS: { key: EventVisibility; label: string; icon: ReactNode }[] = [
   { key: 'public', label: 'Public', icon: <Icon name="globe" size={18} color={colors.primary} /> },
@@ -25,6 +26,7 @@ export function VisibilityScreen() {
   const invitedCount = useOrganizerStore((s) => s.draft.invitedUserIds?.length ?? 0);
   const setDraft = useOrganizerStore((s) => s.setDraft);
   const [error, setError] = useState<string | undefined>();
+  const { saving, saveThen } = useDraftSave();
 
   const select = (key: EventVisibility, on: boolean) => {
     haptic.selection();
@@ -40,19 +42,20 @@ export function VisibilityScreen() {
       router.push('/organizer/create-event/password');
       return;
     }
-    if (visibility === 'password' && password.trim().length < 4) {
+    // E3: event passwords are 4–64 characters (the 12-char rule is for account passwords only).
+    if (visibility === 'password' && (password.trim().length < 4 || password.trim().length > 64)) {
       haptic.error();
-      setError('Use at least 4 characters');
+      setError('Use 4–64 characters');
       router.push('/organizer/create-event/password');
       return;
     }
     setError(undefined);
     // Figma prototype: Event Visibility (Invite-Only) → Invite Guests → Attendance Model.
-    router.push(visibility === 'invite' ? '/organizer/create-event/invite-guests' : '/organizer/create-event/attendance');
+    void saveThen(() => router.push(visibility === 'invite' ? '/organizer/create-event/invite-guests' : '/organizer/create-event/attendance'), { setup: false });
   };
 
   return (
-    <Screen scroll keyboard footer={<Button title="Save & Continue" variant="white" onPress={next} />}>
+    <Screen scroll keyboard footer={<Button title="Save & Continue" variant="white" loading={saving} onPress={next} />}>
       <Header left="back" />
       <WizardHeading title="Event Visibility" subtitle="Public, Private or Invite-Only visibility." />
 

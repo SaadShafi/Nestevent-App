@@ -7,6 +7,7 @@ import { useOrganizerStore } from '@/store';
 
 import { useSetupStep } from '../../shared/useEventSetup';
 import { WizardHeading } from '../../shared/WizardHeading';
+import { useDraftSave } from '../useDraftSave';
 
 const ENABLED_OPTIONS = [
   { value: 'enabled', label: 'Enabled' },
@@ -35,6 +36,7 @@ export function GuestListSetupScreen() {
   const setDraft = useOrganizerStore((s) => s.setDraft);
   const [capacityError, setCapacityError] = useState<string | undefined>();
   const { finish } = useSetupStep('guest-list');
+  const { saving, saveThen } = useDraftSave();
 
   const patch = (p: Partial<typeof guestList>) => setDraft({ guestList: { ...guestList, ...p } });
 
@@ -50,7 +52,7 @@ export function GuestListSetupScreen() {
       return;
     }
     setCapacityError(undefined);
-    finish();
+    void saveThen(finish, { setup: false });
   };
 
   return (
@@ -60,7 +62,7 @@ export function GuestListSetupScreen() {
       footer={
         <View style={styles.footer}>
           <Button title="Configure waitlist" variant="white" style={styles.flex} onPress={() => toast('Waitlist settings coming soon', 'info')} />
-          <Button title="Continue to review" style={styles.flex} onPress={next} />
+          <Button title="Continue to review" style={styles.flex} loading={saving} onPress={next} />
         </View>
       }>
       <Header left="back" />

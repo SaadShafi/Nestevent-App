@@ -1,27 +1,65 @@
+diff --git a/node_modules/expo-modules-core/.DS_Store b/node_modules/expo-modules-core/.DS_Store
+new file mode 100644
+index 0000000..a275a52
+Binary files /dev/null and b/node_modules/expo-modules-core/.DS_Store differ
+diff --git a/node_modules/expo-modules-core/expo-module-gradle-plugin/.gradle/9.3.1/executionHistory/executionHistory.bin b/node_modules/expo-modules-core/expo-module-gradle-plugin/.gradle/9.3.1/executionHistory/executionHistory.bin
+new file mode 100644
+index 0000000..5b14ce8
+Binary files /dev/null and b/node_modules/expo-modules-core/expo-module-gradle-plugin/.gradle/9.3.1/executionHistory/executionHistory.bin differ
+diff --git a/node_modules/expo-modules-core/expo-module-gradle-plugin/.gradle/9.3.1/executionHistory/executionHistory.lock b/node_modules/expo-modules-core/expo-module-gradle-plugin/.gradle/9.3.1/executionHistory/executionHistory.lock
+new file mode 100644
+index 0000000..dad79cd
+Binary files /dev/null and b/node_modules/expo-modules-core/expo-module-gradle-plugin/.gradle/9.3.1/executionHistory/executionHistory.lock differ
+diff --git a/node_modules/expo-modules-core/expo-module-gradle-plugin/.gradle/file-system.probe b/node_modules/expo-modules-core/expo-module-gradle-plugin/.gradle/file-system.probe
+new file mode 100644
+index 0000000..33db8cf
+Binary files /dev/null and b/node_modules/expo-modules-core/expo-module-gradle-plugin/.gradle/file-system.probe differ
 diff --git a/node_modules/expo-modules-core/ios/Core/Events/EventEmitter.swift b/node_modules/expo-modules-core/ios/Core/Events/EventEmitter.swift
-index 3046568..410b894 100644
+index 3046568..7cbcbc1 100644
 --- a/node_modules/expo-modules-core/ios/Core/Events/EventEmitter.swift
 +++ b/node_modules/expo-modules-core/ios/Core/Events/EventEmitter.swift
-@@ -46,7 +46,7 @@ public extension EventEmitter {
+@@ -23,6 +23,13 @@ public protocol EventEmitter: AnyObject {
+   func withEventTarget<R>(_ body: (borrowing JavaScriptObject) throws -> R) rethrows -> R?
+ }
+ 
++/// Weak, unchecked-Sendable holder so the emitter can cross into the `@JavaScriptActor` closure on Swift 6.2.1
++/// (Xcode 26.1) — see the note in `emit(event:payload:)`.
++private final class WeakEmitterBox: @unchecked Sendable {
++  weak var value: (any EventEmitter)?
++  init(_ value: any EventEmitter) { self.value = value }
++}
++
+ public extension EventEmitter {
+   /**
+    Schedules an event with the given name to be emitted to the associated JavaScript object.
+@@ -46,10 +53,10 @@ public extension EventEmitter {
      // safe here because the scheduled closure only calls `withEventTarget`, which touches `@JavaScriptActor`-
      // isolated or `Sendable` state (the JS object, the registry, `appContext`) and the emitter's identity -
      // never the module's own mutable state.
 -    nonisolated(unsafe) weak let emitter = self
-+    nonisolated(unsafe) weak var emitter = self
++    let box = WeakEmitterBox(self)
  
      runtime.schedule {
-       guard let emitter else {
-@@ -73,7 +73,7 @@ public extension EventEmitter {
+-      guard let emitter else {
++      guard let emitter = box.value else {
+         return
+       }
+       let dispatched = emitter.withEventTarget { target in
+@@ -73,10 +80,10 @@ public extension EventEmitter {
      // See the note in `emit(event:payload:)` above - the emitter is captured as `nonisolated(unsafe)`
      // because it isn't necessarily `Sendable`, and the scheduled closure only reaches `@JavaScriptActor`-
      // isolated or `Sendable` state through it.
 -    nonisolated(unsafe) weak let emitter = self
-+    nonisolated(unsafe) weak var emitter = self
++    let box = WeakEmitterBox(self)
  
      runtime.schedule { [weak appContext] in
-       guard let emitter, let appContext else {
+-      guard let emitter, let appContext else {
++      guard let emitter = box.value, let appContext else {
+         return
+       }
+       let jsPayload: JavaScriptValue
 diff --git a/node_modules/expo-modules-core/ios/Core/SharedObjects/SharedObjectRegistry.swift b/node_modules/expo-modules-core/ios/Core/SharedObjects/SharedObjectRegistry.swift
-index 00ed407..ddb1765 100644
+index 00ed407..e6e6db5 100644
 --- a/node_modules/expo-modules-core/ios/Core/SharedObjects/SharedObjectRegistry.swift
 +++ b/node_modules/expo-modules-core/ios/Core/SharedObjects/SharedObjectRegistry.swift
 @@ -19,7 +19,7 @@ public final class SharedObjectRegistry: Sendable {
@@ -29,7 +67,7 @@ index 00ed407..ddb1765 100644
     Weak reference to the app context for the registry.
     */
 -  private weak let appContext: AppContext?
-+  private weak var appContext: AppContext?
++  nonisolated(unsafe) private weak var appContext: AppContext?
  
    // `@unchecked` because `SharedObjectNativeState` isn't `Sendable` (its JSI base class isn't), yet a
    // value escapes `withLock` whenever `get`/the lookups return it. Access is always serialized through

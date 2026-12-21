@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { API_ENABLED, errorMessage } from '@/api';
+import { waitlistRemote } from '@/api/ext/guest';
 import { SelectableSection, StatusPill, type PickRow } from '@/components/ticketing';
 import { AppText, BottomSheet, Button, EmptyState, Header, Icon, Input, Screen, Stepper, useToast } from '@/components/ui';
 import type { TicketType } from '@/data/types';
@@ -15,6 +17,7 @@ import { colors, layout, radius } from '@/theme';
 import { CheckoutSteps } from '../components/CheckoutSteps';
 import { OrderSummaryRows } from '../components/OrderSummary';
 import { maxSelectable, minSelectable, ticketAvailability, type TicketAvailability } from '../ticketRules';
+import { quoteTotals, useServerQuote } from '../useServerQuote';
 
 /**
  * Modal routes get their own SafeAreaProvider: inside an iOS sheet the native top inset is 0 (the sheet
@@ -52,6 +55,15 @@ function CartBody() {
   useEffect(() => {
     if (id) setEvent(id);
   }, [id, setEvent]);
+
+  // API mode: show "On waitlist" for the ticket type I'm already waiting for.
+  useEffect(() => {
+    if (!API_ENABLED || !id) return;
+    waitlistRemote
+      .mine(id)
+      .then((e) => e?.ticketTypeId && setWaitlisted((w) => (w.includes(e.ticketTypeId!) ? w : [...w, e.ticketTypeId!])))
+      .catch(() => undefined);
+  }, [id]);
 
   const avail = useMemo(() => {
     const all = event?.ticketTypes ?? [];
@@ -97,7 +109,15 @@ function CartBody() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [event, sections]);
 
-  const totals = useMemo(() => orderTotals(event, lines), [event, lines]);
+  // API mode: the summary comes from POST /orders/quote; local fee math is mock-only (C3).
+  const server = useServerQuote(API_ENABLED ? event?.id : undefined, lines, null, { debounceMs: 300 });
+  const totals = useMemo(() => {
+    if (!API_ENABLED) return orderTotals(event, lines);
+    if (server.quote && !server.loading) return quoteTotals(server.quote);
+    const quantity = lines.reduce((n, l) => n + l.qty, 0);
+    const subtotal = lines.reduce((n, l) => n + l.qty * (event?.ticketTypes.find((t) => t.id === l.ticketTypeId)?.price ?? 0), 0);
+    return { quantity, subtotal, discountAmt: 0, serviceFee: 0, customFees: [], tax: 0, total: subtotal };
+  }, [event, lines, server.quote, server.loading]);
 
   if (!event) {
     return (
@@ -129,7 +149,17 @@ function CartBody() {
     }
   };
 
-  const joinWaitlist = (tt: TicketType) => {
+  const joinWaitlist = async (tt: TicketType) => {
+    if (API_ENABLED) {
+      try {
+        // GST-06: FIFO waitlist for this ticket type; an offer holds a place for 48 h.
+        await waitlistRemote.join(event.id, tt.id);
+      } catch (e) {
+        haptic.error();
+        toast(errorMessage(e, 'Could not join the waitlist'), 'error');
+        return;
+      }
+    }
     haptic.success();
     setWaitlisted((w) => [...w, tt.id]);
     toast(`You're on the waitlist for ${tt.name}. We'll let you know if spots open up.`, 'success');
@@ -240,6 +270,11 @@ function CartBody() {
           Order Summary
         </AppText>
         <OrderSummaryRows totals={totals} />
+        {API_ENABLED && server.error ? (
+          <AppText variant="caption" color={colors.danger} style={styles.quoteError} onPress={server.retry}>
+            {server.error} · Tap to retry
+          </AppText>
+        ) : null}
         <Button title="Add To Cart" disabled={totals.quantity === 0} style={styles.cta} onPress={next} />
       </View>
 
@@ -282,4 +317,5 @@ const styles = StyleSheet.create({
   },
   summaryTitle: { marginBottom: 12 },
   cta: { marginTop: 20 },
+  quoteError: { marginTop: 8 },
 });

@@ -3,6 +3,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
+import { API_ENABLED } from '@/api/config';
+import { draftCategory, eventCategoryOptions, setDraftCategory } from '@/api/ext/organizerEvents';
 import { pickImages, UploadDropzone } from '@/components/PhotoPicker';
 import { AppText, Button, DateTimeField, Header, Icon, Input, Screen, Select, useToast } from '@/components/ui';
 import { useMyOrganizations } from '@/features/organizer/hooks';
@@ -14,12 +16,14 @@ import { colors, layout, radius } from '@/theme';
 
 import { EventLocationPicker } from '../../shared/EventLocationPicker';
 import { combineDateTime, toDate } from '../../shared/utils';
+import { useDraftSave } from '../useDraftSave';
 
 const THUMB_GAP = 10;
 
 type Errors = {
   name?: string;
   org?: string;
+  category?: string;
   description?: string;
   startDate?: string;
   endDate?: string;
@@ -48,6 +52,21 @@ export function EventDetailsFormScreen() {
   const thumbHeight = Math.round(thumbWidth / 1.35);
 
   const [errors, setErrors] = useState<Errors>({});
+  const { saving, saveThen } = useDraftSave();
+
+  // API mode: event category is a taxonomy key (O1) — picked here, shown as its label.
+  const [categoryOptions, setCategoryOptions] = useState<{ value: string; label: string }[]>([]);
+  const [category, setCategory] = useState<string | null>(() => (API_ENABLED ? (draftCategory(draft.id) ?? null) : null));
+  useEffect(() => {
+    if (!API_ENABLED) return;
+    eventCategoryOptions().then(setCategoryOptions, () => undefined);
+  }, []);
+  useEffect(() => {
+    if (API_ENABLED && !category) {
+      const c = draftCategory(draft.id);
+      if (c) setCategory(c);
+    }
+  }, [draft.id, category]);
   const clear = (...keys: (keyof Errors)[]) =>
     setErrors((e) => {
       if (!keys.some((k) => e[k])) return e;
@@ -89,6 +108,7 @@ export function EventDetailsFormScreen() {
         else e.endDate = 'End must be after the start';
       }
     }
+    if (API_ENABLED && !category) e.category = 'Pick a category';
     if (!required(draft.venueName)) e.venue = 'Venue name is required';
     if (!required(draft.location)) e.location = 'Enter the event location';
     return e;
@@ -102,12 +122,16 @@ export function EventDetailsFormScreen() {
       toast('Please fix the highlighted fields', 'error');
       return;
     }
-    if (returnTo === '1') router.back();
-    else router.push('/organizer/create-event/flyer');
+    if (API_ENABLED && category) setDraftCategory(draft.id, category);
+    // API mode: creates the server draft (POST /events) or saves the edits (PATCH) before moving on.
+    void saveThen(() => {
+      if (returnTo === '1') router.back();
+      else router.push('/organizer/create-event/flyer');
+    });
   };
 
   return (
-    <Screen scroll keyboard footer={<Button title={isEdit ? 'Save & Continue' : 'Next'} variant="white" onPress={next} />}>
+    <Screen scroll keyboard footer={<Button title={isEdit ? 'Save & Continue' : 'Next'} variant="white" loading={saving} onPress={next} />}>
       <Header title={isEdit ? 'Edit Event' : 'Create Event'} />
 
       <UploadDropzone
@@ -155,6 +179,21 @@ export function EventDetailsFormScreen() {
         sheetTitle="Organization"
         placeholder={orgOptions.length ? 'Select' : 'Create an organization first'}
       />
+      {API_ENABLED ? (
+        <Select
+          label="Category"
+          options={categoryOptions}
+          value={category}
+          onChange={(v) => {
+            setCategory(v);
+            setDraftCategory(draft.id, v);
+            clear('category');
+          }}
+          error={errors.category}
+          sheetTitle="Category"
+          placeholder="Select"
+        />
+      ) : null}
       <Input
         label="Description"
         placeholder="Full Event Description"

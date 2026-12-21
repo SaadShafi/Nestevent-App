@@ -1,0 +1,54 @@
+{
+  "project_info": {
+    "project_number": "387656118563",
+    "project_id": "nest-event-app",
+    "storage_bucket": "nest-event-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:387656118563:android:bc3823ff72b36e755c9c96",
+        "android_client_info": {
+          "package_name": "com.nestevent.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "387656118563-mo82ql497pc0lpmug98l7nftjqcg6f1q.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.nestevent.app",
+            "certificate_hash": "5e8f16062ea3cd2c4a0d547876baa6f38cabf625"
+          }
+        },
+        {
+          "client_id": "387656118563-lmiijmr32k207jc9810ba7a696hqn9rf.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBaB9vJ8iOlV0fC3USA6SkIssX9ChjpvvQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "387656118563-lmiijmr32k207jc9810ba7a696hqn9rf.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "387656118563-6tqute20iutvrvko8ntg1hd52br4d475.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.nestevent.app"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -3,6 +3,8 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
+import { API_ENABLED } from '@/api/config';
+import { generateAiFlyer, publishErrorMessage } from '@/api/ext/organizerEvents';
 import { AppText, Button, Header, Icon, Input, Screen, Select, useToast } from '@/components/ui';
 import { IMG } from '@/data/images';
 import { haptic } from '@/lib/haptics';
@@ -10,6 +12,7 @@ import { useOrganizerStore } from '@/store';
 import { colors } from '@/theme';
 
 import { WizardHeading } from '../../shared/WizardHeading';
+import { useDraftSave } from '../useDraftSave';
 
 const POOL = [IMG.flyerSunset, IMG.flyerNight, IMG.flyerUrban, IMG.flyerFestival, IMG.flyerJazz, IMG.flyerRooftop, IMG.flyerHula];
 const KINDS = [
@@ -30,7 +33,8 @@ export function AiFlyerScreen() {
   const draft = useOrganizerStore((s) => s.draft);
   const setDraft = useOrganizerStore((s) => s.setDraft);
 
-  const [generated, setGenerated] = useState<string | null>(() => (draft.flyerMode === 'ai' && draft.flyer ? draft.flyer : randomFlyer()));
+  const [generated, setGenerated] = useState<string | null>(() => (draft.flyerMode === 'ai' && draft.flyer ? draft.flyer : API_ENABLED ? null : randomFlyer()));
+  const { save } = useDraftSave();
   const [prompt, setPrompt] = useState('Create A Sleek Midnight Garden Flyer For A 21+ House Event');
   const [kind, setKind] = useState('Flyer');
   const [loading, setLoading] = useState(false);
@@ -44,6 +48,23 @@ export function AiFlyerScreen() {
     }
     setPromptError(undefined);
     setLoading(true);
+    if (API_ENABLED) {
+      // POST /events/:id/ai/flyer on the server draft (503 when the AI provider isn't configured).
+      void (async () => {
+        try {
+          if (!(await save({ setup: false }))) return;
+          const id = useOrganizerStore.getState().draft.id;
+          setGenerated(await generateAiFlyer(id, prompt.trim(), kind));
+          haptic.success();
+        } catch (e) {
+          haptic.error();
+          toast(publishErrorMessage(e), 'error');
+        } finally {
+          setLoading(false);
+        }
+      })();
+      return;
+    }
     setTimeout(() => {
       setGenerated((g) => randomFlyer(g));
       setLoading(false);

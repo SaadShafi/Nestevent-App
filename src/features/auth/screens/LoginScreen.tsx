@@ -2,7 +2,8 @@ import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
-import { AppText, Button, Divider, Input, NestLogo, Screen, useToast } from '@/components/ui';
+import { API_ENABLED, errorMessage, hasPendingAuthSteps, nextAuthRoute, signInRemote } from '@/api';
+import { AppText, Button, Divider, Input, NestLogo, Screen } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
 import { isEmail, required } from '@/lib/validation';
 import { hasOrganizationNow } from '@/features/organizer/organization/hasOrganization';
@@ -12,11 +13,11 @@ import { colors, fonts } from '@/theme';
 import { AuthCard } from '../components/AuthCard';
 import { Checkbox } from '../components/Checkbox';
 import { SocialButton } from '../components/SocialButton';
+import { useSocialSignIn } from '../useSocialSignIn';
 
 export function LoginScreen() {
   const router = useRouter();
-  const toast = useToast();
-  const { role, signIn, socialSignIn } = useAuthStore();
+  const { role, signIn } = useAuthStore();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -24,8 +25,10 @@ export function LoginScreen() {
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
   const passwordRef = useRef<TextInput>(null);
 
-  const routeByRole = () => {
-    if (role === 'organizer') {
+  const [busy, setBusy] = useState(false);
+
+  const routeByRole = (as = role) => {
+    if (as === 'organizer') {
       // Returning organizers (already own an organization) never repeat organization setup.
       router.replace(hasOrganizationNow() ? '/(organizer)/(tabs)/home' : '/organizer/create-organization');
     } else {
@@ -43,16 +46,29 @@ export function LoginScreen() {
       haptic.error();
       return;
     }
+    if (API_ENABLED) return void signInWithApi();
     haptic.success();
     signIn(email.trim());
     routeByRole();
   };
 
-  const social = (provider: 'google' | 'apple') => {
-    socialSignIn(provider);
-    toast(`Signed in with ${provider === 'apple' ? 'Apple' : 'Google'}`, 'success');
-    routeByRole();
+  const signInWithApi = async () => {
+    setBusy(true);
+    try {
+      await signInRemote(email, password);
+      haptic.success();
+      // Unverified email / phone or new Terms → those screens first, then `/` routes by role.
+      if (hasPendingAuthSteps()) router.replace(nextAuthRoute() as never);
+      else routeByRole(useAuthStore.getState().role);
+    } catch (e) {
+      haptic.error();
+      setErrors({ password: errorMessage(e, 'Could not sign in') });
+    } finally {
+      setBusy(false);
+    }
   };
+
+  const { run: social, busy: socialBusy } = useSocialSignIn((as) => routeByRole(as ?? role));
 
   const appleFirst = Platform.OS === 'ios';
 
@@ -112,19 +128,19 @@ export function LoginScreen() {
           </Pressable>
         </View>
 
-        <Button variant="white" title="Sign in" onPress={submit} />
+        <Button variant="white" title="Sign in" onPress={submit} loading={busy} />
 
         <Divider label="Or" spacing={20} />
 
         {appleFirst ? (
           <>
-            <SocialButton provider="apple" onPress={() => social('apple')} />
-            <SocialButton provider="google" onPress={() => social('google')} />
+            <SocialButton provider="apple" loading={socialBusy === 'apple'} onPress={() => social('apple')} />
+            <SocialButton provider="google" loading={socialBusy === 'google'} onPress={() => social('google')} />
           </>
         ) : (
           <>
-            <SocialButton provider="google" onPress={() => social('google')} />
-            <SocialButton provider="apple" onPress={() => social('apple')} />
+            <SocialButton provider="google" loading={socialBusy === 'google'} onPress={() => social('google')} />
+            <SocialButton provider="apple" loading={socialBusy === 'apple'} onPress={() => social('apple')} />
           </>
         )}
 

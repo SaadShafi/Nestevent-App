@@ -3,8 +3,10 @@ import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { API_ENABLED, errorMessage, isApiError } from '@/api';
 import { EventCard } from '@/components/EventCard';
 import { AppText, BottomSheet, Button, Header, Icon, Screen, useToast } from '@/components/ui';
+import { useMyOrganizations } from '@/hooks/useEvent';
 import { formatEventDate } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { useEventsStore, useSocialStore, useTicketsStore } from '@/store';
@@ -18,9 +20,12 @@ export function VerifiedEventPostScreen() {
   const router = useRouter();
   const toast = useToast();
   const draft = useCreatePostStore();
-  const addPost = useSocialStore((s) => s.addPost);
+  const publishPost = useSocialStore((s) => s.publishPost);
+  const [busy, setBusy] = useState(false);
   const events = useEventsStore((s) => s.events);
   const myTickets = useTicketsStore((s) => s.myTickets);
+  const myOrgs = useMyOrganizations();
+  const hosted = useMemo(() => new Set(myOrgs.map((o) => o.id)), [myOrgs]);
   const [pickerOpen, setPickerOpen] = useState(false);
 
   const event = events.find((e) => e.id === draft.eventId);
@@ -28,33 +33,52 @@ export function VerifiedEventPostScreen() {
   const options = useMemo(() => {
     const mine = new Set(myTickets.map((t) => t.eventId));
     const first = events.filter((e) => mine.has(e.id));
+    // API: a verified post needs a ticket / RSVP / check-in (or hosting) — offer only those events.
+    if (API_ENABLED) return [...first, ...events.filter((e) => !mine.has(e.id) && e.organizationId && hosted.has(e.organizationId))];
     const rest = events.filter((e) => !mine.has(e.id));
     return [...first, ...rest];
-  }, [events, myTickets]);
+  }, [events, myTickets, hosted]);
 
   const openPicker = () => {
     haptic.light();
     setPickerOpen(true);
   };
 
-  const confirm = () => {
+  const confirm = async () => {
     if (!event) return toast('Choose an event first', 'error');
-    addPost({
-      authorId: 'me',
-      eventId: event.id,
-      media: [event.cover],
-      caption: draft.caption.trim() || event.title,
-      location: draft.location || event.city,
-      isPublic: draft.isPublic,
-      organizationId: draft.organizationId ?? undefined,
-    });
-    haptic.success();
-    draft.reset();
-    router.replace('/create-post/success');
+    if (busy) return;
+    setBusy(true);
+    try {
+      await publishPost({
+        eventId: event.id,
+        media: [event.cover],
+        mediaKinds: ['image'],
+        caption: draft.caption.trim() || event.title,
+        location: draft.location || event.city,
+        isPublic: draft.isPublic,
+        organizationId: draft.organizationId ?? undefined,
+      });
+      haptic.success();
+      draft.reset();
+      router.replace('/create-post/success');
+    } catch (e) {
+      haptic.error();
+      const code = isApiError(e) ? e.code : '';
+      toast(
+        code === 'TICKET_REQUIRED'
+          ? 'Verified posts are for guests with a ticket or RSVP to this event.'
+          : code === 'POST_WINDOW_CLOSED'
+            ? 'The window for verified posts about this event has closed.'
+            : errorMessage(e, 'Could not upload your post'),
+        'error',
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
-    <Screen scroll keyboard glow footer={<Button title="Confirm & Upload" variant="white" disabled={!event} onPress={confirm} />}>
+    <Screen scroll keyboard glow footer={<Button title="Confirm & Upload" variant="white" disabled={!event} loading={busy} onPress={confirm} />}>
       <Header title="Create Post" />
       <PostMetaFields />
       {event ? (

@@ -1,18 +1,20 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText, Avatar, Icon } from '@/components/ui';
-import { findUser } from '@/data/mock';
-import type { Conversation } from '@/data/types';
+import type { ChatConversation } from '@/store';
 import { colors } from '@/theme';
 
-import { shortClock } from '../utils';
+import { participantOf, shortClock } from '../utils';
 
 /** Messages list row: avatar, name, last message / typing, time + unread badge. */
-export function ConversationRow({ conversation, onPress }: { conversation: Conversation; onPress: () => void }) {
-  const user = findUser(conversation.participantId);
+export function ConversationRow({ conversation, onPress }: { conversation: ChatConversation; onPress: () => void }) {
+  const user = participantOf(conversation);
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [styles.row, pressed && styles.pressed]} accessibilityRole="button">
-      <Avatar uri={user.avatar} size={52} />
+      <View>
+        <Avatar uri={user.avatar} size={52} />
+        {user.online ? <View style={styles.online} accessibilityLabel="Online" /> : null}
+      </View>
       <View style={styles.body}>
         <AppText variant="h3" numberOfLines={1}>
           {user.displayName}
@@ -50,5 +52,6 @@ const styles = StyleSheet.create({
   body: { flex: 1, gap: 2 },
   typing: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   right: { alignItems: 'flex-end', gap: 8, minHeight: 44, justifyContent: 'space-between' },
+  online: { position: 'absolute', right: 1, bottom: 1, width: 13, height: 13, borderRadius: 7, backgroundColor: colors.success, borderWidth: 2, borderColor: colors.bg },
   badge: { minWidth: 24, height: 24, borderRadius: 12, paddingHorizontal: 7, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
 });

@@ -9,7 +9,8 @@ import { haptic } from '@/lib/haptics';
 import { ruleSummary } from '@/lib/ticketing';
 import { colors } from '@/theme';
 
-import { useEventSetup } from '../../shared/useEventSetup';
+import { useBusy } from '../../event-wizard/useBusy';
+import { useEventSetup } from '../../event-wizard/useRemoteSetup';
 
 /** Would linking `from` → `to` create a cycle (A waits for B, B waits for A)? */
 function createsCycle(from: string, to: string, links: Map<string, string>) {
@@ -42,7 +43,8 @@ export function TicketRuleFormScreen() {
   const dependencyTt = ticketTypes.find((t) => t.id === dependency);
   const draftLink: TicketLink = { ticketTypeId: dependency ?? '', mode: existing?.options?.link?.mode ?? 'cant_buy_until', condition, active: true };
 
-  const save = () => {
+  const [saving, run] = useBusy();
+  const save = async () => {
     let e: string | undefined;
     const links = new Map(ticketTypes.filter((t) => t.options?.link && t.id !== controlled).map((t) => [t.id, t.options!.link!.ticketTypeId]));
     if (!controlled) e = 'Choose the ticket type to control';
@@ -55,7 +57,7 @@ export function TicketRuleFormScreen() {
       haptic.error();
       return;
     }
-    patch({
+    const ok = await patch({
       ticketTypes: ticketTypes.map((t) => {
         // Moving the rule to another ticket clears it from the old one.
         if (existing && t.id === existing.id && t.id !== controlled) return { ...t, options: { ...t.options, link: undefined } };
@@ -63,20 +65,21 @@ export function TicketRuleFormScreen() {
         return t;
       }),
     });
+    if (!ok) return;
     haptic.success();
     toast(existing ? 'Rule updated' : 'Rule added', 'success');
     router.back();
   };
 
-  const remove = () => {
+  const remove = async () => {
     if (!existing) return;
     haptic.medium();
-    patch({ ticketTypes: ticketTypes.map((t) => (t.id === existing.id ? { ...t, options: { ...t.options, link: undefined } } : t)) });
+    await patch({ ticketTypes: ticketTypes.map((t) => (t.id === existing.id ? { ...t, options: { ...t.options, link: undefined } } : t)) });
     router.back();
   };
 
   return (
-    <Screen scroll footer={<Button title="Save Rule" variant="white" onPress={save} />}>
+    <Screen scroll footer={<Button title="Save Rule" variant="white" loading={saving} onPress={() => run(save)} />}>
       <Header
         title={existing ? 'Edit Rule' : 'Add Rule'}
         right={

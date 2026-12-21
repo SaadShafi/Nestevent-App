@@ -2,6 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { errorMessage } from '@/api';
 import { EventCard } from '@/components/EventCard';
 import { AppText, Button, ConfirmDialog, EmptyState, Icon, Screen, SegmentTabs, useToast } from '@/components/ui';
 import type { EventItem } from '@/data/types';
@@ -17,6 +18,8 @@ import { DashboardHeader } from '../components/DashboardHeader';
 import { MarketingHubTab } from '../components/MarketingHubTab';
 import { CreateOrganizationTile, OrganizationTile } from '../components/OrganizationTile';
 import { TeamCard } from '../components/TeamCard';
+import { teamWrites, useRemoteTeam } from '../../organization/useRemoteTeam';
+import { useRemoteDashboard } from '../useRemoteDashboard';
 
 type Tab = 'events' | 'organizations' | 'team' | 'analytics' | 'marketing';
 
@@ -39,11 +42,13 @@ export function OrganizerHomeScreen() {
   const events = useMyEvents();
   const organizations = useMyOrganizations();
   const team = useOrganizerStore((s) => s.team);
-  const removeTeamMember = useOrganizerStore((s) => s.removeTeamMember);
   const doorMode = useOrganizerStore((s) => s.doorMode);
 
   const [tab, setTab] = useState<Tab>(isTab(params.tab) ? params.tab : 'events');
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  // API mode: dashboard totals + Door Manager roles on every focus; the team list on focus too.
+  const dashboard = useRemoteDashboard(true);
+  const remoteTeam = useRemoteTeam();
 
   useEffect(() => {
     if (isTab(params.tab)) setTab(params.tab);
@@ -78,6 +83,11 @@ export function OrganizerHomeScreen() {
       <SegmentTabs variant="orange" scrollable items={TABS} value={tab} onChange={setTab} style={styles.tabs} />
 
       <View style={styles.body}>
+        {dashboard.error && tab === 'events' ? (
+          <AppText variant="caption" secondary style={styles.sectionTitle}>
+            {dashboard.error}
+          </AppText>
+        ) : null}
         {tab === 'events' ? (
           events.length === 0 ? (
             <EmptyState icon="calendar-outline" title="No events yet" message="Tap + to create your first event." />
@@ -116,8 +126,17 @@ export function OrganizerHomeScreen() {
 
         {tab === 'team' ? (
           <>
+            {remoteTeam.error ? (
+              <AppText variant="caption" secondary style={styles.sectionTitle}>
+                {remoteTeam.error}
+              </AppText>
+            ) : null}
             {team.length === 0 ? (
-              <EmptyState icon="people-outline" title="No team members" message="Add door managers and event managers." />
+              <EmptyState
+                icon="people-outline"
+                title={remoteTeam.enabled && remoteTeam.loading ? 'Loading team…' : 'No team members'}
+                message="Add door managers and event managers."
+              />
             ) : (
               team.map((m) => (
                 <TeamCard
@@ -151,9 +170,13 @@ export function OrganizerHomeScreen() {
         confirmVariant="danger"
         onConfirm={() => {
           if (!pendingDelete) return;
-          removeTeamMember(pendingDelete.id);
-          haptic.success();
-          toast('Team member removed', 'success');
+          teamWrites.remove(pendingDelete).then(
+            () => {
+              haptic.success();
+              toast('Team member removed', 'success');
+            },
+            (e) => toast(errorMessage(e, 'Could not remove the team member'), 'error'),
+          );
         }}
       />
     </Screen>

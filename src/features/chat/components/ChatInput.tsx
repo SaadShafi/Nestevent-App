@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { formatBytes } from '@/components/AttachmentPicker';
@@ -18,16 +18,48 @@ type Props = {
   onAddMore?: () => void;
   canAddMore?: boolean;
   bottomInset?: number;
+  /** Typing indicator: true on the first keystroke, false after a short pause or once sent. */
+  onTypingChange?: (typing: boolean) => void;
+  /** E.g. while the conversation is still being created. */
+  disabled?: boolean;
 };
 
+const TYPING_IDLE_MS = 3000;
+
 /** Pill "Type a message ..." input with emoji + attach icons, a strip of staged attachments and an orange send button. */
-export function ChatInput({ onSend, onAttach, pending = [], onRemovePending, onAddMore, canAddMore = true, bottomInset = 0 }: Props) {
+export function ChatInput({ onSend, onAttach, pending = [], onRemovePending, onAddMore, canAddMore = true, bottomInset = 0, onTypingChange, disabled }: Props) {
   const [text, setText] = useState('');
-  const canSend = text.trim().length > 0 || pending.length > 0;
+  const canSend = !disabled && (text.trim().length > 0 || pending.length > 0);
+  const typing = useRef(false);
+  const idle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const typingCb = useRef(onTypingChange);
+  typingCb.current = onTypingChange;
+
+  const stopTyping = () => {
+    clearTimeout(idle.current);
+    if (typing.current) {
+      typing.current = false;
+      typingCb.current?.(false);
+    }
+  };
+  useEffect(() => stopTyping, []);
+
+  const onChange = (t: string) => {
+    setText(t);
+    if (!typingCb.current) return;
+    if (!t) return stopTyping();
+    if (!typing.current) {
+      typing.current = true;
+      typingCb.current(true);
+    }
+    clearTimeout(idle.current);
+    idle.current = setTimeout(stopTyping, TYPING_IDLE_MS);
+  };
 
   const send = () => {
     if (!canSend) return;
     haptic.light();
+    stopTyping();
     onSend(text.trim(), pending);
     setText('');
   };
@@ -79,7 +111,7 @@ export function ChatInput({ onSend, onAttach, pending = [], onRemovePending, onA
         <View style={styles.field}>
           <TextInput
             value={text}
-            onChangeText={setText}
+            onChangeText={onChange}
             placeholder="Type a message ..."
             placeholderTextColor={colors.placeholder}
             selectionColor={colors.primary}
@@ -91,7 +123,7 @@ export function ChatInput({ onSend, onAttach, pending = [], onRemovePending, onA
           <Pressable hitSlop={8} onPress={() => setText((t) => `${t}😊`)} accessibilityLabel="Add emoji">
             <Icon name="happy-outline" size={22} color={colors.text} />
           </Pressable>
-          <Pressable hitSlop={8} onPress={onAttach} accessibilityLabel="Attach file">
+          <Pressable hitSlop={8} onPress={onAttach} disabled={disabled} accessibilityLabel="Attach file">
             <Icon name="attach" size={22} color={colors.text} />
           </Pressable>
         </View>

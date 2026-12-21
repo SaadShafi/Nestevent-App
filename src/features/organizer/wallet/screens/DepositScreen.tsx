@@ -1,8 +1,11 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 
+import { API_ENABLED, errorMessage, newIdempotencyKey } from '@/api';
+import { createDepositRemote, publishableKey } from '@/api/ext/organizerBusiness';
 import { AppText, BottomSheet, Button, Chip, Header, Icon, Screen, useToast } from '@/components/ui';
+import { collectPayment } from '@/lib/payments';
 import { formatCurrency } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { PAYMENT_METHODS, useOrganizerStore } from '@/store';
@@ -24,8 +27,33 @@ export function DepositScreen() {
   const [amount, setAmount] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<number | null>(null);
+  const [paying, setPaying] = useState(false);
+  const idemKey = useRef(newIdempotencyKey());
 
   const value = parseMoney(amount);
+
+  /** API (O11): POST /deposits → Stripe PaymentSheet → credited after Finance review. Owner only, min $5. */
+  const depositRemote = async (rounded: number) => {
+    setPaying(true);
+    try {
+      const r = await createDepositRemote(rounded, idemKey.current);
+      idemKey.current = newIdempotencyKey();
+      const key = r.publishableKey ?? (await publishableKey());
+      if (!r.clientSecret || !key) throw new Error('Card payments are not available right now. Please try again later.');
+      const outcome = await collectPayment({ clientSecret: r.clientSecret, publishableKey: key, label: 'Marketing deposit' });
+      if (outcome === 'cancelled') {
+        toast('Payment cancelled', 'info');
+        return;
+      }
+      haptic.success();
+      setDone(rounded);
+    } catch (e) {
+      haptic.error();
+      toast(errorMessage(e, 'Could not start the deposit'), 'error');
+    } finally {
+      setPaying(false);
+    }
+  };
 
   const submit = () => {
     if (value <= 0) {
@@ -33,8 +61,17 @@ export function DepositScreen() {
       haptic.error();
       return;
     }
+    if (API_ENABLED && value < 5) {
+      setError('The minimum deposit is $5');
+      haptic.error();
+      return;
+    }
     setError(null);
     const rounded = +value.toFixed(2);
+    if (API_ENABLED) {
+      void depositRemote(rounded);
+      return;
+    }
     requestDeposit(rounded);
     haptic.success();
     setDone(rounded);
@@ -47,7 +84,7 @@ export function DepositScreen() {
   };
 
   return (
-    <Screen scroll keyboard footer={<Button title="Deposit" variant="white" onPress={submit} />}>
+    <Screen scroll keyboard footer={<Button title="Deposit" variant="white" loading={paying} onPress={submit} />}>
       <Header title="Deposit Amount" />
 
       <View style={styles.intro}>
@@ -103,7 +140,9 @@ export function DepositScreen() {
             successfully requested
           </AppText>
           <AppText secondary center style={styles.successMsg}>
-            {formatCurrency(done ?? 0)} to be added to your wallet. Please wait 24 to 48 hours for the admin to approve your request.
+            {API_ENABLED
+              ? `${formatCurrency(done ?? 0)} will be added to your marketing balance (boosts and SMS) once Nest Finance reviews the payment, usually within 24 hours.`
+              : `${formatCurrency(done ?? 0)} to be added to your wallet. Please wait 24 to 48 hours for the admin to approve your request.`}
           </AppText>
           <AppText variant="h1" center style={styles.successAmount}>
             {formatCurrency(done ?? 0, { decimals: 2 })}

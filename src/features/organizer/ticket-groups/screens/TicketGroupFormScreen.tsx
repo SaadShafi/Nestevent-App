@@ -9,8 +9,10 @@ import { uid } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { colors } from '@/theme';
 
-import { editorParams, useEventSetup } from '../../shared/useEventSetup';
+import { editorParams } from '../../shared/useEventSetup';
+import { useEventSetup } from '../../event-wizard/useRemoteSetup';
 import { WizardHeading } from '../../shared/WizardHeading';
+import { useBusy } from '../../event-wizard/useBusy';
 
 /** Figma "Create Ticket Group" — name, optional description and visibility. `?id` edits an existing group. */
 export function TicketGroupFormScreen() {
@@ -25,7 +27,8 @@ export function TicketGroupFormScreen() {
   const [visible, setVisible] = useState(existing?.visible ?? true);
   const [error, setError] = useState<string | undefined>();
 
-  const save = () => {
+  const [saving, run] = useBusy();
+  const save = async () => {
     const n = name.trim();
     if (!n) {
       haptic.error();
@@ -38,7 +41,7 @@ export function TicketGroupFormScreen() {
       return;
     }
     const group: TicketGroup = { id: existing?.id ?? uid('tg'), name: n, description: description.trim() || undefined, visible, ticketTypeIds: existing?.ticketTypeIds ?? [] };
-    patch({ ticketGroups: existing ? ticketGroups.map((g) => (g.id === group.id ? group : g)) : [...ticketGroups, group] });
+    if (!(await patch({ ticketGroups: existing ? ticketGroups.map((g) => (g.id === group.id ? group : g)) : [...ticketGroups, group] }))) return;
     haptic.success();
     if (existing) {
       toast('Group updated', 'success');
@@ -50,7 +53,7 @@ export function TicketGroupFormScreen() {
   };
 
   return (
-    <Screen scroll keyboard footer={<Button title="Save Group" onPress={save} />}>
+    <Screen scroll keyboard footer={<Button title="Save Group" loading={saving} onPress={() => run(save)} />}>
       <Header left="back" />
       <WizardHeading title={existing ? 'Edit Ticket Group' : 'Create Ticket Group'} />
 

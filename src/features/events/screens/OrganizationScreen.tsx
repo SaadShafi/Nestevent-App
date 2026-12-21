@@ -6,7 +6,8 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EventCard } from '@/components/EventCard';
-import { AppText, Button, EmptyState, Header, Icon, IconButton, Screen, SectionHeader } from '@/components/ui';
+import { API_ENABLED } from '@/api';
+import { AppText, Button, EmptyState, Header, Icon, IconButton, Screen, SectionHeader, useToast } from '@/components/ui';
 import { useOrganization } from '@/hooks/useEvent';
 import { PostThumbGrid } from '@/features/social/components/PostThumbGrid';
 import { isEventPast } from '@/lib/eventStatus';
@@ -28,6 +29,7 @@ export function OrganizationScreen() {
   const followed = useEventsStore((s) => s.followedOrgs.includes(id ?? ''));
   const toggleFollowOrg = useEventsStore((s) => s.toggleFollowOrg);
   const openConversationWith = useChatStore((s) => s.openConversationWith);
+  const toast = useToast();
 
   const allPosts = useSocialStore((s) => s.posts);
 
@@ -50,6 +52,11 @@ export function OrganizationScreen() {
 
   const onMessage = () => {
     haptic.light();
+    // API mode: chat is 1:1 with the organization's owner (POST /conversations { participantId }).
+    if (API_ENABLED && (!org.ownerId || org.ownerId === 'me')) {
+      toast(org.ownerId === 'me' ? 'This is your organization' : "This organizer can't be messaged yet", 'info');
+      return;
+    }
     const convId = openConversationWith(org.ownerId);
     router.push(`/messages/${convId}`);
   };

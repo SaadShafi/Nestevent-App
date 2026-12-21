@@ -7,13 +7,19 @@ import { AppText, Button, Icon, IconButton, Input } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
 import { colors, radius } from '@/theme';
 
-type Props = { visible: boolean; onClose: () => void; onConfirm: (password: string) => void };
+type Props = {
+  visible: boolean;
+  onClose: () => void;
+  onConfirm: (password: string) => void;
+  /** False for Google / Apple-only accounts: the API deletes them without a password (A6). */
+  requirePassword?: boolean;
+};
 
 /**
  * Second step of account deletion (Figma): confirm your password + agree to Terms & Privacy,
  * then the red "Delete Account" button.
  */
-export function DeleteAccountDialog({ visible, onClose, onConfirm }: Props) {
+export function DeleteAccountDialog({ visible, onClose, onConfirm, requirePassword = true }: Props) {
   const router = useRouter();
   const [password, setPassword] = useState('');
   const [agree, setAgree] = useState(true);
@@ -26,12 +32,12 @@ export function DeleteAccountDialog({ visible, onClose, onConfirm }: Props) {
   };
 
   const submit = () => {
-    if (!password.trim()) {
+    if (requirePassword && !password.trim()) {
       haptic.error();
       setError('Enter your password to continue');
       return;
     }
-    if (password.trim().length < 6) {
+    if (requirePassword && password.trim().length < 6) {
       haptic.error();
       setError('Password must be at least 6 characters');
       return;
@@ -64,12 +70,13 @@ export function DeleteAccountDialog({ visible, onClose, onConfirm }: Props) {
               Delete Account
             </AppText>
             <AppText variant="caption" center secondary style={styles.subtitle}>
-              To Delete your Account Confirm your Password
+              {requirePassword ? 'To Delete your Account Confirm your Password' : 'Your account will be deleted after the grace period'}
             </AppText>
 
+            {requirePassword ? (
             <Input
               password
-              placeholder="New Password"
+              placeholder="Current Password"
               value={password}
               onChangeText={(t) => {
                 setPassword(t);
@@ -82,6 +89,11 @@ export function DeleteAccountDialog({ visible, onClose, onConfirm }: Props) {
               onSubmitEditing={submit}
               containerStyle={styles.input}
             />
+            ) : error ? (
+              <AppText variant="caption" color={colors.danger} style={styles.input}>
+                {error}
+              </AppText>
+            ) : null}
 
             <Pressable
               onPress={() => {

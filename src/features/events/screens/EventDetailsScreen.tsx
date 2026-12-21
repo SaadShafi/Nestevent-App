@@ -1,10 +1,11 @@
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { API_ENABLED, errorMessage, eventAccessToken, hydrateMyTickets, isApiError, ordersApi, refreshEvent, unlockEventRemote } from '@/api';
 import { EventMap } from '@/components/EventMap';
 import { WAVE_H, WaveEdge } from '@/components/WaveEdge';
 import { AttendeesSheet } from '@/components/AttendeesSheet';
@@ -18,12 +19,14 @@ import { useCartStore, useReviewsStore, useTicketsStore } from '@/store';
 import { colors, layout, radius } from '@/theme';
 import { isPubliclyPurchasable, lowestTicketPrice } from '@/lib/tickets';
 
+import { isSoldOut } from '@/features/checkout/ticketRules';
 import { myOrderIdForEvent, refundState } from '@/features/tickets/refund';
 
 import { ConfirmRsvpSheet } from '../components/ConfirmRsvpSheet';
 import { InfoRow } from '../components/InfoRow';
 import { OrganizerRow } from '../components/OrganizerRow';
 import { PasswordGate } from '../components/PasswordGate';
+import { useWaitlist } from '../useWaitlist';
 import { addEventToCalendar, shareEvent } from '../utils';
 
 const GLASS = 'rgba(0,0,0,0.45)';
@@ -64,6 +67,14 @@ export function EventDetailsScreen() {
   const [rsvpOpen, setRsvpOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [attendeesOpen, setAttendeesOpen] = useState(false);
+  const [declineOpen, setDeclineOpen] = useState(false);
+  // API mode: my waitlist entry (sold-out / full events). Not fetched for ticket holders.
+  const waitlist = useWaitlist(id, !hasTicket);
+
+  // API mode: pull the full event (ticket types, fees, questions, viewer state) every time the page opens.
+  useEffect(() => {
+    if (API_ENABLED && id) void refreshEvent(id).catch(() => undefined);
+  }, [id]);
 
   const lowestPrice = useMemo(() => {
     if (!event) return 0;
@@ -103,7 +114,17 @@ export function EventDetailsScreen() {
       router.push(`/event/${event.id}/tickets`);
     });
 
-  const confirmRsvp = (entry: { email: string; phone: string; marketingOptIn: boolean }) => {
+  const confirmRsvp = async (entry: { email: string; phone: string; marketingOptIn: boolean }) => {
+    if (API_ENABLED) {
+      try {
+        await ordersApi.rsvp(event.id, { email: entry.email || undefined, phone: entry.phone || undefined, marketingConsent: entry.marketingOptIn }, { token: eventAccessToken(event.id) });
+        void hydrateMyTickets().catch(() => undefined);
+      } catch (e) {
+        haptic.error();
+        toast(errorMessage(e, 'Could not RSVP'), 'error');
+        return;
+      }
+    }
     rsvp(event.id, entry);
     haptic.success();
     setRsvpOpen(false);
@@ -116,8 +137,71 @@ export function EventDetailsScreen() {
   const capacity = event.guestList.capacity;
   const spotsLeft = Math.max(0, capacity - (event.rsvpCount ?? 0) - (myRsvp ? 1 : 0));
   const refund = refundState(myOrder);
-  const locked = event.visibility === 'password' && !!event.password && !unlocked && !hasTicket;
+  // API mode: the password never reaches the app — the server unlock token is what grants access.
+  const locked = API_ENABLED
+    ? event.visibility === 'password' && !eventAccessToken(event.id) && !hasTicket
+    : event.visibility === 'password' && !!event.password && !unlocked && !hasTicket;
   const past = isEventPast(event);
+
+  // GST-06 (API mode): sold out / full → join the waitlist; a held place shows its deadline and Decline.
+  const sellable = event.ticketTypes.filter(isPubliclyPurchasable);
+  const soldOut = isRsvp ? !myRsvp && capacity > 0 && spotsLeft === 0 : sellable.length > 0 && sellable.every(isSoldOut);
+  const wl = waitlist.entry;
+  const runWaitlist = async (fn: () => Promise<string | undefined>, ok: string) => {
+    haptic.medium();
+    const err = await fn();
+    if (err) {
+      haptic.error();
+      toast(err, 'error');
+    } else {
+      haptic.success();
+      toast(ok, 'success');
+    }
+  };
+  const waitlistFooter =
+    !waitlist.active || waitlist.loading || hasTicket || myRsvp ? null : wl?.status === 'offered' ? (
+      <View style={styles.footerRow}>
+        <View style={styles.flex}>
+          <AppText variant="caption" secondary>
+            A place is held for you
+          </AppText>
+          <AppText variant="title" numberOfLines={1}>
+            {wl.offerExpiresAt ? `Until ${formatDateRange(wl.offerExpiresAt, wl.offerExpiresAt)} · ${formatTime(wl.offerExpiresAt)}` : 'Claim it now'}
+          </AppText>
+        </View>
+        <Button title="Decline" variant="outline" fullWidth={false} onPress={() => setDeclineOpen(true)} disabled={waitlist.busy} />
+        <Button title={isRsvp ? 'RSVP' : 'Buy Ticket'} fullWidth={false} onPress={onBuy} />
+      </View>
+    ) : soldOut || wl ? (
+      <View style={styles.footerRow}>
+        <View style={styles.flex}>
+          <AppText variant="caption" secondary>
+            {isRsvp ? 'Guest List' : 'Tickets'}
+          </AppText>
+          <AppText variant="h2" numberOfLines={1}>
+            {wl ? `#${wl.position} on the waitlist` : isRsvp ? 'Full' : 'Sold out'}
+          </AppText>
+        </View>
+        {wl ? (
+          <Button
+            title="Leave Waitlist"
+            variant="outline"
+            fullWidth={false}
+            loading={waitlist.busy}
+            onPress={() => void runWaitlist(waitlist.leave, 'You left the waitlist')}
+            style={styles.cta}
+          />
+        ) : (
+          <Button
+            title="Join Waitlist"
+            fullWidth={false}
+            loading={waitlist.busy}
+            onPress={() => requireAuth(() => void runWaitlist(() => waitlist.join(), "You're on the waitlist. We'll notify you if a place opens up."))}
+            style={styles.cta}
+          />
+        )}
+      </View>
+    ) : null;
   const flyerW = width - FLYER_MARGIN * 2;
   const flyerH = flyerW / FLYER_ASPECT;
   const flyerTop = insets.top + HEADER_H;
@@ -304,6 +388,8 @@ export function EventDetailsScreen() {
             ) : null}
             <Button title="Ticket Order" variant="white" style={styles.flex} onPress={() => router.push(`/event/${event.id}/ticket-order`)} />
           </View>
+        ) : waitlistFooter ? (
+          waitlistFooter
         ) : isRsvp ? (
           // Figma "View Event - RSVP": Guest List + spots left / RSVP; after confirming: You're going / Cancel RSVP.
           <View style={styles.footerRow}>
@@ -358,15 +444,46 @@ export function EventDetailsScreen() {
         cancelLabel="No, Keep It"
         confirmLabel="Yes, Cancel"
         confirmVariant="white"
-        onConfirm={() => {
+        onConfirm={async () => {
           haptic.medium();
+          if (API_ENABLED && myOrderId) {
+            try {
+              // E11: cancels a confirmed RSVP; the place returns to the event and the waitlist moves up.
+              await ordersApi.cancel(myOrderId);
+              void hydrateMyTickets().catch(() => undefined);
+              void refreshEvent(event.id).catch(() => undefined);
+            } catch (e) {
+              const code = isApiError(e) ? e.code : '';
+              toast(
+                code === 'RSVP_CANCEL_CLOSED'
+                  ? 'This event has started — RSVPs can no longer be cancelled'
+                  : code === 'TICKET_ALREADY_USED'
+                    ? 'You have already checked in'
+                    : errorMessage(e, 'Could not cancel your RSVP'),
+                'error',
+              );
+              return;
+            }
+          }
           cancelRsvp(event.id);
           toast('RSVP cancelled', 'info');
         }}
       />
+      <ConfirmDialog
+        visible={declineOpen}
+        onClose={() => setDeclineOpen(false)}
+        placement="bottom"
+        title="Decline your place?"
+        message="The held place goes to the next guest on the waitlist."
+        cancelLabel="Keep It"
+        confirmLabel="Decline"
+        confirmVariant="white"
+        onConfirm={() => void runWaitlist(waitlist.decline, 'Offer declined')}
+      />
       {locked ? (
         <PasswordGate
-          password={event.password!}
+          password={event.password ?? ''}
+          verify={API_ENABLED ? (value) => unlockEventRemote(event.id, value) : undefined}
           onUnlock={() => unlockEvent(event.id)}
           onCancel={() => (router.canGoBack() ? router.back() : router.replace('/'))}
         />

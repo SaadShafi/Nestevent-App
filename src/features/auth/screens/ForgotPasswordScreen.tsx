@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet } from 'react-native';
 
+import { API_ENABLED, authApi, errorMessage } from '@/api';
 import { AppText, Button, Header, PhoneInput, Screen } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
 import { isPhone, required } from '@/lib/validation';
@@ -11,8 +12,9 @@ export function ForgotPasswordScreen() {
   const [countryCode, setCountryCode] = useState('+1');
   const [phone, setPhone] = useState('');
   const [error, setError] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
 
-  const submit = () => {
+  const submit = async () => {
     const message = !required(phone)
       ? 'Phone number is required'
       : !isPhone(phone)
@@ -23,13 +25,26 @@ export function ForgotPasswordScreen() {
       haptic.error();
       return;
     }
-    haptic.success();
     const full = `${countryCode} ${phone.trim()}`;
+    if (API_ENABLED) {
+      setBusy(true);
+      try {
+        // AUTH-09: same response whether or not the number is registered.
+        await authApi.forgotPassword({ phone: `${countryCode}${phone.replace(/\D/g, '')}` });
+      } catch (e) {
+        setBusy(false);
+        setError(errorMessage(e, 'Could not send the code'));
+        haptic.error();
+        return;
+      }
+      setBusy(false);
+    }
+    haptic.success();
     router.push({ pathname: '/(auth)/otp', params: { flow: 'reset', email: full } });
   };
 
   return (
-    <Screen keyboard glow edges={['top', 'bottom']} footer={<Button variant="white" title="Continue" onPress={submit} />}>
+    <Screen keyboard glow edges={['top', 'bottom']} footer={<Button variant="white" title="Continue" onPress={submit} loading={busy} />}>
       <Header title="Forgot Password" />
       <AppText variant="displaySm" center style={styles.title}>
         In order to reset{'\n'}your password

@@ -7,7 +7,7 @@ import { haptic } from '@/lib/haptics';
 import { colors, radius } from '@/theme';
 
 /** SMS blast list card: orange mail icon, sent date, title + 2-line preview. */
-export function SmsCard({ blast, onPress }: { blast: SmsBlast; onPress: () => void }) {
+export function SmsCard({ blast, onPress }: { blast: Pick<SmsBlast, 'sentAt' | 'title' | 'message'> & { statusLabel?: string }; onPress: () => void }) {
   return (
     <Pressable
       onPress={() => {
@@ -18,7 +18,8 @@ export function SmsCard({ blast, onPress }: { blast: SmsBlast; onPress: () => vo
       <View style={styles.top}>
         <MCIcon name="email-outline" size={30} color={colors.primary} />
         <AppText variant="caption" secondary>
-          Sent: {formatNumericDate(blast.sentAt)}
+          {blast.statusLabel ? `${blast.statusLabel} · ` : 'Sent: '}
+          {formatNumericDate(blast.sentAt)}
         </AppText>
       </View>
       <AppText variant="title" numberOfLines={1}>

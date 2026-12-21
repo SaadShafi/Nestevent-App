@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet } from 'react-native';
 
+import { accountHasPassword, API_ENABLED, deletionBlockedReason, deletionBlockersMessage, errorMessage, isApiError, registerPushDevice, saveTokens, unregisterPushDevice, usersApi } from '@/api';
 import { ConfirmDialog, Header, Icon, ListRow, Screen, Toggle, useToast } from '@/components/ui';
 import { useHasOrganization } from '@/features/organizer/organization/hasOrganization';
 import { haptic } from '@/lib/haptics';
@@ -9,8 +10,13 @@ import { requestPushPermission } from '@/lib/notifications';
 import { useAuthStore, useOrganizerStore } from '@/store';
 import { colors } from '@/theme';
 
+import { notificationPrefsApi } from '@/api/ext/guest';
+
 import { BecomeOrganizerCard } from '../components/BecomeOrganizerCard';
+import { BlockedUsersSheet } from '../components/BlockedUsersSheet';
 import { DeleteAccountDialog } from '../components/DeleteAccountDialog';
+import { NotificationPrefsSheet } from '../components/NotificationPrefsSheet';
+import { SessionsSheet } from '../components/SessionsSheet';
 
 /** Settings: profile / password / push toggle / (organizer: wallet + bank) / delete account + Become Organizer card. */
 export function SettingsScreen() {
@@ -31,6 +37,11 @@ export function SettingsScreen() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [passwordStep, setPasswordStep] = useState(false);
   const [confirmOrganizer, setConfirmOrganizer] = useState(false);
+  // API mode extras: notification preferences, active sessions, blocked accounts.
+  const [prefsOpen, setPrefsOpen] = useState(false);
+  const [sessionsOpen, setSessionsOpen] = useState(false);
+  const [blockedOpen, setBlockedOpen] = useState(false);
+  const signedIn = API_ENABLED && isAuthenticated;
 
   const isOrganizer = role === 'organizer';
   const doorMode = useOrganizerStore((s) => s.doorMode);
@@ -41,6 +52,10 @@ export function SettingsScreen() {
     haptic.selection();
     if (!next) {
       setPushEnabled(false);
+      if (API_ENABLED) {
+        void unregisterPushDevice();
+        void notificationPrefsApi.update({ pushEnabled: false }).catch(() => undefined);
+      }
       return;
     }
     try {
@@ -52,13 +67,56 @@ export function SettingsScreen() {
       }
       setPermissions({ notifications: true });
       setPushEnabled(true);
+      if (API_ENABLED) {
+        void registerPushDevice();
+        void notificationPrefsApi.update({ pushEnabled: true }).catch(() => undefined);
+      }
     } catch {
       toast('Could not enable notifications', 'error');
       setPushEnabled(false);
     }
   };
 
-  const onDelete = () => {
+  /** A6: show blockers (GET /users/me/deletion) before asking for the password. */
+  const startDelete = async () => {
+    if (API_ENABLED) {
+      try {
+        const blocked = await deletionBlockedReason();
+        if (blocked) {
+          haptic.error();
+          toast(blocked, 'error');
+          return;
+        }
+      } catch {
+        // Status unavailable — the delete call itself still reports DELETION_BLOCKED.
+      }
+    }
+    setPasswordStep(true);
+  };
+
+  const onDelete = async (password: string) => {
+    if (API_ENABLED) {
+      try {
+        // AUTH-07: schedules deletion after the grace period and signs out every session server-side.
+        await unregisterPushDevice();
+        await usersApi.requestDeletion(accountHasPassword() ? password : undefined);
+        await saveTokens(null);
+      } catch (e) {
+        void registerPushDevice();
+        haptic.error();
+        const code = isApiError(e) ? e.code : '';
+        const blockers = isApiError(e) && code === 'DELETION_BLOCKED' ? (e.details as { blockers?: string[] } | undefined)?.blockers : undefined;
+        toast(
+          code === 'INVALID_CREDENTIALS'
+            ? 'Incorrect password'
+            : blockers?.length
+              ? deletionBlockersMessage(blockers)
+              : errorMessage(e, 'Your account cannot be deleted right now'),
+          'error',
+        );
+        return;
+      }
+    }
     haptic.success();
     deleteAccount();
     router.replace('/');
@@ -114,11 +172,18 @@ export function SettingsScreen() {
         onPress={() => togglePush(!pushEnabled)}
         right={<Toggle value={pushEnabled} onValueChange={togglePush} />}
       />
+      {signedIn ? (
+        <>
+          <ListRow title="Notification Preferences" icon="options-outline" iconBg="transparent" onPress={() => setPrefsOpen(true)} />
+          <ListRow title="Devices & Sessions" icon="phone-portrait-outline" iconBg="transparent" onPress={() => setSessionsOpen(true)} />
+          <ListRow title="Blocked Accounts" icon="ban-outline" iconBg="transparent" onPress={() => setBlockedOpen(true)} />
+        </>
+      ) : null}
       {isOrganizer ? (
         <>
           <ListRow title="My Wallet" icon="wallet-outline" iconBg="transparent" onPress={() => router.push('/organizer/wallet' as never)} />
           <ListRow
-            title="Bank Accounts"
+            title={API_ENABLED ? 'Payout Account' : 'Bank Accounts'}
             icon="card-outline"
             iconBg="transparent"
             onPress={() => router.push('/organizer/wallet/bank-accounts' as never)}
@@ -146,10 +211,23 @@ export function SettingsScreen() {
         message="Do you really want to delete these Account, you'll permanently lose your:"
         cancelLabel="Cancel"
         confirmLabel="Confirm"
-        onConfirm={() => setTimeout(() => setPasswordStep(true), 250)}
+        onConfirm={() => setTimeout(() => void startDelete(), 250)}
       />
 
-      <DeleteAccountDialog visible={passwordStep} onClose={() => setPasswordStep(false)} onConfirm={onDelete} />
+      {signedIn ? (
+        <>
+          <NotificationPrefsSheet visible={prefsOpen} onClose={() => setPrefsOpen(false)} />
+          <SessionsSheet visible={sessionsOpen} onClose={() => setSessionsOpen(false)} />
+          <BlockedUsersSheet visible={blockedOpen} onClose={() => setBlockedOpen(false)} />
+        </>
+      ) : null}
+
+      <DeleteAccountDialog
+        visible={passwordStep}
+        onClose={() => setPasswordStep(false)}
+        onConfirm={onDelete}
+        requirePassword={!API_ENABLED || accountHasPassword()}
+      />
 
       <ConfirmDialog
         visible={confirmOrganizer}

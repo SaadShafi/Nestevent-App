@@ -1,7 +1,10 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { API_ENABLED, errorMessage, hydrateMyOrganizations, teamApi, type TeamInvitePreviewDto } from '@/api';
+import { syncDoorAccess } from '@/api/ext/organizerBusiness';
 import { AppText, Button, EmptyState, Header, Icon, NestLogo, Screen, useToast } from '@/components/ui';
 import { tabPath } from '@/features/home/utils';
 import { useOrganization } from '@/hooks/useEvent';
@@ -16,9 +19,111 @@ import { roleDescription } from '../../shared/RoleSelect';
  * assigned events; Decline → back to Notifications.
  */
 export function TeamInvitationScreen() {
+  const { id, token } = useLocalSearchParams<{ id?: string; token?: string }>();
+  const localInvite = useOrganizerStore((s) => s.teamInvites.find((i) => i.id === id));
+  // API mode: invitations arrive by email / push with a single-use token (`?token=`).
+  if (API_ENABLED && !localInvite && (token || id)) return <RemoteTeamInvitation token={(token ?? id)!} />;
+  return <LocalTeamInvitation id={id ?? ''} />;
+}
+
+const API_ROLE: Record<TeamInvitePreviewDto['role'], 'Door Manager' | 'Event Manager'> = { owner: 'Event Manager', event_manager: 'Event Manager', door_manager: 'Door Manager' };
+
+/** Accept via POST /team-invites/accept (signed in; the verified email must match the invite). */
+function RemoteTeamInvitation({ token }: { token: string }) {
   const router = useRouter();
   const toast = useToast();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const setDoorMode = useOrganizerStore((s) => s.setDoorMode);
+  const [preview, setPreview] = useState<TeamInvitePreviewDto | null>(null);
+  const [error, setError] = useState<string>();
+  const [accepting, setAccepting] = useState(false);
+
+  useEffect(() => {
+    teamApi.previewInvite(token).then(setPreview, (e) => setError(errorMessage(e, 'This invitation could not be loaded')));
+  }, [token]);
+
+  if (!preview) {
+    return (
+      <Screen>
+        <Header />
+        <EmptyState icon="mail-open-outline" title={error ? 'Invitation unavailable' : 'Loading invitation…'} message={error} />
+      </Screen>
+    );
+  }
+
+  const role = API_ROLE[preview.role];
+  const accept = async () => {
+    setAccepting(true);
+    try {
+      const r = await teamApi.acceptInvite(token);
+      await Promise.allSettled([hydrateMyOrganizations(), syncDoorAccess()]);
+      if (r.role === 'door_manager') setDoorMode(true);
+      haptic.success();
+      toast(`You're now a ${role} for ${preview.organizationName}`, 'success');
+      if (router.canDismiss()) router.dismissAll();
+      router.replace((r.role === 'door_manager' ? tabPath('events') : '/(organizer)/(tabs)/home') as never);
+    } catch (e) {
+      // 410 INVITE_EXPIRED / INVITE_REVOKED, 403 when the signed-in email doesn't match.
+      haptic.error();
+      toast(errorMessage(e, 'Could not accept the invitation'), 'error');
+    } finally {
+      setAccepting(false);
+    }
+  };
+
+  return (
+    <InvitationLayout
+      body={`You've been invited to join ${preview.organizationName} as a ${role} (${preview.emailHint}).`}
+      role={role}
+      footer={
+        preview.status === 'pending' ? (
+          <View style={styles.actions}>
+            <Button title="Not now" variant="white" style={styles.flex} onPress={() => router.back()} />
+            <Button title="Accept Invite" style={styles.flex} loading={accepting} onPress={() => void accept()} />
+          </View>
+        ) : (
+          <AppText center secondary style={styles.answered}>
+            This invitation is {preview.status}.
+          </AppText>
+        )
+      }
+    />
+  );
+}
+
+function InvitationLayout({ body, role, footer }: { body: string; role: 'Door Manager' | 'Event Manager'; footer: ReactNode }) {
+  return (
+    <View style={styles.root}>
+      <LinearGradient pointerEvents="none" colors={['#050505', '#1A0C04', '#3A1505']} locations={[0, 0.55, 1]} style={StyleSheet.absoluteFill} />
+      <Screen backgroundColor="transparent" edges={['top', 'bottom']} footer={footer}>
+        <Header />
+        <View style={styles.center}>
+          <NestLogo size={64} />
+          <AppText center style={styles.title}>
+            Team Invitation
+          </AppText>
+          <AppText center style={styles.body}>
+            {body}
+          </AppText>
+          <View style={styles.role}>
+            <View style={styles.roleIcon}>
+              <Icon name="scan" size={20} color={colors.white} />
+            </View>
+            <View style={styles.flex}>
+              <AppText variant="title">{role}</AppText>
+              <AppText variant="caption" secondary>
+                {roleDescription(role)}
+              </AppText>
+            </View>
+          </View>
+        </View>
+      </Screen>
+    </View>
+  );
+}
+
+function LocalTeamInvitation({ id }: { id: string }) {
+  const router = useRouter();
+  const toast = useToast();
   const invite = useOrganizerStore((s) => s.teamInvites.find((i) => i.id === id));
   const respond = useOrganizerStore((s) => s.respondToInvite);
   const org = useOrganization(invite?.organizationId);

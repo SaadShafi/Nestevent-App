@@ -2,9 +2,10 @@ import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 
+import { API_ENABLED, authApi, errorMessage, isApiError } from '@/api';
 import { AppText, Button, Header, Input, Screen, useToast } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
-import { isStrongPassword, required } from '@/lib/validation';
+import { isStrongPassword, PASSWORD_RULE_MESSAGE, required } from '@/lib/validation';
 
 const RULES = [
   'At least 12 characters long but 14 or more is better.',
@@ -21,6 +22,7 @@ export function ChangePasswordScreen() {
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
   const [errors, setErrors] = useState<Errors>({});
+  const [busy, setBusy] = useState(false);
   const nextRef = useRef<TextInput>(null);
   const confirmRef = useRef<TextInput>(null);
 
@@ -28,17 +30,30 @@ export function ChangePasswordScreen() {
     if (errors[key]) setErrors((e) => ({ ...e, [key]: undefined }));
   };
 
-  const submit = () => {
+  const submit = async () => {
     const e: Errors = {};
     if (!required(current)) e.current = 'Enter your current password';
     if (!required(next)) e.next = 'Enter a new password';
-    else if (!isStrongPassword(next)) e.next = 'Use 8+ characters with upper, lower case letters and a number';
+    else if (!isStrongPassword(next)) e.next = PASSWORD_RULE_MESSAGE;
     else if (next === current) e.next = 'New password must differ from the current one';
     if (confirm !== next) e.confirm = 'Passwords do not match';
     setErrors(e);
     if (Object.keys(e).length) {
       haptic.error();
       return;
+    }
+    if (API_ENABLED) {
+      setBusy(true);
+      try {
+        await authApi.changePassword(current, next);
+      } catch (err) {
+        haptic.error();
+        const msg = errorMessage(err, 'Could not change your password');
+        setErrors(isApiError(err) && err.code === 'WEAK_PASSWORD' ? { next: msg } : { current: msg });
+        return;
+      } finally {
+        setBusy(false);
+      }
     }
     haptic.success();
     toast('Password changed', 'success');
@@ -47,7 +62,7 @@ export function ChangePasswordScreen() {
   };
 
   return (
-    <Screen scroll keyboard footer={<Button variant="white" title="Change Password" onPress={submit} />}>
+    <Screen scroll keyboard footer={<Button variant="white" title="Change Password" onPress={submit} loading={busy} />}>
       <Header title="Change Password" />
 
       <Input

@@ -5,6 +5,7 @@ import { useOrganizerStore } from '@/store';
 import { colors } from '@/theme';
 
 import { WizardHeading } from '../../shared/WizardHeading';
+import { useDraftSave } from '../useDraftSave';
 
 const LOREM = 'It is a long established fact that a reader will be distracted by the readable';
 
@@ -13,13 +14,14 @@ export function AttendanceModelScreen() {
   const router = useRouter();
   const attendance = useOrganizerStore((s) => s.draft.attendance);
   const setDraft = useOrganizerStore((s) => s.setDraft);
+  const { saving, saveThen } = useDraftSave();
 
   const next = () => {
-    router.push(attendance === 'ticketed' ? '/organizer/create-event/ticket-types' : '/organizer/create-event/guest-list');
+    void saveThen(() => router.push(attendance === 'ticketed' ? '/organizer/create-event/ticket-types' : '/organizer/create-event/guest-list'), { setup: false });
   };
 
   return (
-    <Screen scroll footer={<Button title="Save & Continue" variant="white" onPress={next} />}>
+    <Screen scroll footer={<Button title="Save & Continue" variant="white" loading={saving} onPress={next} />}>
       <Header left="back" />
       <WizardHeading title="Attendance Model" subtitle="Choose Ticketed or RSVP" />
       <OptionCard

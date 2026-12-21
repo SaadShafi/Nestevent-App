@@ -2,10 +2,11 @@ import { forwardRef, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { AppText, Icon } from '@/components/ui';
-import { findUser } from '@/data/mock';
 import type { Comment } from '@/data/types';
 import { haptic } from '@/lib/haptics';
 import { colors, fonts, radius } from '@/theme';
+
+import { useUser } from '../api';
 
 type Props = {
   replyTo: Comment | null;
@@ -34,7 +35,7 @@ export const CommentComposer = forwardRef<TextInput, Props>(function CommentComp
       {replyTo ? (
         <View style={styles.replyChip}>
           <AppText variant="caption" secondary>
-            Replying to {findUser(replyTo.authorId).displayName}
+            Replying to <ReplyName id={replyTo.authorId} />
           </AppText>
           <Pressable onPress={onCancelReply} hitSlop={8} accessibilityLabel="Cancel reply">
             <Icon name="close" size={14} color={colors.textSecondary} />
@@ -71,6 +72,10 @@ export const CommentComposer = forwardRef<TextInput, Props>(function CommentComp
     </View>
   );
 });
+
+function ReplyName({ id }: { id: string }) {
+  return <>{useUser(id).displayName}</>;
+}
 
 const styles = StyleSheet.create({
   wrap: { paddingHorizontal: 16, paddingTop: 10, gap: 8 },

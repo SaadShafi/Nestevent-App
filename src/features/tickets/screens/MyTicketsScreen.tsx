@@ -1,7 +1,9 @@
-import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
+import { API_ENABLED, errorMessage } from '@/api';
+import { refreshMyTicketsRemote } from '@/api/ext/guest';
 import { EventCard } from '@/components/EventCard';
 import { TabHeader, useAppDrawer } from '@/components/navigation/AppDrawer';
 import { AppText, Button, EmptyState, Icon, IconButton, Screen, SegmentTabs } from '@/components/ui';
@@ -32,6 +34,32 @@ export function MyTicketsScreen() {
   const [tab, setTab] = useState<Tab>('upcoming');
 
   const isBrowse = browseMode && !isAuthenticated;
+
+  // API mode: GET /tickets/me + /orders/me on every visit (and pull-to-refresh), plus any missing events.
+  const [loading, setLoading] = useState(API_ENABLED && myTickets.length === 0);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(
+    async (pull = false) => {
+      if (!API_ENABLED || !isAuthenticated) return;
+      if (pull) setRefreshing(true);
+      try {
+        await refreshMyTicketsRemote();
+        setError(null);
+      } catch (e) {
+        setError(errorMessage(e, 'Could not load your tickets'));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [isAuthenticated],
+  );
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
 
   const rows = useMemo(() => {
     const seen = new Set<string>();
@@ -75,10 +103,21 @@ export function MyTicketsScreen() {
   }
 
   return (
-    <Screen withTabBar scroll glow={rows.length === 0}>
+    <Screen
+      withTabBar
+      scroll
+      glow={rows.length === 0}
+      scrollProps={API_ENABLED ? { refreshControl: <RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={colors.primary} /> } : undefined}>
       {header}
       <SegmentTabs items={TABS} value={tab} onChange={setTab} style={styles.tabs} />
-      {rows.length === 0 ? (
+      {loading && rows.length === 0 ? (
+        <ActivityIndicator color={colors.primary} style={styles.loading} />
+      ) : error && rows.length === 0 ? (
+        <View style={styles.center}>
+          <EmptyState icon="cloud-offline-outline" title="Couldn't load your tickets" message={error} />
+          <Button title="Try Again" variant="white" fullWidth={false} onPress={() => void load()} />
+        </View>
+      ) : rows.length === 0 ? (
         <EmptyState
           icon="ticket-outline"
           title={tab === 'upcoming' ? 'No upcoming tickets' : 'No past tickets'}
@@ -137,6 +176,7 @@ export function MyTicketsScreen() {
 const styles = StyleSheet.create({
   tabs: { marginBottom: 16 },
   center: { alignItems: 'center', paddingTop: 40 },
+  loading: { marginTop: 48 },
   pastItem: { marginBottom: 24, gap: 10 },
   pastCard: { marginBottom: 0, opacity: 0.6 },
   endedChip: {

@@ -1,12 +1,13 @@
 import { useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { API_ENABLED, errorMessage, hostOrdersApi, mapOrder } from '@/api';
 import { AppText, Avatar, BottomSheet, Button, EmptyState, Header, Screen, SegmentTabs, useToast } from '@/components/ui';
 import type { Order } from '@/data/types';
 import { formatCurrency, formatEventDate } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
-import { useTicketsStore } from '@/store';
+import { useEventsStore, useTicketsStore } from '@/store';
 import { colors } from '@/theme';
 
 import { StatusPill } from '../components/StatusPill';
@@ -28,6 +29,23 @@ export function RefundRequestsScreen() {
   const resolveRefund = useTicketsStore((s) => s.resolveRefund);
   const [tab, setTab] = useState<Tab>('pending');
   const [detailId, setDetailId] = useState<string | null>(null);
+  const orgId = useEventsStore((s) => s.events.find((e) => e.id === id)?.organizationId);
+
+  // API mode: load this organization's refund requests (pending + decided) and merge them into the orders list.
+  useEffect(() => {
+    if (!API_ENABLED || !orgId) return;
+    hostOrdersApi
+      .refundRequests(orgId, { eventId: id, limit: 100 })
+      .then((page) => {
+        const incoming = page.data.map((o) => mapOrder(o));
+        useTicketsStore.setState((st) => {
+          const byId = new Map(st.orders.map((o) => [o.id, o]));
+          for (const o of incoming) byId.set(o.id, { ...byId.get(o.id), ...o, ticketIds: byId.get(o.id)?.ticketIds ?? o.ticketIds });
+          return { orders: [...byId.values()] };
+        });
+      })
+      .catch(() => undefined);
+  }, [orgId, id]);
 
   const rows = useMemo(
     () =>
@@ -39,9 +57,19 @@ export function RefundRequestsScreen() {
   );
   const detail = orders.find((o) => o.id === detailId) ?? null;
 
-  const resolve = (action: 'approve' | 'decline') => {
+  const resolve = async (action: 'approve' | 'decline') => {
     if (!detail) return;
-    resolveRefund(detail.id, action);
+    if (API_ENABLED) {
+      try {
+        const dto = action === 'approve' ? await hostOrdersApi.approveRefund(detail.id) : await hostOrdersApi.declineRefund(detail.id);
+        const updated = mapOrder(dto, detail.ticketIds);
+        useTicketsStore.setState((st) => ({ orders: st.orders.map((o) => (o.id === detail.id ? updated : o)) }));
+      } catch (e) {
+        haptic.error();
+        toast(errorMessage(e, 'Could not update this refund request'), 'error');
+        return;
+      }
+    } else resolveRefund(detail.id, action);
     if (action === 'approve') haptic.success();
     else haptic.medium();
     toast(action === 'approve' ? `Refund of ${formatCurrency(detail.total, { decimals: 2 })} approved` : 'Refund request declined', action === 'approve' ? 'success' : 'info');

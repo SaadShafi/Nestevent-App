@@ -1,16 +1,18 @@
 import { useIsFocused, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useMemo, useRef, useState } from 'react';
-import { FlatList, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent, type ViewToken } from 'react-native';
+import { useCallback, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent, type ViewToken } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { TabHeader, useAppDrawer } from '@/components/navigation/AppDrawer';
 import { inboxPath } from '@/features/chat/utils';
-import { EmptyState, IconButton, SegmentTabs } from '@/components/ui';
+import { API_ENABLED } from '@/api';
+import { AppText, EmptyState, IconButton, SegmentTabs } from '@/components/ui';
 import type { Post } from '@/data/types';
-import { useAuthStore, useSocialStore } from '@/store';
+import { useAuthStore } from '@/store';
 import { colors, layout } from '@/theme';
 
+import { useFeed, useMyFollowingSync } from '../api';
 import { CommentsSheet } from '../components/CommentsSheet';
 import { FeedItem } from '../components/FeedItem';
 import { ReportSheet } from '../components/ReportSheet';
@@ -29,8 +31,6 @@ export function SocialFeedScreen() {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const { openDrawer, drawer } = useAppDrawer();
-  const posts = useSocialStore((s) => s.posts);
-  const following = useSocialStore((s) => s.following);
   const isOrganizer = useAuthStore((s) => s.role === 'organizer');
   const focused = useIsFocused();
   const [visibleId, setVisibleId] = useState<string | null>(null);
@@ -42,10 +42,9 @@ export function SocialFeedScreen() {
   const itemHeight = containerHeight || windowHeight;
   const bottomPadding = layout.tabBarHeight + layout.tabBarBottomOffset + insets.bottom + 12;
 
-  const data = useMemo(
-    () => (tab === 'following' ? posts.filter((p) => following.includes(p.authorId)) : posts),
-    [posts, following, tab],
-  );
+  const feed = useFeed(tab);
+  const data = feed.data;
+  useMyFollowingSync();
 
   // Only the post filling the screen plays its video.
   const viewability = useRef({ itemVisiblePercentThreshold: 60 }).current;
@@ -86,7 +85,20 @@ export function SocialFeedScreen() {
       <StatusBar style="light" />
       {data.length === 0 ? (
         <View style={[styles.empty, { paddingTop: insets.top + 140 }]}>
-          <EmptyState icon="people-outline" title="Follow people to see their posts" message="Posts from people you follow will show up here." />
+          {API_ENABLED && feed.loading ? (
+            <ActivityIndicator color={colors.primary} style={styles.spinner} />
+          ) : API_ENABLED && feed.error ? (
+            <>
+              <EmptyState icon="cloud-offline-outline" title="Couldn't load the feed" message={feed.error} />
+              <AppText variant="label" color={colors.primary} center onPress={() => void feed.refresh()} style={styles.retry}>
+                Try again
+              </AppText>
+            </>
+          ) : tab === 'forYou' && API_ENABLED ? (
+            <EmptyState icon="images-outline" title="No posts yet" message="Posts from the community will show up here." />
+          ) : (
+            <EmptyState icon="people-outline" title="Follow people to see their posts" message="Posts from people you follow will show up here." />
+          )}
         </View>
       ) : (
         <FlatList
@@ -108,6 +120,13 @@ export function SocialFeedScreen() {
           extraData={activeId}
           viewabilityConfig={viewability}
           onViewableItemsChanged={onViewableItemsChanged}
+          onEndReached={API_ENABLED ? () => void feed.loadMore() : undefined}
+          onEndReachedThreshold={2}
+          refreshControl={
+            API_ENABLED ? (
+              <RefreshControl refreshing={feed.refreshing} onRefresh={() => void feed.refresh()} tintColor={colors.white} progressViewOffset={insets.top + 100} />
+            ) : undefined
+          }
         />
       )}
 
@@ -155,4 +174,6 @@ const styles = StyleSheet.create({
   overlay: { position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: 16 },
   tabs: { alignItems: 'center', marginTop: 4 },
   empty: { flex: 1, paddingHorizontal: 16 },
+  spinner: { marginTop: 40 },
+  retry: { marginTop: 12 },
 });

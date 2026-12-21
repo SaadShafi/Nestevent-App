@@ -2,9 +2,10 @@ import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
+import { API_ENABLED, errorMessage, isApiError, nextAuthRoute, registerRemote } from '@/api';
 import { AppText, Button, Input, NestLogo, PhoneInput, Screen } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
-import { isEmail, isPhone, isStrongPassword, required } from '@/lib/validation';
+import { isEmail, isPhone, isStrongPassword, PASSWORD_RULE_MESSAGE, required } from '@/lib/validation';
 import { useAuthStore } from '@/store';
 import { colors, fonts } from '@/theme';
 
@@ -24,6 +25,7 @@ export function RegisterScreen() {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [errors, setErrors] = useState<Errors>({});
+  const [busy, setBusy] = useState(false);
 
   const lastRef = useRef<TextInput>(null);
   const emailRef = useRef<TextInput>(null);
@@ -44,15 +46,16 @@ export function RegisterScreen() {
     else if (!isPhone(phone)) next.phone = 'Enter a valid phone number';
     if (!required(password)) next.password = 'Password is required';
     else if (!isStrongPassword(password))
-      next.password = 'Use at least 8 characters with uppercase, lowercase and a number';
+      next.password = PASSWORD_RULE_MESSAGE;
     if (confirm !== password) next.confirm = 'Passwords do not match';
     setErrors(next);
     if (Object.keys(next).length) {
       haptic.error();
       return;
     }
-    haptic.success();
     const trimmedEmail = email.trim();
+    if (API_ENABLED) return void registerWithApi(trimmedEmail);
+    haptic.success();
     signUp({
       firstName: firstName.trim(),
       lastName: lastName.trim(),
@@ -61,6 +64,32 @@ export function RegisterScreen() {
       displayName: `${firstName.trim()} ${lastName.trim()}`.trim(),
     });
     router.push({ pathname: '/(auth)/otp', params: { email: trimmedEmail, flow: 'register' } });
+  };
+
+  const registerWithApi = async (trimmedEmail: string) => {
+    setBusy(true);
+    try {
+      await registerRemote({
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        email: trimmedEmail,
+        password,
+        phone: `${countryCode}${phone.replace(/\D/g, '')}`,
+      });
+      haptic.success();
+      // Email OTP → phone OTP → Terms gate → interests; steps the server doesn't require are skipped.
+      router.push(nextAuthRoute('/(auth)/choose-interests') as never);
+    } catch (e) {
+      haptic.error();
+      const msg = errorMessage(e, 'Could not create your account');
+      const code = isApiError(e) ? e.code : '';
+      if (code === 'WEAK_PASSWORD') setErrors({ password: msg });
+      else if (code === 'PHONE_TAKEN') setErrors({ phone: 'This number is already verified on another account' });
+      else if (/PHONE/.test(code) || (code === 'VALIDATION_ERROR' && /phone/i.test(msg))) setErrors({ phone: msg });
+      else setErrors({ email: msg });
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -181,7 +210,7 @@ export function RegisterScreen() {
           onSubmitEditing={submit}
         />
 
-        <Button variant="white" title="Sign Up" onPress={submit} style={styles.cta} />
+        <Button variant="white" title="Sign Up" onPress={submit} loading={busy} style={styles.cta} />
 
         <View style={styles.footer}>
           <AppText variant="caption" secondary>

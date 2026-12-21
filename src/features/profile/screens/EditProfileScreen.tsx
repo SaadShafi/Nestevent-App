@@ -2,6 +2,8 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { API_ENABLED, applyProfile, errorMessage, isApiError, usersApi } from '@/api';
+import { isRemoteUri, uploadAvatarFromUri } from '@/api/ext/social';
 import { LocationPicker } from '@/components/LocationPicker';
 import { ProfilePhotoPicker } from '@/components/PhotoPicker';
 import { SocialLinksEditor, type Socials } from '@/components/SocialLinksEditor';
@@ -39,6 +41,7 @@ export function EditProfileScreen() {
   const [city, setCity] = useState(user.city ?? '');
   const [location, setLocation] = useState(user.location);
   const [zipcode, setZipcode] = useState(user.zipcode ?? '');
+  const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<
     Partial<Record<'firstName' | 'lastName' | 'email' | 'phone' | 'displayName' | 'zipcode', string>>
   >({});
@@ -46,7 +49,45 @@ export function EditProfileScreen() {
     if (errors[k]) setErrors((e) => ({ ...e, [k]: undefined }));
   };
 
+  /** API: avatar via presign → /media/avatar/confirm, profile fields via PATCH /users/me. */
+  const saveRemote = async () => {
+    const first = firstName.trim();
+    const last = lastName.trim();
+    const name = displayName.trim() || `${first} ${last}`.trim();
+    setBusy(true);
+    try {
+      if (avatar && !isRemoteUri(avatar) && avatar !== user.avatar) await uploadAvatarFromUri(avatar);
+      const me = await usersApi.updateMe({
+        firstName: first,
+        lastName: last,
+        ...(name !== user.displayName ? { displayName: name } : {}),
+        bio: bio.trim(),
+        socials,
+        location: { address: location.trim(), city: city.trim() || undefined, country: country.trim() || undefined, zipcode: zipcode.trim() || undefined },
+        ...(!avatar && user.avatar ? { avatar: '' as const } : {}),
+      });
+      applyProfile(me);
+      haptic.success();
+      // Email / phone need a verification code (POST /users/me/email|phone → /confirm) — not part of this form yet.
+      const contactChanged = email.trim().toLowerCase() !== user.email.trim().toLowerCase() || `${countryCode} ${phone.trim()}` !== user.phone;
+      toast(contactChanged ? 'Profile updated. Email and phone changes need verification and were not saved.' : 'Profile updated', contactChanged ? 'info' : 'success');
+      if (router.canGoBack()) router.back();
+      else router.replace('/');
+    } catch (e) {
+      haptic.error();
+      if (isApiError(e) && e.code === 'DISPLAY_NAME_TAKEN') {
+        const suggestions = (e.details as { suggestions?: string[] } | undefined)?.suggestions ?? [];
+        setErrors((x) => ({ ...x, displayName: suggestions.length ? `Taken. Try ${suggestions.slice(0, 3).join(', ')}` : 'This display name is taken' }));
+      } else {
+        toast(errorMessage(e, 'Could not update your profile'), 'error');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const save = () => {
+    if (busy) return;
     const next: typeof errors = {};
     if (!required(firstName)) next.firstName = 'First name is required';
     if (!required(lastName)) next.lastName = 'Last name is required';
@@ -59,6 +100,10 @@ export function EditProfileScreen() {
     setErrors(next);
     if (Object.keys(next).length) {
       haptic.error();
+      return;
+    }
+    if (API_ENABLED) {
+      void saveRemote();
       return;
     }
     const first = firstName.trim();
@@ -84,7 +129,7 @@ export function EditProfileScreen() {
   };
 
   return (
-    <Screen scroll keyboard edges={['top']} footer={<Button variant="white" title="Save & Continue" onPress={save} />}>
+    <Screen scroll keyboard edges={['top']} footer={<Button variant="white" title="Save & Continue" loading={busy} onPress={save} />}>
       <Header title="Edit Profile" />
 
       <ProfilePhotoPicker value={avatar} onChange={setAvatar} />

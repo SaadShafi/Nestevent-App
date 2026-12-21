@@ -1,12 +1,15 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { EventCard } from '@/components/EventCard';
-import { AppText, Avatar, EmptyState, Header, Icon, Screen } from '@/components/ui';
+import { API_ENABLED, errorMessage } from '@/api';
+import { AppText, Avatar, BottomSheet, ConfirmDialog, EmptyState, Header, Icon, IconButton, Screen, useToast } from '@/components/ui';
 import { IMG } from '@/data/images';
-import { USER_ATTENDING, findUser } from '@/data/mock';
+import { USER_ATTENDING } from '@/data/mock';
+import { useProfile } from '@/features/social/api';
+import { ReportSheet } from '@/features/social/components/ReportSheet';
 import { isEventPast } from '@/lib/eventStatus';
 import { haptic } from '@/lib/haptics';
 import { shareContent } from '@/lib/share';
@@ -15,6 +18,7 @@ import { colors, fonts, radius } from '@/theme';
 
 import { PostGrid } from '../components/PostGrid';
 import { ProfileHero } from '../components/ProfileHero';
+import { RemotePostGrid } from '../components/RemotePostGrid';
 import { SocialIconRow } from '../components/SocialIconRow';
 import { StatsRow } from '../components/StatsRow';
 
@@ -87,14 +91,23 @@ export function UserDetailsScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const role = useAuthStore((s) => s.role);
+  const toast = useToast();
   const following = useSocialStore((s) => s.following);
+  const requested = useSocialStore((s) => s.requested);
+  const blockedIds = useSocialStore((s) => s.blocked);
   const toggleFollow = useSocialStore((s) => s.toggleFollow);
+  const block = useSocialStore((s) => s.block);
+  const unblock = useSocialStore((s) => s.unblock);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [confirmBlock, setConfirmBlock] = useState(false);
   const openConversationWith = useChatStore((s) => s.openConversationWith);
   const events = useEventsStore((s) => s.events);
   const posts = useSocialStore((s) => s.posts);
   const [tab, setTab] = useState<Tab>('posts');
 
   const userId = id ?? 'me';
+  const profile = useProfile(userId);
 
   // Public posts by this user (organization posts they made on an org's behalf live on the org page).
   const userPosts = useMemo(
@@ -104,7 +117,8 @@ export function UserDetailsScreen() {
 
   // Events the user is attending: upcoming soonest first, then past (most recent first).
   const { upcoming, past } = useMemo(() => {
-    const ids = USER_ATTENDING[userId] ?? [];
+    // API: there is no "events a user attends" endpoint yet — the tab stays empty.
+    const ids = API_ENABLED ? [] : (USER_ATTENDING[userId] ?? []);
     const joined = events.filter((e) => ids.includes(e.id));
     const byDate = (a: { startDate: string }, b: { startDate: string }) =>
       new Date(a.startDate).getTime() - new Date(b.startDate).getTime();
@@ -118,12 +132,51 @@ export function UserDetailsScreen() {
     return <Redirect href={role === 'organizer' ? '/(organizer)/(tabs)/profile' : '/(guest)/(tabs)/profile'} />;
   }
 
-  const user = findUser(userId);
+  const user = profile.user;
   const isFollowing = following.includes(user.id);
+  const isRequested = requested.includes(user.id);
+  const isBlocked = blockedIds.includes(user.id);
+
+  if (API_ENABLED && !user.displayName) {
+    return (
+      <Screen>
+        <Header title="Details" />
+        {profile.loading ? (
+          <ActivityIndicator color={colors.primary} style={styles.spinner} />
+        ) : (
+          <>
+            <EmptyState icon="person-outline" title={profile.error ? "Couldn't load this profile" : 'User not found'} message={profile.error ?? undefined} />
+            {profile.error ? (
+              <AppText variant="label" color={colors.primary} center onPress={() => void profile.reload()}>
+                Try again
+              </AppText>
+            ) : null}
+          </>
+        )}
+      </Screen>
+    );
+  }
 
   const onFollow = () => {
-    isFollowing ? haptic.selection() : haptic.success();
-    toggleFollow(user.id);
+    isFollowing || isRequested ? haptic.selection() : haptic.success();
+    toggleFollow(user.id).catch((e) => toast(errorMessage(e), 'error'));
+  };
+
+  const onBlock = async () => {
+    try {
+      if (isBlocked) {
+        await unblock(user.id);
+        toast(`${user.displayName} unblocked`, 'success');
+      } else {
+        await block(user.id);
+        toast(`${user.displayName} blocked`, 'success');
+      }
+      haptic.success();
+      void profile.reload();
+    } catch (e) {
+      haptic.error();
+      toast(errorMessage(e), 'error');
+    }
   };
 
   const onMessage = () => {
@@ -140,7 +193,20 @@ export function UserDetailsScreen() {
     });
   };
 
-  const overlay = <Header title="Details" overlay titleColor={colors.white} style={styles.header} />;
+  const overlay = (
+    <Header
+      title="Details"
+      overlay
+      titleColor={colors.white}
+      style={styles.header}
+      right={
+        API_ENABLED ? (
+          <IconButton name="ellipsis-horizontal" backgroundColor="rgba(0,0,0,0.45)" onPress={() => setMenuOpen(true)} accessibilityLabel="More options" />
+        ) : undefined
+      }
+    />
+  );
+  const privateLocked = API_ENABLED && profile.isPrivate && !isFollowing;
 
   return (
     <Screen padded={false} scroll edges={[]}>
@@ -193,7 +259,7 @@ export function UserDetailsScreen() {
           style={styles.statsCard}
           action={
             <View style={styles.actions}>
-              <ActionPill label={isFollowing ? 'Following' : 'Follow'} gradient={isFollowing} onPress={onFollow} />
+              <ActionPill label={isFollowing ? 'Following' : isRequested ? 'Requested' : 'Follow'} gradient={isFollowing || isRequested} onPress={onFollow} />
               <ActionPill label="Message" onPress={onMessage} />
             </View>
           }
@@ -201,7 +267,13 @@ export function UserDetailsScreen() {
 
         <HalfTabs value={tab} onChange={setTab} />
         {tab === 'posts' ? (
-          userPosts.length ? (
+          API_ENABLED ? (
+            privateLocked ? (
+              <EmptyState icon="lock-closed-outline" title="This account is private" message={`Follow ${user.firstName} to see their posts.`} />
+            ) : (
+              <RemotePostGrid userId={user.id} emptyMessage={`${user.firstName} hasn't posted anything yet.`} privateMessage={`Follow ${user.firstName} to see their posts.`} />
+            )
+          ) : userPosts.length ? (
             <PostGrid posts={userPosts} />
           ) : (
             <EmptyState icon="images-outline" title="No posts yet" message={`${user.firstName} hasn't posted anything yet.`} />
@@ -230,6 +302,46 @@ export function UserDetailsScreen() {
           </View>
         )}
       </ProfileHero>
+
+      <BottomSheet visible={menuOpen} onClose={() => setMenuOpen(false)} title={user.displayName}>
+        <Pressable
+          onPress={() => {
+            setMenuOpen(false);
+            setReportOpen(true);
+          }}
+          style={({ pressed }) => [styles.menuRow, pressed && styles.pressed]}
+          accessibilityRole="button">
+          <Icon name="flag-outline" size={20} color={colors.text} />
+          <AppText variant="title">Report profile</AppText>
+        </Pressable>
+        <Pressable
+          onPress={() => {
+            setMenuOpen(false);
+            if (isBlocked) void onBlock();
+            else setConfirmBlock(true);
+          }}
+          style={({ pressed }) => [styles.menuRow, pressed && styles.pressed]}
+          accessibilityRole="button">
+          <Icon name="ban-outline" size={20} color={colors.danger} />
+          <AppText variant="title" color={colors.danger}>
+            {isBlocked ? 'Unblock' : 'Block'} {user.firstName || user.displayName}
+          </AppText>
+        </Pressable>
+      </BottomSheet>
+      <ReportSheet
+        target={reportOpen ? { type: 'user', id: user.id, title: user.displayName, subtitle: user.bio, image: user.avatar || undefined } : null}
+        visible={reportOpen}
+        onClose={() => setReportOpen(false)}
+      />
+      <ConfirmDialog
+        visible={confirmBlock}
+        onClose={() => setConfirmBlock(false)}
+        title={`Block ${user.displayName}?`}
+        message="They won't be able to message you or see your content, and you won't see theirs."
+        confirmLabel="Block"
+        confirmVariant="danger"
+        onConfirm={onBlock}
+      />
     </Screen>
   );
 }
@@ -261,6 +373,8 @@ const styles = StyleSheet.create({
   tabs: { flexDirection: 'row', marginTop: 20, gap: 8 },
   tab: { flex: 1, height: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   events: { marginTop: 20 },
+  spinner: { marginTop: 60 },
+  menuRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14 },
   pastTitle: { marginTop: 8, marginBottom: 12 },
   pastTitleFirst: { marginTop: 0 },
   pastCard: { opacity: 0.7 },

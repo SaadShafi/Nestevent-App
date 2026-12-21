@@ -1,17 +1,19 @@
-import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
+import { API_ENABLED, applyProfile, usersApi } from '@/api';
 import { useAppDrawer } from '@/components/navigation/AppDrawer';
 import { AppText, Avatar, BottomSheet, Button, EmptyState, Icon, IconButton, Screen, useToast } from '@/components/ui';
 import { IMG } from '@/data/images';
 import { haptic } from '@/lib/haptics';
 import { isLocationError, locate, openLocationSettings } from '@/lib/location';
-import { useAuthStore, useChatStore } from '@/store';
+import { selectHasUnreadNotifications, useAuthStore, useChatStore } from '@/store';
 import { colors, radius } from '@/theme';
 
 import { PostGrid } from '../components/PostGrid';
 import { ProfileHero } from '../components/ProfileHero';
+import { RemotePostGrid } from '../components/RemotePostGrid';
 import { SocialIconRow } from '../components/SocialIconRow';
 import { StatsRow } from '../components/StatsRow';
 
@@ -37,7 +39,15 @@ export function ProfileScreen() {
   const setLocation = useAuthStore((s) => s.setLocation);
   const browseMode = useAuthStore((s) => s.browseMode);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
-  const hasUnread = useChatStore((s) => s.notifications.some((n) => !n.read));
+  const hasUnread = useChatStore(selectHasUnreadNotifications);
+
+  // API: refresh my profile (counts, avatar, bio) whenever the tab is shown.
+  useFocusEffect(
+    useCallback(() => {
+      if (!API_ENABLED || !isAuthenticated) return;
+      usersApi.me().then(applyProfile, () => undefined);
+    }, [isAuthenticated]),
+  );
 
   const [locOpen, setLocOpen] = useState(false);
   const [locating, setLocating] = useState(false);
@@ -182,7 +192,7 @@ export function ProfileScreen() {
           }
         />
 
-        <PostGrid />
+        {API_ENABLED ? <RemotePostGrid userId="me" emptyMessage="Share your first post from the Social tab." /> : <PostGrid />}
       </ProfileHero>
 
       <BottomSheet visible={locOpen} onClose={() => setLocOpen(false)} title="Your location">

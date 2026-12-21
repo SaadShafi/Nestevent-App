@@ -2,15 +2,18 @@ import { Outfit_300Light, Outfit_400Regular, Outfit_500Medium, Outfit_600SemiBol
 import { Syne_700Bold, Syne_800ExtraBold } from '@expo-google-fonts/syne';
 import { useFonts } from 'expo-font';
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
+
+import { PushRouter } from '@/features/notifications/usePushRouting';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { useEffect } from 'react';
-import { Platform } from 'react-native';
+import { Alert, Linking, Platform } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { bootstrapSession, onClientUpdateRequired } from '@/api';
 import { DrawerHost } from '@/components/navigation/SideDrawer';
 import { BlurTargetRoot, ShareSheetHost, ToastProvider } from '@/components/ui';
 import { colors } from '@/theme';
@@ -44,6 +47,19 @@ export default function RootLayout() {
 
   useEffect(() => {
     SystemUI.setBackgroundColorAsync(colors.bg).catch(() => {});
+  }, []);
+
+  // Real backend (EXPO_PUBLIC_API_URL set): restore the session and load live data. No-op on mock builds.
+  useEffect(() => {
+    void bootstrapSession();
+    let shown = false;
+    return onClientUpdateRequired(() => {
+      if (shown) return;
+      shown = true;
+      Alert.alert('Update required', 'This version of Nest is no longer supported. Please update the app to continue.', [
+        { text: 'Update', onPress: () => void Linking.openURL(Platform.OS === 'ios' ? 'itms-apps://' : 'market://details?id=com.nestevent.app') },
+      ]);
+    });
   }, []);
 
   useEffect(() => {
@@ -86,6 +102,7 @@ export default function RootLayout() {
                   <Stack.Screen name="delivery-address" options={{ presentation: 'modal' }} />
                   <Stack.Screen name="organizer/event/[id]/scan" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
                 </Stack>
+                <PushRouter />
                 </DrawerHost>
                 <ShareSheetHost />
               </BlurTargetRoot>

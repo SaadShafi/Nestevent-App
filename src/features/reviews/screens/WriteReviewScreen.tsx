@@ -1,7 +1,9 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
+import { API_ENABLED, errorMessage } from '@/api';
+import { reviewGateMessage } from '@/api/ext/social';
 import { EventCard } from '@/components/EventCard';
 import { AppText, Button, EmptyState, Header, Input, Screen, Toggle, useToast } from '@/components/ui';
 import { useEvent } from '@/hooks/useEvent';
@@ -11,7 +13,7 @@ import { useReviewsStore } from '@/store';
 import { colors, layout } from '@/theme';
 
 import { StarRating } from '../components/StarRating';
-import { useCanReview, useMyReview } from '../utils';
+import { useCanReview, useMyReview, useReviewGate } from '../utils';
 
 const MAX = 200;
 
@@ -23,13 +25,33 @@ export function WriteReviewScreen() {
   const event = useEvent(id);
   const canReview = useCanReview(id);
   const existing = useMyReview(id);
-  const addReview = useReviewsStore((s) => s.addReview);
+  const submitReview = useReviewsStore((s) => s.submitReview);
+  const { gate, loading: gateLoading, error: gateError } = useReviewGate(id);
 
   const [rating, setRating] = useState(existing?.rating ?? 0);
   const [text, setText] = useState(existing?.text ?? '');
   const [anonymous, setAnonymous] = useState(existing?.anonymous ?? false);
+  const [busy, setBusy] = useState(false);
+
+  // API: my review arrives with the gate — prefill once it does.
+  const existingId = existing?.id;
+  useEffect(() => {
+    if (!API_ENABLED || !existing) return;
+    setRating(existing.rating);
+    setText(existing.text);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [existingId]);
 
   const header = <Header title="Write A Review" left="close" />;
+
+  if (API_ENABLED && event && gateLoading) {
+    return (
+      <Screen glow>
+        {header}
+        <ActivityIndicator color={colors.primary} style={styles.spinner} />
+      </Screen>
+    );
+  }
 
   if (!event || !canReview) {
     return (
@@ -41,7 +63,9 @@ export function WriteReviewScreen() {
           message={
             !event
               ? undefined
-              : !isEventPast(event)
+              : API_ENABLED
+                ? (gateError ?? reviewGateMessage(gate?.reason))
+                : !isEventPast(event)
                 ? 'You can review this event once it has ended.'
                 : 'Only guests who attended this event can leave a review.'
           }
@@ -50,12 +74,20 @@ export function WriteReviewScreen() {
     );
   }
 
-  const onSubmit = () => {
-    if (!rating) return;
-    addReview({ eventId: event.id, rating, text: text.trim(), anonymous });
-    haptic.success();
-    toast(existing ? 'Review updated' : 'Thanks for your review!', 'success');
-    router.replace({ pathname: '/event/[id]/reviews', params: { id: event.id } });
+  const onSubmit = async () => {
+    if (!rating || busy) return;
+    setBusy(true);
+    try {
+      await submitReview(event.id, rating, text.trim(), anonymous);
+      haptic.success();
+      toast(existing ? 'Review updated' : 'Thanks for your review!', 'success');
+      router.replace({ pathname: '/event/[id]/reviews', params: { id: event.id } });
+    } catch (e) {
+      haptic.error();
+      toast(errorMessage(e, 'Could not submit your review'), 'error');
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -64,7 +96,7 @@ export function WriteReviewScreen() {
       keyboard
       glow
       header={<View style={styles.headerWrap}>{header}</View>}
-      footer={<Button title={existing ? 'Update Review' : 'Submit Review'} variant="white" disabled={!rating} onPress={onSubmit} />}>
+      footer={<Button title={existing ? 'Update Review' : 'Submit Review'} variant="white" disabled={!rating} loading={busy} onPress={onSubmit} />}>
       <EventCard event={event} height={390} style={styles.card} />
 
       <AppText variant="h1" center>
@@ -85,6 +117,8 @@ export function WriteReviewScreen() {
         textAlignVertical="top"
       />
 
+      {/* API: reviews have no anonymous flag (PUT /events/:id/reviews/me takes rating + text only). */}
+      {API_ENABLED ? null : (
       <View style={styles.anonRow}>
         <View style={styles.anonText}>
           <AppText variant="bodyMedium">Post anonymously</AppText>
@@ -94,6 +128,7 @@ export function WriteReviewScreen() {
         </View>
         <Toggle value={anonymous} onValueChange={setAnonymous} accessibilityLabel="Post anonymously" />
       </View>
+      )}
     </Screen>
   );
 }
@@ -105,6 +140,7 @@ const styles = StyleSheet.create({
   stars: { alignSelf: 'center', marginTop: 16, marginBottom: 24 },
   anonRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 8 },
   anonText: { flex: 1, gap: 2 },
+  spinner: { marginTop: 60 },
 });
 
 export default WriteReviewScreen;

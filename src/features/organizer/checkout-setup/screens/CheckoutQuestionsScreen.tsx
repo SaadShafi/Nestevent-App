@@ -8,7 +8,8 @@ import type { CheckoutQuestion, CheckoutQuestionKind } from '@/data/types';
 import { haptic } from '@/lib/haptics';
 import { colors, radius } from '@/theme';
 
-import { editorParams, useEventSetup, useSetupStep } from '../../shared/useEventSetup';
+import { editorParams, useSetupStep } from '../../shared/useEventSetup';
+import { useEventSetup } from '../../event-wizard/useRemoteSetup';
 import { MissingEvent } from './CustomFeesScreen';
 
 export const QUESTION_KIND_LABEL: Record<CheckoutQuestionKind, string> = {

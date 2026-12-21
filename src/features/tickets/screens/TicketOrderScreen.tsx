@@ -1,8 +1,10 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { API_ENABLED } from '@/api';
+import { refreshMyTicketsRemote } from '@/api/ext/guest';
 import { AppText, Button, Card, EmptyState, Header, Screen } from '@/components/ui';
 import type { Ticket } from '@/data/types';
 import { useEvent } from '@/hooks/useEvent';
@@ -31,6 +33,11 @@ function TicketOrderBody() {
   const myTickets = useTicketsStore((s) => s.myTickets);
   const orderId = myOrderIdForEvent(myTickets, id ?? '');
   const refund = refundState(useTicketsStore((s) => s.orders.find((o) => o.id === orderId)));
+
+  // API mode: tickets / order status may have changed (refund decided, transfer, check-in).
+  useEffect(() => {
+    if (API_ENABLED) void refreshMyTicketsRemote().catch(() => undefined);
+  }, [id]);
 
   const groups = useMemo<Group[]>(() => {
     const map = new Map<string, Group>();

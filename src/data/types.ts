@@ -177,6 +177,10 @@ export type EventItem = {
   title: string;
   subtitle?: string; // lineup e.g. "Eminem, Dr. Dre..."
   category: string; // Music, Jazz, Rap
+  /** API taxonomy key behind `category` (send this, show `category`). */
+  categoryKey?: string;
+  /** API mode: the server's raw status (`cancelled`, `suspended`, `pending_review`…). */
+  serverStatus?: string;
   genre?: string;
   cover: string;
   gallery: string[];
@@ -217,6 +221,8 @@ export type EventItem = {
   status: EventStatus;
   checkout?: CheckoutSettings;
   boosted?: boolean;
+  /** Submitted for admin review (server status `pending_review`, E2): listed with drafts, shown as "In review". */
+  inReview?: boolean;
   stats?: { revenue: number; ticketsSold: number; pageVisits: number };
 };
 
@@ -272,7 +278,11 @@ export type Order = {
   tax: number;
   total: number;
   createdAt: string;
-  status: 'paid' | 'refund_requested' | 'refunded' | 'declined';
+  status: 'pending' | 'paid' | 'refund_requested' | 'refunded' | 'declined' | 'cancelled';
+  /** Human label for the server's 8 order statuses (E12), e.g. "Awaiting payment", "Partially refunded". */
+  statusLabel?: string;
+  /** Free RSVP (cancelled with POST /orders/:id/cancel) vs. a paid purchase (refund request). */
+  source?: 'purchase' | 'rsvp' | 'complimentary' | 'door';
   refundReason?: string;
   /** Optional free text from "Add Details" on Request Refund. */
   refundDetails?: string;

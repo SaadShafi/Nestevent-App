@@ -10,6 +10,7 @@ import { useOrganizerStore } from '@/store';
 import { colors, radius } from '@/theme';
 
 import { StatIcon } from '../../components/StatsRow';
+import { useRemoteAnalytics, weekdayLabel } from '../../analytics/useRemoteAnalytics';
 
 const WEEK = [
   { label: 'Mon', value: 62 },
@@ -30,6 +31,8 @@ export function AnalyticsTab() {
 
   const selected = events.find((e) => e.id === eventId);
   const options = useMemo(() => events.map((e) => ({ value: e.id, label: e.title })), [events]);
+  // API mode: last 30 days from GET /organizations/:orgId/analytics, or /events/:id/analytics when one is picked.
+  const remote = useRemoteAnalytics(eventId, 30);
 
   // One event when selected, otherwise the totals across all of the organizer's events.
   const stats = useMemo(() => {
@@ -43,13 +46,23 @@ export function AnalyticsTab() {
       { revenue: 0, ticketsSold: 0, pageVisits: 0 },
     );
   }, [selected, events]);
-  const revenue = formatCurrency(stats.revenue, { compact: true });
-  const views = formatCompact(stats.pageVisits);
-  const conversion = stats.pageVisits > 0 ? `${((stats.ticketsSold / stats.pageVisits) * 100).toFixed(1)}%` : '0%';
-  const sales = formatCurrency(stats.revenue, { compact: true });
+  const r = remote.enabled ? remote.data : null;
+  const revenue = formatCurrency(r ? r.revenue : stats.revenue, { compact: true });
+  const views = formatCompact(r ? r.views : stats.pageVisits);
+  const conversion = r
+    ? `${r.conversion.toFixed(1)}%`
+    : stats.pageVisits > 0
+      ? `${((stats.ticketsSold / stats.pageVisits) * 100).toFixed(1)}%`
+      : '0%';
+  const sales = formatCurrency(r ? r.revenue : stats.revenue, { compact: true });
   const promoPerformance = formatCurrency(
-    promos.filter((p) => !selected || !p.eventId || p.eventId === selected.id).reduce((n, p) => n + p.revenue, 0),
+    r ? r.promoRevenue : promos.filter((p) => !selected || !p.eventId || p.eventId === selected.id).reduce((n, p) => n + p.revenue, 0),
     { compact: true },
+  );
+  // Last 7 days of tickets sold (API); the demo week offline.
+  const week = useMemo(
+    () => (r?.series.length ? r.series.slice(-7).map((p) => ({ label: weekdayLabel(p.date), value: p.tickets ?? 0 })) : remote.enabled ? [] : WEEK),
+    [r, remote.enabled],
   );
 
   return (
@@ -89,7 +102,12 @@ export function AnalyticsTab() {
         />
       </View>
 
-      <BarChart data={WEEK} />
+      {remote.enabled && (remote.error || (remote.loading && !r)) ? (
+        <AppText variant="caption" secondary>
+          {remote.error ?? 'Loading analytics…'}
+        </AppText>
+      ) : null}
+      {week.length ? <BarChart data={week} /> : null}
 
       <View style={styles.tiles}>
         <View style={[styles.tile, styles.tileOrange]}>

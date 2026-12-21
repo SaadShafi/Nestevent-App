@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { toDollars } from '@/api';
 import { GradientHeader } from '@/components/GradientHeader';
 import { HeaderGlassButton, HomeHeaderBar } from '@/components/HomeHeaderBar';
 import { useAppDrawer } from '@/components/navigation/AppDrawer';
@@ -15,6 +16,7 @@ import { useAuthStore } from '@/store';
 import { colors } from '@/theme';
 
 import { StatIcon } from '../../components/StatsRow';
+import { useRemoteDashboard } from '../useRemoteDashboard';
 
 /** Orange gradient header: white logo, location, "+" / search actions (chat lives in the Messages tab) and the three glass stat tiles. */
 export function DashboardHeader() {
@@ -23,8 +25,18 @@ export function DashboardHeader() {
   const events = useMyEvents();
   const [locationOpen, setLocationOpen] = useState(false);
   const { openDrawer } = useAppDrawer();
+  const remote = useRemoteDashboard();
+  const totals = remote.data?.totals;
 
   const stats = useMemo(() => {
+    // API mode: organization totals from GET /organizations/:orgId/dashboard.
+    if (remote.enabled) {
+      return {
+        events: formatCompact(totals?.events ?? 0),
+        tickets: formatCompact(totals?.ticketsSold ?? 0),
+        earnings: formatCurrency(toDollars(totals?.revenue), { compact: true }),
+      };
+    }
     const tickets = events.reduce((n, e) => n + (e.stats?.ticketsSold ?? 0), 0);
     const earnings = events.reduce((n, e) => n + (e.stats?.revenue ?? 0), 0);
     return {
@@ -32,7 +44,7 @@ export function DashboardHeader() {
       tickets: formatCompact(tickets),
       earnings: formatCurrency(earnings, { compact: true }),
     };
-  }, [events]);
+  }, [events, remote.enabled, totals]);
 
   return (
     <GradientHeader>

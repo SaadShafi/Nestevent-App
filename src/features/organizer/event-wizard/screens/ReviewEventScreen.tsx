@@ -1,7 +1,9 @@
 import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { API_ENABLED } from '@/api/config';
+import { isRemote, loadHostEvent, publishErrorMessage, publishRemote, saveDraftRemote, ticketFeePreview } from '@/api/ext/organizerEvents';
 import { AppText, Button, ConfirmDialog, Icon, ListRow, useToast } from '@/components/ui';
 import type { EventStatus, TicketType } from '@/data/types';
 import { useMyOrganizations } from '@/features/organizer/hooks';
@@ -12,6 +14,7 @@ import { colors } from '@/theme';
 
 import { EventOverview } from '../../event-ops/components/EventOverview';
 import { buildEvent } from '../buildEvent';
+import { useBusy } from '../useBusy';
 
 /**
  * Review Event — previews the event like the guest details page. Figma order: Review → Boost → Event Submitted.
@@ -34,6 +37,26 @@ export function ReviewEventScreen() {
     [organizations, draft.organizationId, myOrgs],
   );
   const [confirmPublish, setConfirmPublish] = useState(false);
+  const [busy, run] = useBusy();
+  const [busyAction, setBusyAction] = useState<EventStatus | null>(null);
+
+  // API mode: GET /events/:id/fee-preview — what buyers pay and what the organizer earns per ticket.
+  const [feePreviewText, setFeePreviewText] = useState<string | null>(null);
+  const absorbAll = draft.ticketTypes.filter((t) => t.price > 0).every((t) => t.options?.absorbFees);
+  useEffect(() => {
+    if (!isRemote(draft.id) || draft.attendance !== 'ticketed') return;
+    let alive = true;
+    ticketFeePreview(draft.id, absorbAll ? 'organizer' : 'buyer')
+      .then((p) => {
+        if (!alive) return;
+        const invalid = [...p.lines.values()].find((l) => !l.valid);
+        setFeePreviewText(invalid?.error ?? p.summary ?? null);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [draft.id, draft.attendance, draft.ticketTypes, absorbAll]);
   // Editing an event that is already live / past: no boost step, the success screen says "Event Updated".
   const isUpdate = !!existing && existing.status !== 'draft';
 
@@ -58,8 +81,38 @@ export function ReviewEventScreen() {
     if (validate('live')) setConfirmPublish(true);
   };
 
+  /** API mode: save the draft (PATCH + setup sync), publish when asked; the server decides live vs in review. */
+  const submitRemote = async (status: EventStatus) => {
+    setBusyAction(status);
+    try {
+      const id = useOrganizerStore.getState().draft.id;
+      if (status === 'live' && !isUpdate) {
+        const res = await publishRemote(id, 'draft');
+        haptic.success();
+        toast(res.inReview ? 'Submitted — your event is in review' : 'Event published', 'success');
+        router.push('/organizer/create-event/boost');
+        return;
+      }
+      const saved = await saveDraftRemote();
+      if (saved) await loadHostEvent(saved.id).catch(() => undefined);
+      haptic.success();
+      resetDraft();
+      toast(status === 'draft' ? 'Draft saved' : 'Event updated', 'success');
+      router.replace({ pathname: '/organizer/create-event/submitted', params: isUpdate && status === 'live' ? { mode: 'updated' } : {} });
+    } catch (e) {
+      haptic.error();
+      toast(publishErrorMessage(e), 'error');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const submit = (status: EventStatus) => {
     if (!validate(status)) return;
+    if (API_ENABLED) {
+      void run(() => submitRemote(status));
+      return;
+    }
     const finalStatus: EventStatus = status === 'live' && existing?.status === 'past' ? 'past' : status;
     upsertEvent(buildEvent(draft, org, finalStatus, existing));
     haptic.success();
@@ -94,8 +147,14 @@ export function ReviewEventScreen() {
       onEditTicket={editTicket}
       footer={
         <View style={styles.footer}>
-          <Button title="Save draft" variant="white" style={styles.flex} onPress={() => submit('draft')} />
-          <Button title={isUpdate ? 'Save changes' : 'Publish event'} style={styles.flex} onPress={isUpdate ? () => submit('live') : askPublish} />
+          <Button title="Save draft" variant="white" style={styles.flex} loading={busy && busyAction === 'draft'} disabled={busy} onPress={() => submit('draft')} />
+          <Button
+            title={isUpdate ? 'Save changes' : 'Publish event'}
+            style={styles.flex}
+            loading={busy && busyAction === 'live'}
+            disabled={busy}
+            onPress={isUpdate ? () => submit('live') : askPublish}
+          />
         </View>
       }>
       {draft.attendance === 'ticketed' ? (
@@ -103,6 +162,7 @@ export function ReviewEventScreen() {
           <AppText variant="h3" style={styles.sectionTitle}>
             Checkout
           </AppText>
+          {feePreviewText ? <ListRow title="Fees & payouts" subtitle={feePreviewText} icon="calculator-outline" /> : null}
           <ListRow
             title="Ticket rules"
             subtitle={rules.length ? `${rules.length} active rule${rules.length === 1 ? '' : 's'}` : 'None'}

@@ -1,7 +1,8 @@
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { API_ENABLED, loadTaxonomy } from '@/api';
 import { AppText, Button, Chip, Header, Icon, Screen, SearchBar, useToast } from '@/components/ui';
 import { INTERESTS } from '@/data/mock';
 import { haptic } from '@/lib/haptics';
@@ -23,16 +24,35 @@ export function ChooseInterestsScreen() {
   // Custom tags typed on this screen (plus any saved earlier that aren't in the built-in list).
   const [custom, setCustom] = useState<string[]>(() => (existing ?? []).filter((t) => !INTERESTS.includes(t)));
   const [query, setQuery] = useState('');
+  /**
+   * E8: with the API the list comes from GET /taxonomy/interest. Chips show the label, the store and the
+   * server keep the key (e.g. `food_and_drink`). Unknown values are rejected (INVALID_INTEREST), so custom
+   * tags are only offered in the offline build.
+   */
+  const [taxonomy, setTaxonomy] = useState<{ key: string; label: string }[] | null>(null);
+  useEffect(() => {
+    if (!API_ENABLED) return;
+    loadTaxonomy('interest')
+      .then((list) => {
+        setTaxonomy(list);
+        // Older profiles may hold labels — convert them to keys so they stay selected.
+        setSelected((cur) => cur.map((v) => list.find((t) => t.key === v || t.label.toLowerCase() === v.toLowerCase())?.key ?? v).filter((v) => list.some((t) => t.key === v)));
+      })
+      .catch(() => toast('Could not load interests', 'error'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const labelOf = (v: string) => taxonomy?.find((t) => t.key === v)?.label ?? v;
+  const allowCustom = !API_ENABLED;
 
-  const all = uniq([...INTERESTS, ...custom]);
+  const all = taxonomy ? taxonomy.map((t) => t.key) : uniq([...INTERESTS, ...custom]);
   const q = query.trim().toLowerCase();
-  const visible = q ? all.filter((t) => t.toLowerCase().includes(q)) : all;
+  const visible = q ? all.filter((t) => labelOf(t).toLowerCase().includes(q)) : all;
 
   const toggle = (tag: string) =>
     setSelected((cur) => (cur.includes(tag) ? cur.filter((t) => t !== tag) : [...cur, tag]));
 
   const addCustom = (v: string) => {
-    const match = all.find((t) => t.toLowerCase() === v.toLowerCase());
+    const match = all.find((t) => labelOf(t).toLowerCase() === v.toLowerCase());
     const tag = match ?? v;
     if (!match) setCustom((cur) => [...cur, tag]);
     setSelected((cur) => (cur.includes(tag) ? cur : [...cur, tag]));
@@ -93,9 +113,9 @@ export function ChooseInterestsScreen() {
 
       <View style={styles.wrap}>
         {visible.map((tag) => (
-          <Chip key={tag} label={tag} selected={selected.includes(tag)} removable onPress={() => toggle(tag)} />
+          <Chip key={tag} label={labelOf(tag)} selected={selected.includes(tag)} removable onPress={() => toggle(tag)} />
         ))}
-        {q && !visible.length ? (
+        {!allowCustom ? null : q && !visible.length ? (
           <Chip
             label={`Add "${query.trim()}"`}
             onPress={() => addCustom(query.trim().replace(/\s+/g, ' '))}
@@ -112,7 +132,7 @@ export function ChooseInterestsScreen() {
       </View>
       {q && !visible.length ? (
         <AppText variant="caption" secondary style={styles.empty}>
-          No matches. Tap above to add it as your own tag.
+          {allowCustom ? 'No matches. Tap above to add it as your own tag.' : 'No matches.'}
         </AppText>
       ) : null}
     </Screen>

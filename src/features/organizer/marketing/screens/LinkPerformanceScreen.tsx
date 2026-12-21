@@ -3,6 +3,8 @@ import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { MultiLineChart } from '@/components/charts';
+import { API_ENABLED } from '@/api';
+import { setTrackingLinkActive, trackingPerformance, type OrgTrackingLink, type TrackingPerformanceDto } from '@/api/ext/organizerBusiness';
 import { AppText, EmptyState, Header, Icon, Screen, SegmentTabs, useToast } from '@/components/ui';
 import type { TrackingLink } from '@/data/types';
 import { formatCurrency } from '@/lib/format';
@@ -13,6 +15,37 @@ import { colors, radius } from '@/theme';
 import { formatNumber, shortTime } from '../../utils';
 import { DELETE_RULE, TrackingLinkActions, useCopyTrackingLink } from '../components/TrackingLinkActions';
 import { TrackingLinkCard } from '../components/TrackingLinkCard';
+import { useRemoteSync } from '../useRemoteList';
+
+const PERIOD: Record<Range, '7d' | '30d' | '90d' | 'all'> = { '7': '7d', '30': '30d', '90': '90d', all: 'all' };
+
+/** API series: clicks per day (`clicksByDay`) + the period totals. Tickets are only available as a total. */
+function remoteSeries(dto: TrackingPerformanceDto, range: Range) {
+  const days = (dto.clicksByDay ?? []).map((d) => (typeof d === 'string' ? { date: d, clicks: 0 } : { date: d.date, clicks: d.clicks ?? 0 }));
+  const label = (iso: string) => {
+    const [y, m, d] = iso.split('-').map(Number);
+    const dt = new Date(y!, (m ?? 1) - 1, d ?? 1);
+    return range === '7' ? DAYS[dt.getDay()]! : `${dt.getDate()} ${MONTHS[dt.getMonth()]}`;
+  };
+  // At most ~7 x-axis labels: bucket the days evenly.
+  const size = Math.max(1, Math.ceil(days.length / 7));
+  const buckets: { label: string; clicks: number }[] = [];
+  for (let i = 0; i < days.length; i += size) {
+    const chunk = days.slice(i, i + size);
+    buckets.push({ label: label(chunk[0]!.date), clicks: chunk.reduce((n, d) => n + d.clicks, 0) });
+  }
+  const p = dto.periodStats;
+  const lastActive = [...days].reverse().find((d) => d.clicks > 0)?.date;
+  return {
+    labels: buckets.map((b) => b.label),
+    clicks: buckets.map((b) => b.clicks),
+    salesScaled: [] as number[],
+    totals: { clicks: p?.clicks ?? 0, sales: p?.tickets ?? 0, revenue: toDollars(p?.netSales) },
+    lastActive,
+    periodLabel: dto.periodLabel,
+  };
+}
+const toDollars = (c?: number) => Math.round(c ?? 0) / 100;
 
 type Range = '7' | '30' | '90' | 'all';
 const RANGES: { key: Range; label: string }[] = [
@@ -92,7 +125,13 @@ export function LinkPerformanceScreen() {
 
   const [range, setRange] = useState<Range>('7');
   const [action, setAction] = useState<{ link: TrackingLink; mode: 'menu' | 'rename' | 'delete' } | null>(null);
-  const data = useMemo(() => (link ? buildSeries(link, range) : null), [link, range]);
+  // API mode: GET /tracking-links/:id?period= (clicks by day, period totals) on focus and range change.
+  const remote = useRemoteSync(() => trackingPerformance(id, PERIOD[range]), [id, range], 'Could not load link performance');
+  const remoteData = useMemo(() => (remote.result ? remoteSeries(remote.result.dto, range) : null), [remote.result, range]);
+  const data = useMemo(
+    () => (API_ENABLED ? remoteData : link ? { ...buildSeries(link, range), lastActive: link.lastActivityAt, periodLabel: undefined } : null),
+    [link, range, remoteData],
+  );
   // Set on delete: the link leaves the store before router.back() finishes, so skip the "not found" flash.
   const [deleted, setDeleted] = useState(false);
 
@@ -102,12 +141,17 @@ export function LinkPerformanceScreen() {
     return (
       <Screen>
         <Header title="Link Performance" />
-        <EmptyState icon="link-outline" title="Tracking link not found" message="It may have been deleted." />
+        <EmptyState
+          icon="link-outline"
+          title={remote.enabled && remote.loading ? 'Loading…' : 'Tracking link not found'}
+          message={remote.error ?? 'It may have been deleted.'}
+        />
       </Screen>
     );
   }
 
-  const hasSales = link.sales > 0;
+  const hasSales = API_ENABLED ? (link as OrgTrackingLink).deletable === false : link.sales > 0;
+  const active = (link as OrgTrackingLink).active !== false;
 
   return (
     <Screen scroll>
@@ -117,8 +161,13 @@ export function LinkPerformanceScreen() {
         link={link}
         onCopy={() => copy(link)}
         onMore={() => setAction({ link, mode: 'menu' })}
-        onRename={() => setAction({ link, mode: 'rename' })}
+        onRename={API_ENABLED ? undefined : () => setAction({ link, mode: 'rename' })}
       />
+      {data.periodLabel ? (
+        <AppText variant="caption" muted style={styles.ranges}>
+          {data.periodLabel}
+        </AppText>
+      ) : null}
 
       <SegmentTabs items={RANGES} value={range} onChange={setRange} variant="orange" scrollable style={styles.ranges} />
 
@@ -128,10 +177,14 @@ export function LinkPerformanceScreen() {
         </AppText>
         <MultiLineChart
           labels={data.labels}
-          series={[
-            { values: data.clicks, color: colors.chart1 },
-            { values: data.salesScaled, color: colors.chart2, dashed: true },
-          ]}
+          series={
+            data.salesScaled.length
+              ? [
+                  { values: data.clicks, color: colors.chart1 },
+                  { values: data.salesScaled, color: colors.chart2, dashed: true },
+                ]
+              : [{ values: data.clicks, color: colors.chart1 }]
+          }
         />
         <View style={styles.chartFoot}>
           <View style={styles.flex}>
@@ -154,7 +207,7 @@ export function LinkPerformanceScreen() {
       <View style={styles.metaRow}>
         <AppText variant="bodyMedium">Last Activity</AppText>
         <AppText variant="body" secondary>
-          {link.lastActivityAt ? stamp(link.lastActivityAt) : 'No activity yet'}
+          {data.lastActive ? (API_ENABLED ? data.lastActive : stamp(data.lastActive)) : 'No activity yet'}
         </AppText>
       </View>
 
@@ -164,7 +217,13 @@ export function LinkPerformanceScreen() {
         onPress={() => {
           if (hasSales) {
             haptic.error();
-            toast(DELETE_RULE, 'error');
+            toast(
+              DELETE_RULE,
+              'error',
+              API_ENABLED && active
+                ? { label: 'Deactivate', onPress: () => void setTrackingLinkActive(link.id, false).then(() => toast('Tracking link deactivated', 'success')) }
+                : undefined,
+            );
             return;
           }
           haptic.light();

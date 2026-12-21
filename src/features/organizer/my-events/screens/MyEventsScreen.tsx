@@ -1,6 +1,10 @@
-import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+
+import { API_ENABLED } from '@/api/config';
+import { errorMessage } from '@/api/errors';
+import { myEventsRemote } from '@/api/ext/organizerEvents';
 
 import { EventCard } from '@/components/EventCard';
 import { AppText, Button, EmptyState, Icon, IconButton, NestLogo, Screen, SegmentTabs } from '@/components/ui';
@@ -9,7 +13,7 @@ import { inboxPath } from '@/features/chat/utils';
 import { LocationSheet } from '@/features/home/components/LocationSheet';
 import { useMyEvents } from '@/features/organizer/hooks';
 import { isEventPast, isEventUpcoming } from '@/lib/eventStatus';
-import { useAuthStore, useOrganizerStore } from '@/store';
+import { useAuthStore, useEventsStore, useOrganizerStore } from '@/store';
 import { colors } from '@/theme';
 
 import { DoorManagerEvents } from '../../door-manager/components/DoorManagerEvents';
@@ -29,6 +33,9 @@ const IN_TAB: Record<Tab, (e: EventItem) => boolean> = {
   past: (e) => e.status !== 'draft' && isEventPast(e),
 };
 
+/** GET /events/mine?tab= — drafts include events in review. */
+const SERVER_TAB = { upcoming: 'live', draft: 'drafts', past: 'past' } as const;
+
 const EMPTY: Record<Tab, { title: string; message: string }> = {
   upcoming: { title: 'No upcoming events', message: 'Publish an event and it will show up here for guests to discover.' },
   draft: { title: 'No drafts', message: 'Start creating an event — you can save it as a draft and finish later.' },
@@ -45,7 +52,39 @@ export function MyEventsScreen() {
   const [tab, setTab] = useState<Tab>('upcoming');
   const [locationOpen, setLocationOpen] = useState(false);
 
-  const rows = useMemo(() => events.filter(IN_TAB[tab]), [events, tab]);
+  // API mode: each tab is the server's list (all my organizations), refreshed whenever the tab is shown.
+  const [remoteIds, setRemoteIds] = useState<Partial<Record<Tab, string[]>>>({});
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const allEvents = useEventsStore((s) => s.events);
+  const load = useCallback(
+    (t: Tab) => {
+      if (!API_ENABLED) return;
+      setLoading(true);
+      myEventsRemote(SERVER_TAB[t])
+        .then((r) => {
+          setRemoteIds((m) => ({ ...m, [t]: r.ids }));
+          setLoadError(null);
+        })
+        .catch((e) => setLoadError(errorMessage(e)))
+        .finally(() => setLoading(false));
+    },
+    [],
+  );
+  useFocusEffect(
+    useCallback(() => {
+      if (!doorMode) load(tab);
+    }, [load, tab, doorMode]),
+  );
+
+  const rows = useMemo(() => {
+    if (!API_ENABLED) return events.filter(IN_TAB[tab]);
+    const ids = remoteIds[tab];
+    if (!ids) return [];
+    const byId = new Map(allEvents.map((e) => [e.id, e]));
+    return ids.map((id) => byId.get(id)).filter((e): e is EventItem => !!e);
+  }, [events, allEvents, remoteIds, tab]);
+  const firstLoad = API_ENABLED && !remoteIds[tab] && (loading || !loadError);
 
   const createEvent = () => {
     resetDraft();
@@ -83,7 +122,14 @@ export function MyEventsScreen() {
         <>
       <SegmentTabs items={TABS} value={tab} onChange={setTab} style={styles.tabs} />
 
-      {rows.length === 0 ? (
+      {firstLoad ? (
+        <ActivityIndicator color={colors.primary} style={styles.loader} />
+      ) : rows.length === 0 && loadError ? (
+        <View>
+          <EmptyState icon="cloud-offline-outline" title="Couldn't load events" message={loadError} />
+          <Button title="Try again" onPress={() => load(tab)} fullWidth={false} style={styles.emptyCta} />
+        </View>
+      ) : rows.length === 0 ? (
         <View>
           <EmptyState icon="calendar-outline" title={EMPTY[tab].title} message={EMPTY[tab].message} />
           {tab !== 'past' ? <Button title="Create event" onPress={createEvent} fullWidth={false} style={styles.emptyCta} /> : null}
@@ -110,4 +156,5 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', gap: 8 },
   tabs: { marginBottom: 16 },
   emptyCta: { alignSelf: 'center', paddingHorizontal: 32 },
+  loader: { marginTop: 40 },
 });

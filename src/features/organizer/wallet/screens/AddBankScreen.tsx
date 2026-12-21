@@ -1,12 +1,44 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 
-import { Button, Header, Input, ListRow, Screen, Toggle, useToast } from '@/components/ui';
+import { API_ENABLED, errorMessage } from '@/api';
+import { AppText, Button, Header, Input, ListRow, Screen, Toggle, useToast } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
 import { useOrganizerStore } from '@/store';
 
-/** Bank Accounts → Add Bank Details form. */
+import { useRemoteWallet } from '../useRemoteWallet';
+
 export function AddBankScreen() {
+  return API_ENABLED ? <StripeBankDetails /> : <LocalAddBank />;
+}
+
+/** API mode: bank details live in the Stripe Express account (B4) — no bank form in the app. */
+function StripeBankDetails() {
+  const toast = useToast();
+  const remote = useRemoteWallet();
+  const [opening, setOpening] = useState(false);
+  const open = async () => {
+    setOpening(true);
+    try {
+      await remote.openPayoutAccount();
+    } catch (e) {
+      toast(errorMessage(e, 'Could not open payout setup'), 'error');
+    } finally {
+      setOpening(false);
+    }
+  };
+  return (
+    <Screen scroll footer={<Button title="Open Stripe payout settings" variant="white" loading={opening} onPress={() => void open()} />}>
+      <Header title="Add Bank Details" />
+      <AppText secondary>
+        Your bank account is added and changed securely in Stripe. Payouts go to the account saved there; only the organization owner can manage it.
+      </AppText>
+    </Screen>
+  );
+}
+
+/** Bank Accounts → Add Bank Details form. */
+function LocalAddBank() {
   const router = useRouter();
   const toast = useToast();
   const bankAccounts = useOrganizerStore((s) => s.bankAccounts);

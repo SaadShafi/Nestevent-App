@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 
+import { API_ENABLED } from '@/api';
 import { Button, Header, Screen, Select } from '@/components/ui';
 import { useMyEvents } from '@/features/organizer/hooks';
 import { haptic } from '@/lib/haptics';
@@ -12,15 +13,22 @@ const AUDIENCES = [
 ];
 const CONSENT = [
   { value: 'Consented contacts only', label: 'Consented contacts only' },
-  { value: 'All contacts', label: 'All contacts', description: 'Not recommended — may violate messaging rules' },
+  // The API always sends to consented contacts only (MKT-05).
+  ...(API_ENABLED ? [] : [{ value: 'All contacts', label: 'All contacts', description: 'Not recommended — may violate messaging rules' }]),
 ];
+const ALL_EVENTS = '__all';
+const AUDIENCE_KEY: Record<string, 'current' | 'past' | 'both'> = { 'Current attendees': 'current', 'Past attendees': 'past', Both: 'both' };
 
 /** SMS Blast step 1: pick audience, event scope and consent filter. */
 export function SmsAudienceScreen() {
   const router = useRouter();
   const events = useMyEvents();
+  // API mode: values are event ids (scope=event) or ALL_EVENTS (scope=all); offline: titles as before.
   const scopes = useMemo(
-    () => [...events.map((e) => ({ value: e.title, label: e.title })), { value: 'All NightBloom events', label: 'All NightBloom events' }],
+    () =>
+      API_ENABLED
+        ? [...events.map((e) => ({ value: e.id, label: e.title })), { value: ALL_EVENTS, label: 'All my events' }]
+        : [...events.map((e) => ({ value: e.title, label: e.title })), { value: 'All NightBloom events', label: 'All NightBloom events' }],
     [events],
   );
 
@@ -38,6 +46,14 @@ export function SmsAudienceScreen() {
     setErrors(errs);
     if (!audience || !scope || !consent) {
       haptic.error();
+      return;
+    }
+    if (API_ENABLED) {
+      const scopeLabel = scopes.find((s) => s.value === scope)?.label ?? scope;
+      router.push({
+        pathname: '/organizer/marketing/sms/message',
+        params: { audience, scope: scopeLabel, consent, audienceKey: AUDIENCE_KEY[audience] ?? 'current', eventId: scope === ALL_EVENTS ? '' : scope },
+      });
       return;
     }
     router.push({ pathname: '/organizer/marketing/sms/message', params: { audience, scope, consent } });

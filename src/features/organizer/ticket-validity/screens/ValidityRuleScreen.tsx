@@ -14,6 +14,8 @@ import { colors, radius } from '@/theme';
 
 import { MissingEvent } from '../../checkout-setup/screens/CustomFeesScreen';
 import { DateTimePair } from '../../event-wizard/components/FormBits';
+import { useBusy } from '../../event-wizard/useBusy';
+import { useValiditySync } from '../useValiditySync';
 
 const MODES: { mode: TicketValidity['mode']; label: string; icon: keyof typeof MaterialCommunityIcons.glyphMap }[] = [
   { mode: 'datetime', label: 'Date & Time', icon: 'ticket-outline' },
@@ -28,6 +30,8 @@ export function ValidityRuleScreen() {
   const { id, ticket } = useLocalSearchParams<{ id: string; ticket?: string }>();
   const event = useEvent(id);
   const upsertEvent = useEventsStore((s) => s.upsertEvent);
+  const { push } = useValiditySync(id);
+  const [saving, run] = useBusy();
   const existing = event?.ticketTypes.find((t) => t.id === ticket);
   const current = ticketValidity(existing);
 
@@ -52,7 +56,7 @@ export function ValidityRuleScreen() {
       ticketTypes: event.ticketTypes.map((t) => (t.id === ttId ? { ...t, options: { ...t.options, validity, validUntil: undefined } } : t)),
     });
 
-  const save = () => {
+  const save = async () => {
     let e: string | undefined;
     const h = parseInt(hours, 10);
     if (!ticketId) e = 'Choose a ticket type';
@@ -67,13 +71,14 @@ export function ValidityRuleScreen() {
     const validity: TicketValidity =
       mode === 'duration' ? { mode, durationHours: h } : { mode, from: from?.toISOString(), until: until?.toISOString() };
     writeRule(ticketId, validity);
+    if (!(await push())) return;
     haptic.success();
     toast('Validity rule saved', 'success');
     router.back();
   };
 
   return (
-    <Screen scroll keyboard footer={<Button title="Save Rule" variant="white" onPress={save} />}>
+    <Screen scroll keyboard footer={<Button title="Save Rule" variant="white" loading={saving} onPress={() => run(save)} />}>
       <Header
         title={existing ? 'Edit Validity Rule' : 'Add Validity Rule'}
         right={
@@ -152,10 +157,11 @@ export function ValidityRuleScreen() {
         message={existing ? `${existing.name} tickets will stay valid for the whole event.` : undefined}
         confirmLabel="Delete"
         confirmVariant="danger"
-        onConfirm={() => {
+        onConfirm={async () => {
           if (!existing) return;
           haptic.medium();
           writeRule(existing.id, undefined);
+          await push();
           router.back();
         }}
       />

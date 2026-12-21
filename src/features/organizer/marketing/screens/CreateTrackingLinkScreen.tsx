@@ -2,6 +2,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { API_ENABLED, errorMessage, isApiError } from '@/api';
+import { createTrackingLinkRemote } from '@/api/ext/organizerBusiness';
 import { AppText, Button, Header, Icon, Input, Screen, Select, useToast } from '@/components/ui';
 import type { TrackingSource } from '@/data/types';
 import { useMyEvents } from '@/features/organizer/hooks';
@@ -31,6 +33,8 @@ export function CreateTrackingLinkScreen() {
   const [name, setName] = useState('');
   const [source, setSource] = useState<TrackingSource>('instagram');
   const [eventError, setEventError] = useState<string>();
+  const [nameError, setNameError] = useState<string>();
+  const [saving, setSaving] = useState(false);
 
   const eventId = fixedEvent?.id ?? pickedEventId;
 
@@ -40,14 +44,35 @@ export function CreateTrackingLinkScreen() {
       haptic.error();
       return;
     }
+    if (API_ENABLED) {
+      void createRemote(eventId);
+      return;
+    }
     const link = addTrackingLink({ name: name.trim() || TRACKING_SOURCES[source].label, source, eventId });
     haptic.success();
     toast('Tracking link created', 'success', { label: 'Copy', onPress: () => copy(link) });
     router.replace(`/organizer/marketing/tracking-links/${link.id}`);
   };
 
+  const createRemote = async (evId: string) => {
+    setSaving(true);
+    try {
+      const link = await createTrackingLinkRemote(evId, name.trim() || TRACKING_SOURCES[source].label, source);
+      haptic.success();
+      toast('Tracking link created', 'success', { label: 'Copy', onPress: () => copy(link) });
+      router.replace(`/organizer/marketing/tracking-links/${link.id}`);
+    } catch (e) {
+      haptic.error();
+      // Link names (campaign) are unique per event, case-insensitive.
+      if (isApiError(e) && e.status === 409) setNameError('A link with this name already exists for this event');
+      else toast(errorMessage(e, 'Could not create the tracking link'), 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
-    <Screen scroll keyboard footer={<Button title="Create Tracking Link" variant="white" onPress={submit} />}>
+    <Screen scroll keyboard footer={<Button title="Create Tracking Link" variant="white" loading={saving} onPress={submit} />}>
       <Header title="Create Tracking Link" />
       <AppText variant="caption" secondary center style={styles.subtitle}>
         For This Event
@@ -74,7 +99,11 @@ export function CreateTrackingLinkScreen() {
         label="Link Name"
         placeholder="E.g Instagram Story, TikTok Promo"
         value={name}
-        onChangeText={setName}
+        onChangeText={(t) => {
+          setName(t);
+          setNameError(undefined);
+        }}
+        error={nameError}
         maxLength={40}
         returnKeyType="done"
       />

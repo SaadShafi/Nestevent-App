@@ -3,11 +3,13 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 
-import { AppText, Button, EmptyState, Header, Icon, IconButton, Screen, useToast } from '@/components/ui';
+import { API_ENABLED, errorMessage, mapTicket, refreshEvent, type TicketDto } from '@/api';
+import { getTicketRemote, refreshMyTicketsRemote, transferTicketRemote } from '@/api/ext/guest';
+import { AppText, BottomSheet, Button, EmptyState, Header, Icon, IconButton, Input, Screen, useToast } from '@/components/ui';
 import { useEvent } from '@/hooks/useEvent';
 import { isEventPast } from '@/lib/eventStatus';
 import { formatCurrency } from '@/lib/format';
@@ -23,8 +25,35 @@ export function TicketScreen() {
   const router = useRouter();
   const toast = useToast();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const ticket = useTicketsStore((s) => s.myTickets.find((t) => t.id === id));
+  const stored = useTicketsStore((s) => s.myTickets.find((t) => t.id === id));
+  // API mode: GET /tickets/:id for the current QR (`qrPayload` rotates on transfer), status and transferability.
+  const [remote, setRemote] = useState<TicketDto | null>(null);
+  const [fetching, setFetching] = useState(API_ENABLED);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [recipient, setRecipient] = useState('');
+  const [recipientError, setRecipientError] = useState<string | undefined>();
+  const [transferring, setTransferring] = useState(false);
+  const ticket = remote ? { ...(stored ?? mapTicket(remote)), qrValue: remote.qrPayload, scanned: remote.status === 'used' } : stored;
   const event = useEvent(ticket?.eventId);
+
+  useEffect(() => {
+    if (!API_ENABLED || !id) return;
+    let live = true;
+    getTicketRemote(id)
+      .then((t) => {
+        if (!live) return;
+        setRemote(t);
+        setFetchError(null);
+        // Opened from a notification before the catalog has this event.
+        void refreshEvent(t.eventId).catch(() => undefined);
+      })
+      .catch((e) => live && setFetchError(errorMessage(e, 'Could not load this ticket')))
+      .finally(() => live && setFetching(false));
+    return () => {
+      live = false;
+    };
+  }, [id]);
   const reviewed = useReviewsStore((s) => s.reviews.some((r) => r.eventId === ticket?.eventId && r.authorId === 'me'));
   const qrRef = useRef<QrRef>(null);
   const [saving, setSaving] = useState(false);
@@ -33,10 +62,41 @@ export function TicketScreen() {
     return (
       <Screen>
         <Header title="Ticket" />
-        <EmptyState icon="ticket-outline" title="Ticket not found" />
+        {fetching ? (
+          <ActivityIndicator color={colors.primary} style={styles.loading} />
+        ) : (
+          <EmptyState icon="ticket-outline" title="Ticket not found" message={fetchError ?? undefined} />
+        )}
       </Screen>
     );
   }
+
+  const canTransfer = API_ENABLED && !!remote?.transferable && remote.status === 'valid' && !isEventPast(event);
+
+  /** POST /tickets/:id/transfer to another app user by email or phone (E.164). */
+  const onTransfer = async () => {
+    const v = recipient.trim();
+    const isEmail = v.includes('@');
+    const phone = v.replace(/[\s()-]/g, '');
+    if (isEmail ? !/^\S+@\S+\.\S+$/.test(v) : !/^\+?\d{7,15}$/.test(phone)) {
+      setRecipientError('Enter an email or a phone number with country code');
+      return;
+    }
+    setTransferring(true);
+    try {
+      await transferTicketRemote(ticket.id, isEmail ? { email: v.toLowerCase() } : { phone: phone.startsWith('+') ? phone : `+${phone}` });
+      haptic.success();
+      setTransferOpen(false);
+      toast('Ticket transferred', 'success');
+      void refreshMyTicketsRemote().catch(() => undefined);
+      if (router.canGoBack()) router.back();
+    } catch (e) {
+      haptic.error();
+      setRecipientError(errorMessage(e, 'Could not transfer this ticket'));
+    } finally {
+      setTransferring(false);
+    }
+  };
 
   // Ticket Validity (organizer setting): only shown/enforced while the event has it switched on.
   const tt = event.ticketTypes.find((t) => t.id === ticket.ticketTypeId);
@@ -98,7 +158,24 @@ export function TicketScreen() {
           />
         </View>
       }>
-      <Header title="Ticket" right={<IconButton name="arrow-redo-outline" onPress={onShare} accessibilityLabel="Share ticket" />} />
+      <Header
+        title="Ticket"
+        right={
+          canTransfer ? (
+            <IconButton
+              name="gift-outline"
+              onPress={() => {
+                setRecipient('');
+                setRecipientError(undefined);
+                setTransferOpen(true);
+              }}
+              accessibilityLabel="Transfer ticket"
+            />
+          ) : (
+            <IconButton name="arrow-redo-outline" onPress={onShare} accessibilityLabel="Share ticket" />
+          )
+        }
+      />
 
       <View style={styles.cover}>
         <Image source={{ uri: event.cover }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
@@ -211,6 +288,27 @@ export function TicketScreen() {
           }
         />
       ) : null}
+
+      <BottomSheet visible={transferOpen} onClose={() => setTransferOpen(false)} title="Transfer Ticket">
+        <AppText secondary style={styles.sheetCopy}>
+          Send this ticket to another Nest user. Their QR code replaces yours, and this ticket leaves your wallet.
+        </AppText>
+        <Input
+          placeholder="Email or phone (+1 555…)"
+          value={recipient}
+          onChangeText={(t) => {
+            setRecipient(t);
+            if (recipientError) setRecipientError(undefined);
+          }}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="email-address"
+          returnKeyType="send"
+          onSubmitEditing={() => void onTransfer()}
+          error={recipientError}
+        />
+        <Button title="Transfer" variant="white" loading={transferring} onPress={() => void onTransfer()} />
+      </BottomSheet>
     </Screen>
   );
 }
@@ -246,6 +344,8 @@ const NOTCH = 28;
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  loading: { marginTop: 48 },
+  sheetCopy: { marginBottom: 16 },
   footer: { flexDirection: 'row', gap: 12 },
   cover: { height: 220, borderRadius: radius.xl, overflow: 'hidden', backgroundColor: colors.surface, marginTop: 4 },
   coverGrad: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 150 },

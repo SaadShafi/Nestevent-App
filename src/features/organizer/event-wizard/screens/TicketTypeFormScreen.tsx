@@ -1,16 +1,18 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { isServerId, ticketFeePreview, type TicketFeeLine } from '@/api/ext/organizerEvents';
 import { AppText, Button, DateTimeField, Header, Input, Screen, Select, Stepper, useToast } from '@/components/ui';
 import type { TicketType, TicketTypeOptions } from '@/data/types';
 import { formatCurrency, uid } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
-import { serviceFeeFor } from '@/store';
+import { serviceFeeFor, useOrganizerStore } from '@/store';
 import { colors } from '@/theme';
 
 import { dateToTimeLabel, TICKET_PRESETS, timeLabelToDate, toDate, type TicketPresetKey } from '../../shared/utils';
-import { useEventSetup } from '../../shared/useEventSetup';
+import { useBusy } from '../useBusy';
+import { useEventSetup } from '../useRemoteSetup';
 import { DateTimePair, FormCard, MoneyStepper, ToggleRow, ValueRow } from '../components/FormBits';
 
 const AGE_OPTIONS = [
@@ -44,7 +46,9 @@ export function TicketTypeFormScreen() {
   const router = useRouter();
   const toast = useToast();
   const { id, eventId, preset, groupId } = useLocalSearchParams<{ id?: string; eventId?: string; preset?: TicketPresetKey; groupId?: string }>();
-  const { ticketTypes: source, ticketGroups, patch } = useEventSetup(eventId);
+  const { ticketTypes: source, ticketGroups, patch, remote } = useEventSetup(eventId);
+  const draftId = useOrganizerStore((s) => s.draft.id);
+  const [saving, run] = useBusy();
 
   const existing = useMemo(() => source.find((t) => t.id === id), [source, id]);
   const isEdit = !!existing;
@@ -110,9 +114,26 @@ export function TicketTypeFormScreen() {
 
   const sold = existing?.sold ?? 0;
   const priceNum = parseFloat(price) || 0;
-  const fee = serviceFeeFor(priceNum);
-  const earn = absorbFees ? Math.max(0, priceNum - fee) : priceNum;
-  const display = absorbFees ? priceNum : priceNum + fee;
+
+  // API mode: the saved ticket's real fees from GET /events/:id/fee-preview (shown while the price is unchanged).
+  const [serverFees, setServerFees] = useState<{ buyer?: TicketFeeLine; organizer?: TicketFeeLine } | null>(null);
+  const feeEventId = eventId ?? draftId;
+  useEffect(() => {
+    if (!remote || !existing || !isServerId(existing.id)) return;
+    let alive = true;
+    Promise.all([ticketFeePreview(feeEventId, 'buyer'), ticketFeePreview(feeEventId, 'organizer')])
+      .then(([b, o]) => alive && setServerFees({ buyer: b.lines.get(existing.id), organizer: o.lines.get(existing.id) }))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [remote, feeEventId, existing?.id]);
+  const serverLine = serverFees && existing && priceNum === existing.price ? (absorbFees ? serverFees.organizer : serverFees.buyer) : undefined;
+
+  const fee = serverLine ? serverLine.fees : serviceFeeFor(priceNum);
+  const earn = serverLine ? serverLine.organizerNet : absorbFees ? Math.max(0, priceNum - fee) : priceNum;
+  const display = serverLine ? serverLine.buyerTotal : absorbFees ? priceNum : priceNum + fee;
 
   const validate = () => {
     const e: Errors = {};
@@ -136,7 +157,7 @@ export function TicketTypeFormScreen() {
     return true;
   };
 
-  const save = () => {
+  const save = async () => {
     if (!validate()) return;
     // Rules / validity are edited on their own screens — carry them over (drop a link whose target is gone).
     const link = o.link && source.some((t) => t.id === o.link!.ticketTypeId) ? o.link : undefined;
@@ -182,7 +203,8 @@ export function TicketTypeFormScreen() {
     };
     const exists = source.some((t) => t.id === tt.id);
     const nextGroups = !exists && groupId ? ticketGroups.map((g) => (g.id === groupId ? { ...g, ticketTypeIds: [...g.ticketTypeIds, tt.id] } : g)) : undefined;
-    patch({ ticketTypes: exists ? source.map((t) => (t.id === tt.id ? tt : t)) : [...source, tt], ...(nextGroups ? { ticketGroups: nextGroups } : null) });
+    const ok = await patch({ ticketTypes: exists ? source.map((t) => (t.id === tt.id ? tt : t)) : [...source, tt], ...(nextGroups ? { ticketGroups: nextGroups } : null) });
+    if (!ok) return;
     haptic.success();
     toast(isEdit ? 'Ticket type updated' : 'Ticket type added', 'success');
     router.back();
@@ -195,7 +217,7 @@ export function TicketTypeFormScreen() {
       footer={
         <View style={styles.footer}>
           <Button title="Close" variant="surface" style={styles.flex} onPress={() => router.back()} />
-          <Button title="Save" variant="white" style={styles.flex} onPress={save} />
+          <Button title="Save" variant="white" style={styles.flex} loading={saving} onPress={() => run(save)} />
         </View>
       }>
       <Header title={isEdit ? 'Edit ticket' : 'Add ticket'} left="back" />
@@ -254,7 +276,7 @@ export function TicketTypeFormScreen() {
         />
         <View style={styles.breakdown}>
           <ValueRow label="You earn" hint={absorbFees ? 'After the service fee you absorb' : undefined} value={money(earn)} />
-          <ValueRow label="Service fee" hint={priceNum > 0 ? '10% + $1.29 per ticket' : 'Free tickets have no fee'} value={money(fee)} />
+          <ValueRow label="Service fee" hint={priceNum > 0 ? (serverLine ? 'Platform + processing fees' : '10% + $1.29 per ticket') : 'Free tickets have no fee'} value={money(fee)} />
           <ValueRow label="Display price" hint="What guests see" value={priceNum > 0 ? money(display) : 'Free'} bold last />
         </View>
         <ToggleRow title="Absorb fees" subtitle="Pay the service fee yourself so guests see the ticket price only" value={absorbFees} onChange={setAbsorbFees} last />

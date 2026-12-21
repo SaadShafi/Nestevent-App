@@ -1,12 +1,16 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
-import { Button, DateTimeField, Header, Input, Screen, Select, useToast } from '@/components/ui';
+import { API_ENABLED, errorMessage, isApiError } from '@/api';
+import { createPromoRemote, updatePromoRemote, type OrgPromoCode } from '@/api/ext/organizerBusiness';
+import { AppText, Button, Chip, DateTimeField, Header, Input, Screen, Select, useToast } from '@/components/ui';
 import type { PromoCode } from '@/data/types';
+import { useMyEvents } from '@/features/organizer/hooks';
 import { haptic } from '@/lib/haptics';
 import { useEventsStore, useOrganizerStore } from '@/store';
+import { colors } from '@/theme';
 
 import { MarketingEventCard } from '../components/MarketingEventCard';
 
@@ -30,11 +34,18 @@ export function CreatePromoCodeScreen() {
   const router = useRouter();
   const toast = useToast();
   const { id, eventId } = useLocalSearchParams<{ id?: string; eventId?: string }>();
-  const existing = useOrganizerStore((s) => s.promoCodes.find((p) => p.id === id));
+  const existing = useOrganizerStore((s) => s.promoCodes.find((p) => p.id === id)) as OrgPromoCode | undefined;
+  // API mode: a promo code always belongs to one event; without `?eventId=` the organizer picks it here.
+  const [pickedEventId, setPickedEventId] = useState<string | null>(null);
   const event = useEventsStore((s) => {
-    const target = eventId ?? existing?.eventId;
+    const target = eventId ?? existing?.eventId ?? pickedEventId;
     return target ? s.events.find((e) => e.id === target) : undefined;
   });
+  const myEvents = useMyEvents();
+  const eventOptions = useMemo(() => myEvents.map((e) => ({ value: e.id, label: e.title })), [myEvents]);
+  const pickEvent = API_ENABLED && !eventId && !existing;
+  const [ticketIds, setTicketIds] = useState<string[]>(existing?.appliesToTicketTypeIds ?? []);
+  const [saving, setSaving] = useState(false);
   const addPromo = useOrganizerStore((s) => s.addPromo);
   const updatePromo = useOrganizerStore((s) => s.updatePromo);
 
@@ -46,7 +57,7 @@ export function CreatePromoCodeScreen() {
   const [perUserLimit, setPerUserLimit] = useState(existing ? String(existing.perUserLimit) : '');
   const [starts, setStarts] = useState<Date | null>(existing ? new Date(existing.starts) : null);
   const [expires, setExpires] = useState<Date | null>(existing ? new Date(existing.expires) : null);
-  const [errors, setErrors] = useState<{ code?: string; value?: string; usageLimit?: string; perUserLimit?: string; starts?: string; expires?: string }>({});
+  const [errors, setErrors] = useState<{ event?: string; tickets?: string; code?: string; value?: string; usageLimit?: string; perUserLimit?: string; starts?: string; expires?: string }>({});
   const clearError = (key: keyof typeof errors) => setErrors((e) => (e[key] ? { ...e, [key]: undefined } : e));
 
   const submit = () => {
@@ -63,6 +74,8 @@ export function CreatePromoCodeScreen() {
     if (!starts) next.starts = 'Pick a start date';
     if (!expires) next.expires = 'Pick an expiry date';
     if (starts && expires && expires.getTime() <= starts.getTime()) next.expires = 'Expiry must be after the start date';
+    if (API_ENABLED && !event) next.event = 'Select an event';
+    if (API_ENABLED && appliesTo === 'selected' && !ticketIds.length) next.tickets = 'Pick at least one ticket type';
     setErrors(next);
     if (Object.keys(next).length || !starts || !expires) {
       haptic.error();
@@ -79,6 +92,19 @@ export function CreatePromoCodeScreen() {
       starts: starts.toISOString(),
       expires: expires.toISOString(),
     };
+    if (API_ENABLED) {
+      void saveRemote({
+        code: cleanCode,
+        discountType,
+        value: num,
+        appliesToTicketTypeIds: appliesTo === 'all' ? [] : ticketIds,
+        usageLimit: base.usageLimit,
+        perUserLimit: base.perUserLimit,
+        startsAt: base.starts,
+        expiresAt: base.expires,
+      });
+      return;
+    }
     haptic.success();
     if (existing) {
       updatePromo({ ...existing, ...base });
@@ -91,10 +117,50 @@ export function CreatePromoCodeScreen() {
     router.replace(`/organizer/marketing/promo-codes/${promo.id}${eventId ? `?eventId=${eventId}` : ''}`);
   };
 
+  const saveRemote = async (input: Parameters<typeof createPromoRemote>[1]) => {
+    setSaving(true);
+    try {
+      if (existing) {
+        await updatePromoRemote(existing.id, input);
+        haptic.success();
+        toast('Promo code updated', 'success');
+        router.back();
+        return;
+      }
+      const promo = await createPromoRemote(event!.id, input);
+      haptic.success();
+      toast('Promo code created', 'success');
+      router.replace(`/organizer/marketing/promo-codes/${promo.id}${eventId ? `?eventId=${eventId}` : ''}`);
+    } catch (e) {
+      haptic.error();
+      // 409 PROMO_CODE_EXISTS: the code is already used on this event (case-insensitive).
+      if (isApiError(e) && e.code === 'PROMO_CODE_EXISTS') setErrors((x) => ({ ...x, code: 'This code already exists for this event' }));
+      else toast(errorMessage(e, 'Could not save the promo code'), 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
-    <Screen scroll keyboard footer={<Button title={existing ? 'Save changes' : 'Create promo'} variant="white" onPress={submit} />}>
+    <Screen scroll keyboard footer={<Button title={existing ? 'Save changes' : 'Create promo'} variant="white" loading={saving} onPress={submit} />}>
       <Header title={existing ? 'Edit Promo Code' : 'Create Promo Code'} />
-      {event ? <MarketingEventCard event={event} style={styles.event} /> : null}
+      {pickEvent ? (
+        <Select
+          outlined
+          label="Event"
+          placeholder="Select event"
+          options={eventOptions}
+          value={pickedEventId}
+          onChange={(v) => {
+            setPickedEventId(v);
+            setTicketIds([]);
+            clearError('event');
+          }}
+          error={errors.event}
+        />
+      ) : event ? (
+        <MarketingEventCard event={event} style={styles.event} />
+      ) : null}
       <Input
         outlined
         label="Code"
@@ -132,6 +198,31 @@ export function CreatePromoCodeScreen() {
         error={errors.value}
       />
       <Select outlined label="Applies to" placeholder="All tickets / Selected ticket types" options={APPLIES_TO} value={appliesTo} onChange={setAppliesTo} />
+      {API_ENABLED && appliesTo === 'selected' ? (
+        <View style={styles.tickets}>
+          {(event?.ticketTypes ?? []).map((t) => (
+            <Chip
+              key={t.id}
+              label={t.name}
+              selected={ticketIds.includes(t.id)}
+              onPress={() => {
+                setTicketIds((cur) => (cur.includes(t.id) ? cur.filter((x) => x !== t.id) : [...cur, t.id]));
+                clearError('tickets');
+              }}
+            />
+          ))}
+          {!event ? (
+            <AppText variant="caption" secondary>
+              Select an event first.
+            </AppText>
+          ) : null}
+          {errors.tickets ? (
+            <AppText variant="caption" color={colors.danger} style={styles.full}>
+              {errors.tickets}
+            </AppText>
+          ) : null}
+        </View>
+      ) : null}
       <Input
         outlined
         label="Usage limit"
@@ -186,4 +277,6 @@ export function CreatePromoCodeScreen() {
 
 const styles = StyleSheet.create({
   event: { marginBottom: 16 },
+  tickets: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: -4, marginBottom: 16 },
+  full: { width: '100%' },
 });

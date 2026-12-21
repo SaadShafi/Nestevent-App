@@ -1,18 +1,18 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { EmptyState, Header, Screen } from '@/components/ui';
-import { useSocialStore } from '@/store';
 import { colors } from '@/theme';
 
+import { usePost } from '../api';
 import { useCreatePostStore } from '../store/createPost.store';
 import { PostDetailsScreen } from './PostDetailsScreen';
 
 /** Edit one of my posts: loads it into the Create Post draft and reuses the Post Details form. */
 export function EditPostScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const post = useSocialStore((s) => s.posts.find((p) => p.id === id));
+  const { post, loading } = usePost(id);
   const reset = useCreatePostStore((s) => s.reset);
   const [ready, setReady] = useState(false);
 
@@ -37,6 +37,15 @@ export function EditPostScreen() {
   // Leaving without saving must not leak the edit into the next Create Post.
   useEffect(() => () => useCreatePostStore.getState().reset(), []);
 
+  if (!post && loading) {
+    return (
+      <Screen>
+        <Header title="Edit Post" />
+        <ActivityIndicator color={colors.primary} style={styles.spinner} />
+      </Screen>
+    );
+  }
+
   if (!post || post.authorId !== 'me') {
     return (
       <Screen>
@@ -54,4 +63,5 @@ export default EditPostScreen;
 
 const styles = StyleSheet.create({
   blank: { flex: 1, backgroundColor: colors.bg },
+  spinner: { marginTop: 60 },
 });

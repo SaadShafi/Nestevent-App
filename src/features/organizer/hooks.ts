@@ -1,3 +1,4 @@
+import { API_ENABLED, myOrganizationIds } from '@/api';
 import { useShallow } from 'zustand/react/shallow';
 
 import { useEventsStore } from '@/store';
@@ -15,11 +16,11 @@ export function useMyOrganizations() {
   return useEventsStore(useShallow((s) => s.organizations.filter((o) => o.ownerId === 'me')));
 }
 
-/** Events belonging to the organizer's organizations. */
+/** Events belonging to the organizer's organizations (owned, or a team member of — API mode). */
 export function useMyEvents() {
   return useEventsStore(
     useShallow((s) => {
-      const mine = new Set(s.organizations.filter((o) => o.ownerId === 'me').map((o) => o.id));
+      const mine = new Set([...s.organizations.filter((o) => o.ownerId === 'me').map((o) => o.id), ...(API_ENABLED ? myOrganizationIds() : [])]);
       return s.events.filter((e) => mine.has(e.organizationId));
     }),
   );

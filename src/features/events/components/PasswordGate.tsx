@@ -8,18 +8,38 @@ import { AppText, Button, Input } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
 import { colors, layout, radius } from '@/theme';
 
-type Props = { password: string; onUnlock: () => void; onCancel: () => void };
+type Props = {
+  password: string;
+  onUnlock: () => void;
+  onCancel: () => void;
+  /** Server check (API mode): resolve to an error message, or undefined when the password was accepted. */
+  verify?: (value: string) => Promise<string | undefined>;
+};
 
 /**
  * Figma "View Event - Password Protected": the event page is blurred behind a bottom card asking for the
  * event password (Cancel / Unlock Event).
  */
-export function PasswordGate({ password, onUnlock, onCancel }: Props) {
+export function PasswordGate({ password, onUnlock, onCancel, verify }: Props) {
   const insets = useSafeAreaInsets();
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
 
-  const unlock = () => {
+  const unlock = async () => {
+    if (verify) {
+      setBusy(true);
+      const message = await verify(value.trim());
+      setBusy(false);
+      if (message) {
+        haptic.error();
+        setError(message);
+        return;
+      }
+      haptic.success();
+      onUnlock();
+      return;
+    }
     if (value.trim() !== password) {
       haptic.error();
       setError('Incorrect password');
@@ -57,7 +77,7 @@ export function PasswordGate({ password, onUnlock, onCancel }: Props) {
           />
           <View style={styles.actions}>
             <Button title="Cancel" variant="outline" style={styles.flex} onPress={onCancel} />
-            <Button title="Unlock Event" variant="white" style={styles.flex} onPress={unlock} />
+            <Button title="Unlock Event" variant="white" style={styles.flex} onPress={unlock} loading={busy} />
           </View>
         </View>
       </KeyboardAvoidingView>

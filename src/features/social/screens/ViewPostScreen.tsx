@@ -1,14 +1,16 @@
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useRef, useState } from 'react';
-import { Pressable, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText, Button, ConfirmDialog, EmptyState, Header, Icon, IconButton, Screen, useToast } from '@/components/ui';
+import { errorMessage } from '@/api';
 import { haptic } from '@/lib/haptics';
 import { useSocialStore } from '@/store';
 import { colors, radius } from '@/theme';
 
+import { usePost } from '../api';
 import { CommentsSheet } from '../components/CommentsSheet';
 import { FeedItem } from '../components/FeedItem';
 import { ReportSheet } from '../components/ReportSheet';
@@ -23,8 +25,8 @@ export function ViewPostScreen() {
   const focused = useIsFocused();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { height: windowHeight } = useWindowDimensions();
-  const post = useSocialStore((s) => s.posts.find((p) => p.id === id));
-  const deletePost = useSocialStore((s) => s.deletePost);
+  const { post, loading, error, reload } = usePost(id);
+  const removePost = useSocialStore((s) => s.removePost);
   const [containerHeight, setContainerHeight] = useState(0);
   const [comments, setComments] = useState(false);
   const [report, setReport] = useState(false);
@@ -37,23 +39,41 @@ export function ViewPostScreen() {
   if (!post) {
     // Just deleted: we're already navigating back, don't flash "not found".
     if (deleted.current) return <View style={styles.root} />;
+    if (loading) {
+      return (
+        <Screen>
+          <Header title="View Post" />
+          <ActivityIndicator color={colors.primary} style={styles.spinner} />
+        </Screen>
+      );
+    }
     return (
       <Screen>
         <Header title="View Post" />
-        <EmptyState icon="image-outline" title="Post not found" message="This post may have been removed." />
-        <Button title="Go back" variant="outline" onPress={goBack} />
+        {error ? (
+          <EmptyState icon="cloud-offline-outline" title="Couldn't load this post" message={error} />
+        ) : (
+          <EmptyState icon="image-outline" title="Post not found" message="This post may have been removed." />
+        )}
+        <Button title={error ? 'Try again' : 'Go back'} variant="outline" onPress={error ? () => void reload() : goBack} />
       </Screen>
     );
   }
 
   const mine = post.authorId === 'me';
 
-  const onDelete = () => {
-    deleted.current = true;
-    deletePost(post.id);
-    haptic.success();
-    toast('Post deleted', 'success');
-    goBack();
+  const onDelete = async () => {
+    try {
+      deleted.current = true;
+      await removePost(post.id);
+      haptic.success();
+      toast('Post deleted', 'success');
+      goBack();
+    } catch (e) {
+      deleted.current = false;
+      haptic.error();
+      toast(errorMessage(e, 'Could not delete the post'), 'error');
+    }
   };
 
   return (
@@ -136,6 +156,7 @@ const styles = StyleSheet.create({
   ownerHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 56, marginBottom: 8 },
   ownerTitle: { position: 'absolute', left: 0, right: 0, fontSize: 16, lineHeight: 22, textAlign: 'center' },
   flex: { flex: 1 },
+  spinner: { marginTop: 60 },
   pills: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   pill: {
     flexDirection: 'row',

@@ -1,17 +1,20 @@
-import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
+import { ActivityIndicator, Linking, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
-import { AppText, BottomSheet, EmptyState, Header, Icon, Screen } from '@/components/ui';
+import { API_ENABLED, errorMessage } from '@/api';
+import { notificationTarget } from '@/api/ext/guest';
+import { AppText, BottomSheet, Button, EmptyState, Header, Icon, Screen, useToast } from '@/components/ui';
 import { timeAgo } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
-import { useAuthStore, useChatStore, useEventsStore, useOrganizerStore } from '@/store';
+import { useAuthStore, useChatStore, useEventsStore, useOrganizerStore, type AppNotification } from '@/store';
 import { colors, radius } from '@/theme';
 
 type Sort = 'Latest' | 'Oldest';
 
 export function NotificationsScreen() {
   const router = useRouter();
+  const toast = useToast();
   const isOrganizer = useAuthStore((s) => s.role) === 'organizer';
   const teamInvites = useOrganizerStore((s) => s.teamInvites);
   const organizations = useEventsStore((s) => s.organizations);
@@ -22,6 +25,60 @@ export function NotificationsScreen() {
   const markNotificationRead = useChatStore((s) => s.markNotificationRead);
   const [sort, setSort] = useState<Sort>('Latest');
   const [sheet, setSheet] = useState(false);
+  const loadNotifications = useChatStore((s) => s.loadNotifications);
+  // API mode: GET /notifications (cursor) state.
+  const [loading, setLoading] = useState(API_ENABLED && notifications.length === 0);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(
+    async (pull = false) => {
+      if (!API_ENABLED) return;
+      if (pull) setRefreshing(true);
+      try {
+        setHasMore(await loadNotifications());
+        setError(null);
+      } catch (e) {
+        setError(errorMessage(e, 'Could not load notifications'));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [loadNotifications],
+  );
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
+
+  const loadMore = async () => {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    try {
+      setHasMore(await loadNotifications(true));
+    } catch (e) {
+      toast(errorMessage(e, 'Could not load more notifications'), 'error');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  /** Mark read, then open what the notification is about (`data.type` + ids in `data`). */
+  const open = (n: AppNotification) => {
+    if (!n.read) {
+      haptic.selection();
+      markNotificationRead(n.id);
+    }
+    if (!API_ENABLED) return;
+    const target = notificationTarget(n, isOrganizer ? 'organizer' : 'guest');
+    if (!target) return;
+    if ('url' in target) void Linking.openURL(target.url).catch(() => toast('Could not open the link', 'error'));
+    else router.push(target as never);
+  };
 
   const sorted = useMemo(() => {
     const list = [...notifications].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
@@ -31,7 +88,9 @@ export function NotificationsScreen() {
   const unread = notifications.some((n) => !n.read);
 
   return (
-    <Screen scroll>
+    <Screen
+      scroll
+      scrollProps={API_ENABLED ? { refreshControl: <RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={colors.primary} /> } : undefined}>
       <Header title="Notifications" />
       <View style={styles.panel}>
         <View style={styles.toolbar}>
@@ -81,7 +140,14 @@ export function NotificationsScreen() {
           </Pressable>
         ))}
 
-        {sorted.length === 0 && pendingInvites.length === 0 ? (
+        {loading ? (
+          <ActivityIndicator color={colors.primary} style={styles.loading} />
+        ) : error && sorted.length === 0 ? (
+          <View style={styles.center}>
+            <EmptyState icon="cloud-offline-outline" title="Couldn't load notifications" message={error} />
+            <Button title="Try Again" variant="white" fullWidth={false} onPress={() => void load()} />
+          </View>
+        ) : sorted.length === 0 && pendingInvites.length === 0 ? (
           <EmptyState icon="notifications-off-outline" title="No notifications" message="You're all caught up." />
         ) : (
           sorted.map((n) => {
@@ -90,12 +156,7 @@ export function NotificationsScreen() {
             return (
               <Pressable
                 key={n.id}
-                onPress={() => {
-                  if (!n.read) {
-                    haptic.selection();
-                    markNotificationRead(n.id);
-                  }
-                }}
+                onPress={() => open(n)}
                 style={({ pressed }) => [styles.card, !n.read && styles.unread, pressed && styles.pressed]}>
                 <View style={styles.titleRow}>
                   {!n.read ? <View style={styles.dot} /> : null}
@@ -113,6 +174,9 @@ export function NotificationsScreen() {
             );
           })
         )}
+        {API_ENABLED && hasMore && sorted.length > 0 ? (
+          <Button title="Load more" variant="surface" size="sm" loading={loadingMore} onPress={() => void loadMore()} style={styles.more} />
+        ) : null}
       </View>
 
       <BottomSheet visible={sheet} onClose={() => setSheet(false)} title="Sort by">
@@ -138,6 +202,9 @@ export function NotificationsScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  loading: { marginVertical: 40 },
+  center: { alignItems: 'center', paddingBottom: 24 },
+  more: { marginTop: 4, marginBottom: 8 },
   panel: { backgroundColor: colors.bgElevated, borderRadius: radius.xl, padding: 8, paddingTop: 12 },
   toolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 8, marginBottom: 12 },
   sortPill: {

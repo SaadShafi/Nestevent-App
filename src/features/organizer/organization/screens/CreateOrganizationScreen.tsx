@@ -1,8 +1,10 @@
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { API_ENABLED, errorMessage } from '@/api';
+import { orgTaxonomy, saveOrganizationRemote } from '@/api/ext/organizerBusiness';
 import { pickImages, ProfilePhotoPicker, UploadDropzone } from '@/components/PhotoPicker';
 import { SocialLinksEditor, type Socials } from '@/components/SocialLinksEditor';
 import { AppText, Button, Chip, ConfirmDialog, Header, Icon, Input, PhoneInput, Screen, Select, useToast } from '@/components/ui';
@@ -51,6 +53,19 @@ export function CreateOrganizationScreen() {
   const [onboarding] = useState(() => !editing && !hasOrganizationNow());
   // Stable id so coming back from Team & Roles and saving again updates the same org instead of duplicating it.
   const [orgId] = useState(() => existing?.id ?? uid('org'));
+  // API mode: the server id once created (same reason — a second save PATCHes instead of creating again).
+  const [remoteId, setRemoteId] = useState<string | null>(existing?.id ?? null);
+  const [saving, setSaving] = useState(false);
+  // API mode: org types / categories are taxonomy keys — show labels, send keys (422 INVALID_TAXONOMY otherwise).
+  const [taxonomy, setTaxonomy] = useState<{ types: { key: string; label: string }[]; categories: { key: string; label: string }[] } | null>(null);
+  const [taxonomyError, setTaxonomyError] = useState<string>();
+  useEffect(() => {
+    if (!API_ENABLED) return;
+    orgTaxonomy().then(
+      ([types, categories]) => setTaxonomy({ types, categories }),
+      (e) => setTaxonomyError(errorMessage(e, 'Could not load organization types')),
+    );
+  }, []);
   const [confirmGuest, setConfirmGuest] = useState(false);
 
   const [cover, setCover] = useState<string | null>(existing?.cover ?? null);
@@ -58,11 +73,11 @@ export function CreateOrganizationScreen() {
   const [name, setName] = useState(existing?.name ?? '');
   const [type, setType] = useState<string | null>(existing?.type ?? null);
   const [description, setDescription] = useState(existing?.description ?? '');
-  const [categories, setCategories] = useState<string[]>(existing?.categories ?? ['Promoter']);
+  const [categories, setCategories] = useState<string[]>(existing?.categories ?? (API_ENABLED ? [] : ['Promoter']));
   const [email, setEmail] = useState(existing?.email ?? '');
-  // Stored phones are "+1 555 123 4567"; split the dial code back out so saving doesn't double it.
-  const [phone, setPhone] = useState(existing?.phone.replace(/^\+\d+\s*/, '') ?? '');
-  const [countryCode, setCountryCode] = useState(existing?.phone.match(/^\+\d+/)?.[0] ?? '+1');
+  // Stored phones are "+1 555 123 4567" (server: "+15551234567"); split the dial code back out so saving doesn't double it.
+  const [phone, setPhone] = useState(() => splitPhone(existing?.phone).number);
+  const [countryCode, setCountryCode] = useState(() => splitPhone(existing?.phone).code);
   const [socials, setSocials] = useState<Socials>(existing?.socials ?? {});
   const [country, setCountry] = useState(existing?.country ?? '');
   const [city, setCity] = useState(existing?.city ?? '');
@@ -81,8 +96,12 @@ export function CreateOrganizationScreen() {
     setCategories((cur) => (cur.includes(c) ? cur.filter((x) => x !== c) : [...cur, c]));
 
   // Built-in lists + this session's custom entries + whatever the org being edited already uses.
-  const typeOptions = mergeOptions(ORG_TYPES, customTypes, type ? [type] : []).map((t) => ({ value: t, label: t }));
-  const categoryOptions = mergeOptions(ORG_CATEGORIES, customCategories, categories);
+  // API mode: the server taxonomy only (value = key, label = display text).
+  const typeOptions = API_ENABLED
+    ? (taxonomy?.types ?? (type ? [{ key: type, label: type }] : [])).map((t) => ({ value: t.key, label: t.label }))
+    : mergeOptions(ORG_TYPES, customTypes, type ? [type] : []).map((t) => ({ value: t, label: t }));
+  const categoryOptions = API_ENABLED ? (taxonomy?.categories.map((c) => c.key) ?? categories) : mergeOptions(ORG_CATEGORIES, customCategories, categories);
+  const categoryLabel = (key: string) => taxonomy?.categories.find((c) => c.key === key)?.label ?? key;
 
   const addType = (v: string) => {
     const match = typeOptions.find((o) => o.value.toLowerCase() === v.toLowerCase())?.value;
@@ -115,6 +134,38 @@ export function CreateOrganizationScreen() {
     else router.replace(role === 'organizer' ? '/(organizer)/(tabs)/home' : '/(guest)/(tabs)/home');
   };
 
+  const saveRemote = async () => {
+    setSaving(true);
+    try {
+      const dto = await saveOrganizationRemote(remoteId, {
+        name: name.trim(),
+        typeKey: type ?? '',
+        categoryKeys: categories,
+        description: description.trim(),
+        email: email.trim(),
+        phone: phone ? `${countryCode}${phone.replace(/\D/g, '')}` : '',
+        socials,
+        location: { address: location, city, country, zipcode },
+        logoUri: photo,
+        coverUri: cover,
+      });
+      setRemoteId(dto.id);
+      setOrganizationDone(true);
+      haptic.success();
+      if (editing) {
+        toast('Organization updated', 'success');
+        router.back();
+        return;
+      }
+      router.push('/organizer/team-roles');
+    } catch (e) {
+      haptic.error();
+      toast(errorMessage(e, 'Could not save the organization'), 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const save = () => {
     const next: typeof errors = {};
     if (!required(name)) next.name = 'Organization name is required';
@@ -126,6 +177,10 @@ export function CreateOrganizationScreen() {
     setErrors(next);
     if (Object.keys(next).length) {
       haptic.error();
+      return;
+    }
+    if (API_ENABLED) {
+      void saveRemote();
       return;
     }
     const org: Organization = {
@@ -165,7 +220,7 @@ export function CreateOrganizationScreen() {
     <Screen
       scroll
       keyboard
-      footer={<Button title="Save & Continue" variant="white" onPress={save} />}>
+      footer={<Button title="Save & Continue" variant="white" loading={saving} onPress={save} />}>
       <Header left="back" onBack={onBack} />
       <WizardHeading
         title={editing ? 'Edit Organization' : 'Create Organization'}
@@ -203,10 +258,13 @@ export function CreateOrganizationScreen() {
           setType(v);
           clearError('type');
         }}
-        error={errors.type} sheetTitle="Organization Type" />
-      <View style={styles.customType}>
-        <AddCustomChip label="Add custom type" placeholder="e.g. Rooftop Bar" onAdd={addType} />
-      </View>
+        error={errors.type ?? taxonomyError} sheetTitle="Organization Type" />
+      {/* Custom types / categories are offline-only: the API accepts taxonomy keys only. */}
+      {API_ENABLED ? null : (
+        <View style={styles.customType}>
+          <AddCustomChip label="Add custom type" placeholder="e.g. Rooftop Bar" onAdd={addType} />
+        </View>
+      )}
       <Input
         label="Description"
         placeholder="Brand Bio And Purpose"
@@ -221,9 +279,9 @@ export function CreateOrganizationScreen() {
       </AppText>
       <View style={styles.chips}>
         {categoryOptions.map((c) => (
-          <Chip key={c} label={c} selected={categories.includes(c)} removable onPress={() => toggleCategory(c)} />
+          <Chip key={c} label={API_ENABLED ? categoryLabel(c) : c} selected={categories.includes(c)} removable onPress={() => toggleCategory(c)} />
         ))}
-        <AddCustomChip placeholder="e.g. Drag Performer" onAdd={addCategory} />
+        {API_ENABLED ? null : <AddCustomChip placeholder="e.g. Drag Performer" onAdd={addCategory} />}
       </View>
 
       <Input
@@ -286,6 +344,16 @@ export function CreateOrganizationScreen() {
 }
 
 export default CreateOrganizationScreen;
+
+/** "+1 555 123 4567" (local) or "+15551234567" (server) → dial code + national number. */
+function splitPhone(phone?: string) {
+  if (!phone) return { code: '+1', number: '' };
+  const spaced = phone.match(/^(\+\d+)\s+(.*)$/);
+  if (spaced) return { code: spaced[1]!, number: spaced[2]! };
+  if (/^\+1\d{10}$/.test(phone)) return { code: '+1', number: phone.slice(2) };
+  const intl = phone.match(/^(\+\d{2})(\d+)$/);
+  return intl ? { code: intl[1]!, number: intl[2]! } : { code: '+1', number: phone.replace(/^\+/, '') };
+}
 
 const styles = StyleSheet.create({
   label: { marginBottom: 10 },

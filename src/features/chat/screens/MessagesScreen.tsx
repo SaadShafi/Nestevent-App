@@ -1,17 +1,19 @@
-import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { FlatList, StyleSheet, View } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
+import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, View } from 'react-native';
+
+import { API_ENABLED, errorMessage } from '@/api';
 
 import { HeaderGlassButton, HomeHeaderBar } from '@/components/HomeHeaderBar';
 import { FigmaIcon } from '@/components/icons/FigmaIcon';
 import { useAppDrawer } from '@/components/navigation/AppDrawer';
 import { Button, EmptyState, Header, Icon, IconButton, Screen, SearchBar, useToast } from '@/components/ui';
-import { findUser } from '@/data/mock';
 import { LocationSheet } from '@/features/home/components/LocationSheet';
-import { useAuthStore, useChatStore } from '@/store';
+import { selectHasUnreadNotifications, useAuthStore, useChatStore } from '@/store';
 import { colors } from '@/theme';
 
 import { ConversationRow } from '../components/ConversationRow';
+import { participantOf } from '../utils';
 
 type Props = {
   /** Rendered as the Messages tab: drawer + location + bell header, no back button, tab bar padding. */
@@ -25,16 +27,46 @@ export function MessagesScreen({ asTab = false }: Props) {
   const { openDrawer, drawer } = useAppDrawer();
   const conversations = useChatStore((s) => s.conversations);
   const markRead = useChatStore((s) => s.markRead);
-  const hasUnreadNotifications = useChatStore((s) => s.notifications.some((n) => !n.read));
+  const hasUnreadNotifications = useChatStore(selectHasUnreadNotifications);
+  const loadConversations = useChatStore((s) => s.loadConversations);
   const locationLabel = useAuthStore((s) => s.locationLabel);
   const isBrowse = useAuthStore((s) => s.browseMode && !s.isAuthenticated);
   const [query, setQuery] = useState('');
   const [locationOpen, setLocationOpen] = useState(false);
+  // API mode: list state of GET /conversations (first load spinner, pull-to-refresh, error).
+  const [loading, setLoading] = useState(API_ENABLED && conversations.length === 0);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(
+    async (pull = false) => {
+      if (!API_ENABLED || isBrowse) return;
+      if (pull) setRefreshing(true);
+      try {
+        await loadConversations();
+        setError(null);
+      } catch (e) {
+        setError(errorMessage(e, 'Could not load your messages'));
+        if (pull) toast(errorMessage(e, 'Could not load your messages'), 'error');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [loadConversations, isBrowse, toast],
+  );
+
+  // Refresh on every visit: realtime keeps it live while open, this catches up after the app was away.
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
 
   const data = useMemo(() => {
     const q = query.trim().toLowerCase();
     return [...conversations]
-      .filter((c) => !q || findUser(c.participantId).displayName.toLowerCase().includes(q))
+      .filter((c) => !q || participantOf(c).displayName.toLowerCase().includes(q))
       .sort((a, b) => new Date(b.lastAt).getTime() - new Date(a.lastAt).getTime());
   }, [conversations, query]);
 
@@ -95,7 +127,19 @@ export function MessagesScreen({ asTab = false }: Props) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.list}
         ItemSeparatorComponent={() => <View style={styles.sep} />}
-        ListEmptyComponent={<EmptyState icon="chatbubbles-outline" title="No conversations" message="Messages with organizers and friends will show up here." />}
+        refreshControl={API_ENABLED ? <RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={colors.primary} /> : undefined}
+        ListEmptyComponent={
+          loading ? (
+            <ActivityIndicator color={colors.primary} style={styles.loading} />
+          ) : error && conversations.length === 0 ? (
+            <View style={styles.center}>
+              <EmptyState icon="cloud-offline-outline" title="Couldn't load messages" message={error} />
+              <Button title="Try Again" variant="white" fullWidth={false} onPress={() => void load()} />
+            </View>
+          ) : (
+            <EmptyState icon="chatbubbles-outline" title="No conversations" message="Messages with organizers and friends will show up here." />
+          )
+        }
         renderItem={({ item }) => (
           <ConversationRow
             conversation={item}
@@ -128,5 +172,6 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 },
   search: { marginBottom: 8 },
   list: { paddingBottom: 32 },
+  loading: { marginTop: 48 },
   sep: { height: StyleSheet.hairlineWidth, backgroundColor: colors.borderSoft },
 });

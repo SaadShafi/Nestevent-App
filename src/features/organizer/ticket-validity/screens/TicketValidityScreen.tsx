@@ -10,6 +10,7 @@ import { useEventsStore } from '@/store';
 import { colors, radius } from '@/theme';
 
 import { MissingEvent } from '../../checkout-setup/screens/CustomFeesScreen';
+import { useValiditySync } from '../useValiditySync';
 
 /** Figma "Ticket Validity" — master switch + one validity rule per ticket type. */
 export function TicketValidityScreen() {
@@ -17,7 +18,9 @@ export function TicketValidityScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const event = useEvent(id);
   const upsertEvent = useEventsStore((s) => s.upsertEvent);
+  const { loading, push } = useValiditySync(id);
 
+  if (!event && loading) return null;
   if (!event) return <MissingEvent title="Ticket Validity" />;
 
   const ruled = event.ticketTypes.filter((t) => ticketValidity(t));
@@ -41,6 +44,7 @@ export function TicketValidityScreen() {
           onValueChange={(v) => {
             haptic.selection();
             upsertEvent({ ...event, validityEnabled: v });
+            void push();
           }}
         />
       </View>

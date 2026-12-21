@@ -1,9 +1,10 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { API_ENABLED, errorMessage, isApiError, loadOfflineRoster, NETWORK_ERROR, pendingOfflineScans, prepareOffline, scanningApi, scanOffline, syncOffline, TIMEOUT, type ScanResult } from '@/api';
 import { AppText, BottomSheet, Button, Icon, IconButton, Input, Screen, useToast } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
 import { useTicketsStore } from '@/store';
@@ -35,6 +36,33 @@ export function ScanTicketScreen() {
   const [holder, setHolder] = useState<Holder | null>(null);
   const [manualOpen, setManualOpen] = useState(false);
   const [code, setCode] = useState('');
+  /** EVT-09: roster downloaded for offline scanning, and admissions waiting to upload. */
+  const [offlineReady, setOfflineReady] = useState(false);
+  const [pending, setPending] = useState(0);
+
+  const syncPending = useCallback(async () => {
+    if (!API_ENABLED || !id) return;
+    try {
+      const r = await syncOffline(id);
+      if (r.results.length) {
+        const rejected = r.results.filter((x) => x.outcome !== 'accepted').length;
+        toast(rejected ? `Synced ${r.accepted} offline scans, ${rejected} conflicts` : `Synced ${r.accepted} offline scans`, rejected ? 'info' : 'success');
+      }
+    } catch {
+      // Still offline — keep the queue for the next attempt.
+    }
+    setPending(await pendingOfflineScans(id));
+  }, [id, toast]);
+
+  // While online: download the guest list for offline use and upload any queued admissions.
+  useEffect(() => {
+    if (!API_ENABLED || !id) return;
+    void loadOfflineRoster(id).then((r) => r && setOfflineReady(true));
+    void prepareOffline(id)
+      .then(() => setOfflineReady(true))
+      .catch(() => undefined);
+    void syncPending();
+  }, [id, syncPending]);
 
   const holderTickets = useMemo(
     () => (holder && id ? ticketsForHolder(holder.name, id, soldTickets, myTickets) : []),
@@ -45,6 +73,10 @@ export function ScanTicketScreen() {
     (data: string) => {
       if (lockedRef.current) return;
       lockedRef.current = true;
+      if (API_ENABLED && id) {
+        void scanRemote(id, data.trim());
+        return;
+      }
       const res = scanTicket(data.trim());
       if (res.ok && res.ticket) {
         haptic.success();
@@ -64,6 +96,46 @@ export function ScanTicketScreen() {
     },
     [scanTicket, toast],
   );
+
+  /** API mode: POST /events/:id/scan with the QR content verbatim; the server decides validity (EVT-07). */
+  const scanRemote = async (eventId: string, qr: string) => {
+    try {
+      const r = await scanningApi.scan(eventId, qr);
+      const holderInfo = r.holder?.name ? { name: r.holder.name, avatar: r.holder.avatar } : r.ticket ? { name: r.ticket.holderName } : null;
+      if (r.result === 'valid') {
+        haptic.success();
+        if (r.ticket) useTicketsStore.getState().markScanned(r.ticket.id);
+      } else {
+        haptic.error();
+        toast(r.message ?? SCAN_MESSAGES[r.result] ?? 'Invalid ticket', 'error');
+      }
+      if (holderInfo) {
+        setHolder(holderInfo);
+        return;
+      }
+    } catch (e) {
+      if (isApiError(e) && (e.code === NETWORK_ERROR || e.code === TIMEOUT) && offlineReady) {
+        // No connection: validate against the downloaded roster and queue the admission.
+        const r = await scanOffline(eventId, qr);
+        setPending(await pendingOfflineScans(eventId));
+        if (r.result === 'valid') haptic.success();
+        else {
+          haptic.error();
+          toast(r.message, 'error');
+        }
+        if (r.ticket?.holderName) {
+          setHolder({ name: r.ticket.holderName });
+          return;
+        }
+      } else {
+        haptic.error();
+        toast(errorMessage(e, 'Could not verify this ticket'), 'error');
+      }
+    }
+    setTimeout(() => {
+      lockedRef.current = false;
+    }, 1500);
+  };
 
   const closeResult = () => {
     setHolder(null);
@@ -170,7 +242,17 @@ export function ScanTicketScreen() {
           <Icon name="keypad-outline" size={16} color={colors.white} />
           <AppText variant="label">Enter code manually</AppText>
         </Pressable>
-        <Button title="Test scan" variant="surface" size="sm" fullWidth={false} onPress={testScan} style={styles.test} />
+        {API_ENABLED ? (
+          pending > 0 ? (
+            <Button title={`Sync ${pending} offline scan${pending === 1 ? '' : 's'}`} variant="surface" size="sm" fullWidth={false} onPress={syncPending} style={styles.test} />
+          ) : offlineReady ? (
+            <AppText variant="caption" secondary center>
+              Guest list saved for offline scanning
+            </AppText>
+          ) : null
+        ) : (
+          <Button title="Test scan" variant="surface" size="sm" fullWidth={false} onPress={testScan} style={styles.test} />
+        )}
       </View>
 
       <BottomSheet visible={manualOpen} onClose={() => setManualOpen(false)} title="Enter ticket code">
@@ -236,3 +318,15 @@ const styles = StyleSheet.create({
   permText: { maxWidth: 280, marginBottom: 10 },
   permCta: { marginBottom: 2 },
 });
+
+const SCAN_MESSAGES: Partial<Record<ScanResult, string>> = {
+  already_used: 'Ticket already scanned',
+  wrong_event: 'This ticket is for a different event',
+  not_yet_valid: 'This ticket is not valid yet',
+  expired: 'This ticket has expired',
+  revoked: 'This ticket was revoked',
+  refunded: 'This ticket was refunded',
+  refund_pending: 'A refund is pending for this ticket',
+  invalid: 'Invalid ticket',
+  not_valid: 'Ticket not valid',
+};

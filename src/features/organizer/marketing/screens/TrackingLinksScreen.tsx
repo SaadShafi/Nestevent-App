@@ -15,6 +15,7 @@ import {
   Screen,
   SearchBar,
 } from '@/components/ui';
+import { syncTrackingLinks } from '@/api/ext/organizerBusiness';
 import type { TrackingLink } from '@/data/types';
 import { useMyEvents } from '@/features/organizer/hooks';
 import { formatCurrency } from '@/lib/format';
@@ -27,6 +28,7 @@ import { formatMonthRange, formatNumber } from '../../utils';
 import { MarketingEventCard } from '../components/MarketingEventCard';
 import { TrackingLinkActions, useCopyTrackingLink } from '../components/TrackingLinkActions';
 import { TrackingLinkCard } from '../components/TrackingLinkCard';
+import { useRemoteSync } from '../useRemoteList';
 
 type Sort = 'recent' | 'clicks' | 'sales' | 'revenue';
 const SORTS: { key: Sort; label: string }[] = [
@@ -63,6 +65,8 @@ function EventTrackingLinks({ eventId }: { eventId: string }) {
   const event = useEventsStore((s) => s.events.find((e) => e.id === eventId))!;
   const allLinks = useOrganizerStore((s) => s.trackingLinks);
   const links = useMemo(() => allLinks.filter((l) => l.eventId === eventId), [allLinks, eventId]);
+  // API mode: the event's links + lifetime totals (pagination.totals).
+  const remote = useRemoteSync(() => syncTrackingLinks(eventId), [eventId], 'Could not load tracking links');
 
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<Sort>('recent');
@@ -94,7 +98,13 @@ function EventTrackingLinks({ eventId }: { eventId: string }) {
       }),
     [links],
   );
-  const conversion = totals.clicks > 0 ? `${((totals.sales / totals.clicks) * 100).toFixed(1)}%` : '0%';
+  const serverTotals = remote.result ?? null;
+  const shown = serverTotals ?? totals;
+  const conversion = serverTotals
+    ? `${serverTotals.conversion.toFixed(1)}%`
+    : totals.clicks > 0
+      ? `${((totals.sales / totals.clicks) * 100).toFixed(1)}%`
+      : '0%';
 
   const rangeLabel = range === 'all' ? 'All time' : formatMonthRange(new Date(Date.now() - Number(range) * DAY), new Date());
   const create = () => router.push(`/organizer/marketing/tracking-links/create?eventId=${eventId}`);
@@ -128,7 +138,7 @@ function EventTrackingLinks({ eventId }: { eventId: string }) {
         style={styles.block}
         items={[
           {
-            value: formatNumber(totals.clicks),
+            value: formatNumber(shown.clicks),
             label: 'Clicks',
             icon: (
               <TileIcon>
@@ -137,7 +147,7 @@ function EventTrackingLinks({ eventId }: { eventId: string }) {
             ),
           },
           {
-            value: formatNumber(totals.sales),
+            value: formatNumber(shown.sales),
             label: 'Sales',
             icon: (
               <TileIcon>
@@ -146,7 +156,7 @@ function EventTrackingLinks({ eventId }: { eventId: string }) {
             ),
           },
           {
-            value: formatCurrency(totals.revenue),
+            value: formatCurrency(shown.revenue),
             label: 'Revenue',
             icon: (
               <TileIcon>
@@ -190,8 +200,8 @@ function EventTrackingLinks({ eventId }: { eventId: string }) {
         <>
           <EmptyState
             icon="link-outline"
-            title="No tracking links yet"
-            message="Create a link for Instagram, TikTok, Snapchat or any other channel to see which one sells tickets."
+            title={remote.enabled && remote.loading ? 'Loading tracking links…' : remote.error ? 'Could not load tracking links' : 'No tracking links yet'}
+            message={remote.error ?? 'Create a link for Instagram, TikTok, Snapchat or any other channel to see which one sells tickets.'}
           />
           <Button title="Create Tracking Link" variant="white" onPress={create} />
         </>

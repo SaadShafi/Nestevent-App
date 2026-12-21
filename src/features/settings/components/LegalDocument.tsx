@@ -11,10 +11,14 @@ type Props = {
   /** Display heading (e.g. "Our Terms and Conditions") */
   title: string;
   sections?: { heading: string; body: string }[];
+  /** Override the default Accept / Decline behaviour (e.g. the server terms gate). */
+  onAccept?: () => void | Promise<void>;
+  onDecline?: () => void | Promise<void>;
+  busy?: boolean;
 };
 
 /** Shared Terms & Conditions / Privacy Policy page with Decline / Accept footer. */
-export function LegalDocument({ headerTitle, title, sections = LEGAL_SECTIONS }: Props) {
+export function LegalDocument({ headerTitle, title, sections = LEGAL_SECTIONS, onAccept, onDecline, busy }: Props) {
   const router = useRouter();
   const toast = useToast();
 
@@ -25,10 +29,12 @@ export function LegalDocument({ headerTitle, title, sections = LEGAL_SECTIONS }:
 
   const decline = () => {
     haptic.selection();
+    if (onDecline) return void onDecline();
     goBack();
   };
   const accept = () => {
     haptic.success();
+    if (onAccept) return void onAccept();
     toast('Thanks for accepting', 'success');
     goBack();
   };
@@ -39,7 +45,7 @@ export function LegalDocument({ headerTitle, title, sections = LEGAL_SECTIONS }:
       footer={
         <View style={styles.footer}>
           <Button title="Decline" variant="danger" onPress={decline} style={styles.btn} />
-          <Button title="Accept" variant="success" onPress={accept} style={styles.btn} />
+          <Button title="Accept" variant="success" onPress={accept} loading={busy} style={styles.btn} />
         </View>
       }>
       <Header title={headerTitle} />

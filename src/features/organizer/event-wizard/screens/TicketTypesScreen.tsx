@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { CHECK_GREEN, CheckCircle, SectionTicketRow, TicketSectionCard } from '@/components/ticketing';
-import { AppText, Button, ConfirmDialog, EmptyState, Header, Icon, IconButton, Screen, Toggle, useToast, type IoniconName } from '@/components/ui';
+import { AppText, BottomSheet, Button, ConfirmDialog, EmptyState, Header, Icon, IconButton, ListRow, Screen, Toggle, useToast, type IoniconName } from '@/components/ui';
 import type { TicketGroup, TicketType } from '@/data/types';
 import { formatCurrency } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
@@ -13,7 +13,9 @@ import { colors, radius } from '@/theme';
 
 import { MissingEvent } from '../../checkout-setup/screens/CustomFeesScreen';
 import { AddTicketTypeSheet } from '../../shared/AddTicketTypeSheet';
-import { editorParams, useEventSetup, useSetupStep } from '../../shared/useEventSetup';
+import { editorParams, useSetupStep } from '../../shared/useEventSetup';
+import { useBusy } from '../useBusy';
+import { useEventSetup } from '../useRemoteSetup';
 import { defaultTicketTypes, duplicateTicketType, moveItem, ticketStatusChips, ticketSummary, type TicketPresetKey } from '../../shared/utils';
 import { WizardHeading } from '../../shared/WizardHeading';
 
@@ -35,7 +37,10 @@ function MiniAction({ icon, onPress, danger, label }: { icon: IoniconName; onPre
 export function TicketTypesScreen({ eventId }: { eventId?: string } = {}) {
   const router = useRouter();
   const toast = useToast();
-  const { ticketTypes, ticketGroups, patch, missing } = useEventSetup(eventId);
+  const { ticketTypes, ticketGroups, patch, missing, remote, sync } = useEventSetup(eventId);
+  const [saving, run] = useBusy();
+  /** O2: 409 TICKET_TYPE_IN_USE — the ticket was issued, so offer Hide / Disable instead of Delete. */
+  const [inUse, setInUse] = useState<TicketType | null>(null);
   const { finish } = useSetupStep('ticket-types', eventId);
   const draftCount = useOrganizerStore((s) => s.draft.ticketTypes.length);
   const [pendingRemove, setPendingRemove] = useState<TicketType | null>(null);
@@ -51,7 +56,7 @@ export function TicketTypesScreen({ eventId }: { eventId?: string } = {}) {
 
   if (missing) return <MissingEvent title="Ticket types" />;
 
-  const setTypes = (next: TicketType[]) => patch({ ticketTypes: next, ticketGroups: pruneGroups(ticketGroups, next) });
+  const setTypes = (next: TicketType[], opts?: Parameters<typeof patch>[1]) => patch({ ticketTypes: next, ticketGroups: pruneGroups(ticketGroups, next) }, opts);
   const update = (tt: TicketType) => setTypes(ticketTypes.map((t) => (t.id === tt.id ? tt : t)));
   const setGroup = (g: TicketGroup) => patch({ ticketGroups: ticketGroups.map((x) => (x.id === g.id ? g : x)) });
 
@@ -69,19 +74,21 @@ export function TicketTypesScreen({ eventId }: { eventId?: string } = {}) {
     setPendingRemove(tt);
   };
 
-  const next = () => {
+  const next = async () => {
     if (!eventId && !ticketTypes.some((t) => t.enabled && !t.options?.disabled)) {
       haptic.error();
       toast('Enable at least one ticket type', 'error');
       return;
     }
+    // Seeded defaults / duplicates made outside a form are pushed here.
+    if (remote && !(await sync())) return;
     finish();
   };
 
   const sections = ticketSections(ticketTypes, ticketGroups);
 
   return (
-    <Screen scroll footer={<Button title={eventId ? 'Done' : 'Save & Continue'} variant="white" onPress={next} />}>
+    <Screen scroll footer={<Button title={eventId ? 'Done' : 'Save & Continue'} variant="white" loading={saving} onPress={() => run(next)} />}>
       {eventId ? <Header title="Ticket Types" /> : <Header left="back" />}
       <WizardHeading title="Ticket Types" subtitle="Ticket configuration hub" />
 
@@ -236,14 +243,48 @@ export function TicketTypesScreen({ eventId }: { eventId?: string } = {}) {
         onConfirm={() => {
           if (!pendingRemove) return;
           haptic.medium();
+          const removed = pendingRemove;
           // Drop links pointing at the removed ticket so nothing stays gated on a ticket that no longer exists.
-          setTypes(
+          void setTypes(
             ticketTypes
               .filter((t) => t.id !== pendingRemove.id)
               .map((t) => (t.options?.link?.ticketTypeId === pendingRemove.id ? { ...t, options: { ...t.options, link: undefined } } : t)),
+            {
+              onError: (e) => {
+                if (e.code !== 'TICKET_TYPE_IN_USE') return false;
+                setInUse(removed);
+                return true;
+              },
+            },
           );
         }}
       />
+
+      <BottomSheet visible={!!inUse} onClose={() => setInUse(null)} title={inUse ? `${inUse.name} can’t be deleted` : undefined}>
+        <AppText variant="caption" secondary style={styles.inUse}>
+          Tickets of this type were already issued. Hide it from the event page or disable sales instead.
+        </AppText>
+        <ListRow
+          title="Hide ticket"
+          subtitle="Only buyers with the access code see it"
+          icon="eye-off-outline"
+          onPress={() => {
+            const t = ticketTypes.find((x) => x.id === inUse?.id);
+            setInUse(null);
+            if (t) void update({ ...t, options: { ...t.options, hidden: true } });
+          }}
+        />
+        <ListRow
+          title="Disable ticket"
+          subtitle="Keep it visible but stop sales"
+          icon="close-circle-outline"
+          onPress={() => {
+            const t = ticketTypes.find((x) => x.id === inUse?.id);
+            setInUse(null);
+            if (t) void update({ ...t, enabled: false });
+          }}
+        />
+      </BottomSheet>
 
       <ConfirmDialog
         visible={!!pendingGroup}
@@ -274,4 +315,5 @@ const styles = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
   chip: { borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 4, backgroundColor: colors.surfaceHigh },
   toolbar: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14 },
+  inUse: { marginBottom: 12 },
 });

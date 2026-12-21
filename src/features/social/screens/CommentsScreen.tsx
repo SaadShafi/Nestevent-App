@@ -3,7 +3,8 @@ import { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AppText, IconButton, KeyboardAvoider, Screen } from '@/components/ui';
+import { errorMessage } from '@/api';
+import { AppText, IconButton, KeyboardAvoider, Screen, useToast } from '@/components/ui';
 import type { Comment } from '@/data/types';
 import { formatCompact } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
@@ -20,6 +21,7 @@ export function CommentsScreen() {
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const post = useSocialStore((s) => s.posts.find((p) => p.id === id));
+  const toast = useToast();
   const addComment = useSocialStore((s) => s.addComment);
   const [sort, setSort] = useState<CommentSort>('best');
   const [sortOpen, setSortOpen] = useState(false);
@@ -28,9 +30,15 @@ export function CommentsScreen() {
 
   const send = (text: string) => {
     if (!id) return;
-    addComment(id, text, replyTo?.id);
-    haptic.success();
+    const parentId = replyTo?.id;
     setReplyTo(null);
+    addComment(id, text, parentId).then(
+      () => haptic.success(),
+      (e) => {
+        haptic.error();
+        toast(errorMessage(e, 'Could not post your comment'), 'error');
+      },
+    );
   };
 
   return (

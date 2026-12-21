@@ -2,6 +2,8 @@ import * as Clipboard from 'expo-clipboard';
 import { useEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
 
+import { API_ENABLED, errorMessage, isApiError } from '@/api';
+import { deleteTrackingLinkRemote, setTrackingLinkActive, type OrgTrackingLink } from '@/api/ext/organizerBusiness';
 import { BottomSheet, Button, ConfirmDialog, Icon, Input, ListRow, useToast } from '@/components/ui';
 import type { TrackingLink } from '@/data/types';
 import { haptic } from '@/lib/haptics';
@@ -18,6 +20,12 @@ const SHEET_GAP = 280; // let one modal finish closing before the next opens
 export function useCopyTrackingLink() {
   const toast = useToast();
   return async (l: TrackingLink) => {
+    // API: `url` is null (→ '') while the link is inactive or the server has no verified public origin.
+    if (!l.url || (l as OrgTrackingLink).publishable === false) {
+      haptic.error();
+      toast('This link can’t be shared right now (inactive or not published yet).', 'error');
+      return;
+    }
     await Clipboard.setStringAsync(`https://${l.url}`);
     haptic.success();
     toast('Link copied', 'success');
@@ -25,6 +33,7 @@ export function useCopyTrackingLink() {
 }
 
 export function shareTrackingLink(l: TrackingLink) {
+  if (!l.url) return;
   shareContent({ title: l.name, message: `Get tickets: https://${l.url}`, url: `https://${l.url}` });
 }
 
@@ -71,7 +80,20 @@ export function TrackingLinkActions({ link, initial = 'menu', onClose, onDeleted
     setTimeout(fn, SHEET_GAP);
   };
 
-  const canDelete = !!current && current.sales === 0;
+  // API: the server says whether the link ever had a sale (`deletable`); offline: no sales yet.
+  const canDelete = !!current && (API_ENABLED ? (current as OrgTrackingLink).deletable !== false : current.sales === 0);
+  const active = (current as OrgTrackingLink | null)?.active !== false;
+
+  const toggleActive = async () => {
+    if (!current) return;
+    try {
+      await setTrackingLinkActive(current.id, !active);
+      haptic.success();
+      toast(active ? 'Tracking link deactivated' : 'Tracking link activated', 'success');
+    } catch (e) {
+      toast(errorMessage(e, 'Could not update the tracking link'), 'error');
+    }
+  };
 
   const saveName = () => {
     if (!current) return;
@@ -89,6 +111,27 @@ export function TrackingLinkActions({ link, initial = 'menu', onClose, onDeleted
 
   const confirmDelete = () => {
     if (!current) return;
+    if (API_ENABLED) {
+      const link = current;
+      deleteTrackingLinkRemote(link.id).then(
+        () => {
+          haptic.success();
+          toast('Tracking link deleted', 'success');
+          onDeleted?.();
+        },
+        (e) => {
+          haptic.error();
+          // 409 TRACKING_LINK_HAS_SALES → deactivate instead.
+          if (isApiError(e) && e.code === 'TRACKING_LINK_HAS_SALES') {
+            toast(DELETE_RULE, 'error', {
+              label: 'Deactivate',
+              onPress: () => void setTrackingLinkActive(link.id, false).then(() => toast('Tracking link deactivated', 'success')),
+            });
+          } else toast(errorMessage(e, 'Could not delete the tracking link'), 'error');
+        },
+      );
+      return;
+    }
     // ConfirmDialog has already called close().
     if (!removeTrackingLink(current.id)) {
       haptic.error();
@@ -121,7 +164,19 @@ export function TrackingLinkActions({ link, initial = 'menu', onClose, onDeleted
             if (l) copy(l);
           }}
         />
-        <ListRow title="Edit name" icon="pencil-outline" onPress={() => then(() => setMode('rename'))} />
+        {API_ENABLED ? (
+          // The API has no rename; links are activated / deactivated instead.
+          <ListRow
+            title={active ? 'Deactivate' : 'Activate'}
+            icon={active ? 'pause-circle-outline' : 'play-circle-outline'}
+            onPress={() => {
+              close();
+              void toggleActive();
+            }}
+          />
+        ) : (
+          <ListRow title="Edit name" icon="pencil-outline" onPress={() => then(() => setMode('rename'))} />
+        )}
         <ListRow
           title="Delete"
           subtitle={canDelete ? undefined : DELETE_RULE}
@@ -131,7 +186,7 @@ export function TrackingLinkActions({ link, initial = 'menu', onClose, onDeleted
           onPress={() => {
             if (!canDelete) {
               haptic.error();
-              toast(DELETE_RULE, 'error');
+              toast(DELETE_RULE, 'error', API_ENABLED && active && current ? { label: 'Deactivate', onPress: () => void toggleActive() } : undefined);
               return;
             }
             then(() => setMode('delete'));

@@ -27,6 +27,7 @@ export function EventPasswordScreen() {
     const next: typeof errors = {};
     if (!password.trim()) next.password = 'Password is required';
     else if (password.trim().length < 4) next.password = 'Use at least 4 characters';
+    else if (password.trim().length > 64) next.password = 'Use at most 64 characters';
     if (confirm !== password) next.confirm = 'Passwords do not match';
     setErrors(next);
     if (Object.keys(next).length) {

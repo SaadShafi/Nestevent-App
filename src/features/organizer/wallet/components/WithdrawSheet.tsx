@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 
+import { errorMessage } from '@/api';
 import { AppText, BottomSheet, Button, Input, Select, useToast } from '@/components/ui';
 import { formatCurrency } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
@@ -10,10 +11,18 @@ import { colors } from '@/theme';
 import { parseMoney } from '../../utils';
 import { maskAccount } from '../utils';
 
-type Props = { visible: boolean; onClose: () => void };
+type Props = {
+  visible: boolean;
+  onClose: () => void;
+  /**
+   * API mode (F9/B4): the server decides the limits and pays out to the Stripe Express account, so there is
+   * no bank picker. Amounts are in dollars.
+   */
+  remote?: { max: number; min: number; submit: (dollars: number) => Promise<void> };
+};
 
 /** My Wallet → Withdraw: amount + destination bank account, validated against the balance. */
-export function WithdrawSheet({ visible, onClose }: Props) {
+export function WithdrawSheet({ visible, onClose, remote }: Props) {
   const toast = useToast();
   const balance = useOrganizerStore((s) => s.walletBalance);
   const bankAccounts = useOrganizerStore((s) => s.bankAccounts);
@@ -22,6 +31,8 @@ export function WithdrawSheet({ visible, onClose }: Props) {
   const [amount, setAmount] = useState('');
   const [bankId, setBankId] = useState<string | null>(null);
   const [errors, setErrors] = useState<{ amount?: string; bank?: string }>({});
+  const [busy, setBusy] = useState(false);
+  const limit = remote ? remote.max : balance;
 
   const bankOptions = useMemo(
     () => bankAccounts.map((b) => ({ value: b.id, label: `${b.holder} · ${maskAccount(b.number)}` })),
@@ -35,15 +46,32 @@ export function WithdrawSheet({ visible, onClose }: Props) {
     setBankId(bankAccounts.find((b) => b.isDefault)?.id ?? bankAccounts[0]?.id ?? null);
   }, [visible, bankAccounts]);
 
-  const submit = () => {
+  const submit = async () => {
     const value = parseMoney(amount);
     const next: typeof errors = {};
     if (value <= 0) next.amount = 'Enter an amount to withdraw';
-    else if (value > balance) next.amount = `Amount exceeds your balance of ${formatCurrency(balance, { decimals: 2 })}`;
-    if (!bankId) next.bank = 'Select a bank account';
+    else if (value > limit) next.amount = `Amount exceeds your balance of ${formatCurrency(limit, { decimals: 2 })}`;
+    else if (remote && value < remote.min) next.amount = `Minimum withdrawal is ${formatCurrency(remote.min, { decimals: 2 })}`;
+    if (!remote && !bankId) next.bank = 'Select a bank account';
     setErrors(next);
     if (Object.keys(next).length) {
       haptic.error();
+      return;
+    }
+    if (remote) {
+      setBusy(true);
+      try {
+        await remote.submit(+value.toFixed(2));
+      } catch (e) {
+        haptic.error();
+        setErrors({ amount: errorMessage(e, 'Could not request the withdrawal') });
+        return;
+      } finally {
+        setBusy(false);
+      }
+      haptic.success();
+      toast(`Withdrawal of ${formatCurrency(value, { decimals: 2 })} requested`, 'success');
+      onClose();
       return;
     }
     withdraw(+value.toFixed(2));
@@ -60,8 +88,13 @@ export function WithdrawSheet({ visible, onClose }: Props) {
             Available balance
           </AppText>
           <AppText variant="h2" color={colors.primary}>
-            {formatCurrency(balance, { decimals: 2 })}
+            {formatCurrency(limit, { decimals: 2 })}
           </AppText>
+          {remote ? (
+            <AppText variant="caption" secondary>
+              Paid out to your Stripe payout account · minimum {formatCurrency(remote.min, { decimals: 2 })}
+            </AppText>
+          ) : null}
         </View>
         <Input
           label="Amount"
@@ -72,6 +105,7 @@ export function WithdrawSheet({ visible, onClose }: Props) {
           left={<AppText secondary>$</AppText>}
           error={errors.amount}
         />
+        {remote ? null : (
         <Select
           label="Bank account"
           placeholder="Select bank account"
@@ -81,7 +115,8 @@ export function WithdrawSheet({ visible, onClose }: Props) {
           onChange={setBankId}
           error={errors.bank}
         />
-        <Button title="Withdraw" variant="white" onPress={submit} />
+        )}
+        <Button title="Withdraw" variant="white" onPress={submit} loading={busy} />
       </KeyboardAvoidingView>
     </BottomSheet>
   );

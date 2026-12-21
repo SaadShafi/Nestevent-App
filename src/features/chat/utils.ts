@@ -1,4 +1,14 @@
-import { useAuthStore } from '@/store';
+import { findUser } from '@/data/mock';
+import { useAuthStore, type ChatConversation } from '@/store';
+
+/** Name / avatar of the other person: embedded by the API, looked up in mock data otherwise. */
+export function participantOf(c: ChatConversation) {
+  if (c.participant) {
+    return { id: c.participantId, displayName: c.participant.name, firstName: c.participant.firstName ?? c.participant.name.split(' ')[0], avatar: c.participant.avatar, online: c.participant.online };
+  }
+  const u = findUser(c.participantId);
+  return { id: u.id, displayName: u.displayName, firstName: u.firstName, avatar: u.avatar, online: undefined as boolean | undefined };
+}
 
 /** "4:21pm" */
 export function shortClock(date: Date | string) {

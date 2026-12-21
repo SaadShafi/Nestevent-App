@@ -2,6 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { API_ENABLED, hydrateTonight, searchOrganizationsRemote, searchUsersRemote } from '@/api';
 import { EventCard } from '@/components/EventCard';
 import { HeaderGlassButton, HomeHeaderBar } from '@/components/HomeHeaderBar';
 import { FigmaIcon } from '@/components/icons/FigmaIcon';
@@ -13,7 +14,7 @@ import { formatCompact } from '@/lib/format';
 import { isEventPast, isEventUpcoming } from '@/lib/eventStatus';
 import { haptic } from '@/lib/haptics';
 import { DEFAULT_COORDS, distanceKm } from '@/lib/location';
-import { useAuthStore, useChatStore, useEventsStore } from '@/store';
+import { selectHasUnreadNotifications, useAuthStore, useChatStore, useEventsStore } from '@/store';
 import { colors, fonts } from '@/theme';
 
 import { LocationSheet } from '../../home/components/LocationSheet';
@@ -67,7 +68,7 @@ export function SearchScreen() {
   const resetFilters = useEventsStore((s) => s.resetFilters);
   const myCoords = useAuthStore((s) => s.coords);
   const locationLabel = useAuthStore((s) => s.locationLabel);
-  const hasUnread = useChatStore((s) => s.notifications.some((n) => !n.read));
+  const hasUnread = useChatStore(selectHasUnreadNotifications);
   const { openDrawer, drawer } = useAppDrawer();
   const [locationOpen, setLocationOpen] = useState(false);
 
@@ -79,6 +80,9 @@ export function SearchScreen() {
   });
   const [applyFilters, setApplyFilters] = useState(fromFilter);
   const [searchFocused, setSearchFocused] = useState(false);
+  /** API mode: ids / users returned by the server search for the current query (null until the first reply). */
+  const [remoteOrgIds, setRemoteOrgIds] = useState<string[] | null>(null);
+  const [remoteUsers, setRemoteUsers] = useState<User[] | null>(null);
 
   // Re-sync when navigated to again with different params (tab screens stay mounted).
   useEffect(() => {
@@ -97,6 +101,25 @@ export function SearchScreen() {
   // Opening the tab lands on Quick filters; recent searches show while the empty search field is focused.
   const showRecent = searchFocused && q.length === 0 && !applyFilters;
   const active: Quick = chip === '' ? 'Events' : chip;
+
+  // Server search for the fixed endpoints: organizations (q + paging), users (2+ chars) and Tonight (lat+lng together).
+  useEffect(() => {
+    if (!API_ENABLED) return;
+    let cancelled = false;
+    const t = setTimeout(() => {
+      if (active === 'Organizations') {
+        searchOrganizationsRemote(q).then((ids) => !cancelled && setRemoteOrgIds(ids), () => undefined);
+      } else if (active === 'Users') {
+        searchUsersRemote(q).then((list) => !cancelled && setRemoteUsers(list), () => undefined);
+      } else if (active === 'Tonight') {
+        void hydrateTonight(myCoords ? { lat: myCoords.latitude, lng: myCoords.longitude } : null).catch(() => undefined);
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [q, active, myCoords]);
 
   const orgName = (id: string) => organizations.find((o) => o.id === id)?.name;
 
@@ -137,12 +160,19 @@ export function SearchScreen() {
     [events, organizations, q, active, applyFilters],
   );
 
-  const orgResults = useMemo(
-    () => organizations.filter((o) => matches(q, o.name, o.type, o.category, ...o.categories)),
-    [organizations, q],
-  );
+  const orgResults = useMemo(() => {
+    if (API_ENABLED && remoteOrgIds) {
+      const byId = new Map(organizations.map((o) => [o.id, o]));
+      return remoteOrgIds.map((id) => byId.get(id)).filter((o): o is Organization => !!o);
+    }
+    return organizations.filter((o) => matches(q, o.name, o.type, o.category, ...o.categories));
+  }, [organizations, q, remoteOrgIds]);
 
   const userResults = useMemo<SearchPerson[]>(() => {
+    if (API_ENABLED) {
+      // Server search needs 2+ characters; until then show nobody rather than mock people.
+      return (remoteUsers ?? []).map((u) => ({ id: u.id, name: u.displayName, avatar: u.avatar, kind: 'people' as const, meta: `${formatCompact(u.followers)} followers` }));
+    }
     const people = USERS.filter((u) => u.kind !== 'promoter' && matches(q, u.displayName)).map(personFromUser);
     const promoters = organizations.filter((o) => matches(q, o.name)).map(personFromOrg);
     // Interleave so promoters sit among people like the Figma list.
@@ -154,7 +184,7 @@ export function SearchScreen() {
     });
     while (pi < promoters.length) out.push(promoters[pi++]);
     return out;
-  }, [q, organizations]);
+  }, [q, organizations, remoteUsers]);
 
   const recent = useMemo<SearchPerson[]>(() => recentSearches.map((id) => personFromUser(findUser(id))), [recentSearches]);
 

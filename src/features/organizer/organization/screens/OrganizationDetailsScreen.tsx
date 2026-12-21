@@ -1,10 +1,11 @@
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { API_ENABLED, errorMessage, mapOrganization, organizationsApi, toDollars, type OrganizationDto } from '@/api';
 import { AppText, BrandIcon, Button, ConfirmDialog, EmptyState, Header, Icon, IconButton, Screen, StatCard, useToast } from '@/components/ui';
 import { useOrganization } from '@/hooks/useEvent';
 import { formatCompact } from '@/lib/format';
@@ -17,6 +18,8 @@ import { colors, layout, radius } from '@/theme';
 import { StatIcon } from '../../components/StatsRow';
 import { TeamCard } from '../../dashboard/components/TeamCard';
 import { useMyEvents } from '../../hooks';
+import { VerificationCard } from '../components/VerificationCard';
+import { teamWrites, useRemoteTeam } from '../useRemoteTeam';
 
 const HERO_H = 240;
 const GLASS = 'rgba(0,0,0,0.45)';
@@ -40,7 +43,21 @@ export function OrganizationDetailsScreen() {
   const org = useOrganization(id);
   const events = useMyEvents();
   const team = useOrganizerStore((s) => s.team);
-  const removeTeamMember = useOrganizerStore((s) => s.removeTeamMember);
+  const upsertOrganization = useEventsStore((s) => s.upsertOrganization);
+  const remoteTeam = useRemoteTeam(API_ENABLED ? id : undefined);
+  // API mode: fresh org (stats, role, verified flag) — the catalog copy has no stats.
+  const [remote, setRemote] = useState<OrganizationDto | null>(null);
+  const [remoteError, setRemoteError] = useState<string>();
+  useEffect(() => {
+    if (!API_ENABLED || !id) return;
+    organizationsApi.get(id).then(
+      (dto) => {
+        setRemote(dto);
+        upsertOrganization(mapOrganization(dto));
+      },
+      (e) => setRemoteError(errorMessage(e, 'Could not load this organization')),
+    );
+  }, [id, upsertOrganization]);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const allPosts = useSocialStore((s) => s.posts);
   const orgPosts = useMemo(() => allPosts.filter((p) => p.organizationId === id), [allPosts, id]);
@@ -49,14 +66,18 @@ export function OrganizationDetailsScreen() {
     return (
       <Screen>
         <Header title="Details" />
-        <EmptyState icon="business-outline" title="Organization not found" />
+        <EmptyState icon="business-outline" title={remoteError ?? (API_ENABLED ? 'Loading…' : 'Organization not found')} />
       </Screen>
     );
   }
 
   const orgEvents = events.filter((e) => e.organizationId === org.id);
-  const ticketsSold = orgEvents.reduce((n, e) => n + (e.stats?.ticketsSold ?? 0), 0);
-  const earnings = orgEvents.reduce((n, e) => n + (e.stats?.revenue ?? 0), 0);
+  const ticketsSold = remote?.stats?.ticketsSold ?? orgEvents.reduce((n, e) => n + (e.stats?.ticketsSold ?? 0), 0);
+  const earnings = remote?.stats?.revenue != null ? toDollars(remote.stats.revenue) : orgEvents.reduce((n, e) => n + (e.stats?.revenue ?? 0), 0);
+  const eventCount = remote?.stats?.events ?? orgEvents.length;
+  // API: only owners / event managers manage the team; door managers see a read-only page.
+  const canManage = !API_ENABLED || (remote ? remote.myRole === 'owner' || remote.myRole === 'event_manager' : org.ownerId === 'me');
+  const fallback = (v: string) => (API_ENABLED ? '0' : v);
   const socials = SOCIALS.filter((s) => org.socials[s.key]);
   const pendingDelete = team.find((m) => m.id === deleteId);
   const liveEvent = orgEvents.find((e) => e.status === 'live') ?? orgEvents[0];
@@ -84,7 +105,7 @@ export function OrganizationDetailsScreen() {
                 <AppText variant="h1" numberOfLines={1} style={styles.name}>
                   {org.name}
                 </AppText>
-                <Icon name="checkmark-circle" size={20} color={colors.primary} />
+                {!API_ENABLED || org.verified ? <Icon name="checkmark-circle" size={20} color={colors.primary} /> : null}
               </View>
               <AppText variant="caption" secondary>
                 {org.categories[0] ?? org.type}
@@ -96,14 +117,14 @@ export function OrganizationDetailsScreen() {
                 </AppText>
               </View>
             </View>
-            <Button
+            {canManage ? <Button
               title="Edit Profile"
               variant="surface"
               size="sm"
               fullWidth={false}
               left={<Icon name="pencil" size={13} color={colors.white} />}
               onPress={() => router.push(`/organizer/create-organization?id=${org.id}`)}
-            />
+            /> : null}
           </View>
 
           {org.description ? (
@@ -131,7 +152,7 @@ export function OrganizationDetailsScreen() {
 
           <View style={styles.stats}>
             <StatCard
-              value={orgEvents.length ? formatCompact(orgEvents.length) : '211'}
+              value={eventCount ? formatCompact(eventCount) : fallback('211')}
               label="Events"
               icon={
                 <StatIcon circle>
@@ -140,7 +161,7 @@ export function OrganizationDetailsScreen() {
               }
             />
             <StatCard
-              value={ticketsSold ? formatCompact(ticketsSold) : '2.3k'}
+              value={ticketsSold ? formatCompact(ticketsSold) : fallback('2.3k')}
               label="Tickets Sold"
               icon={
                 <StatIcon circle>
@@ -149,7 +170,7 @@ export function OrganizationDetailsScreen() {
               }
             />
             <StatCard
-              value={earnings ? formatCompact(earnings) : '211k'}
+              value={earnings ? formatCompact(earnings) : fallback('211k')}
               label="Earnings"
               icon={
                 <StatIcon circle>
@@ -158,6 +179,8 @@ export function OrganizationDetailsScreen() {
               }
             />
           </View>
+
+          {API_ENABLED ? <VerificationCard orgId={org.id} canEdit={remote?.myRole === 'owner'} /> : null}
 
           {socials.length ? (
             <>
@@ -209,20 +232,27 @@ export function OrganizationDetailsScreen() {
           <AppText variant="h3" style={styles.sectionTitle}>
             Team List
           </AppText>
+          {remoteTeam.error && canManage ? (
+            <AppText variant="caption" secondary style={styles.addTeam}>
+              {remoteTeam.error}
+            </AppText>
+          ) : null}
           {team.length ? (
             team.map((m) => (
               <TeamCard key={m.id} member={m} onEdit={() => router.push(`/organizer/team/add?id=${m.id}`)} onDelete={() => setDeleteId(m.id)} />
             ))
           ) : (
-            <EmptyState icon="people-outline" title="No team members yet" />
+            <EmptyState icon="people-outline" title={remoteTeam.enabled && remoteTeam.loading ? 'Loading team…' : 'No team members yet'} />
           )}
 
-          <Button
-            title="+ Add team member"
-            variant="outlinePrimary"
-            onPress={() => router.push('/organizer/team/add')}
-            style={styles.addTeam}
-          />
+          {canManage ? (
+            <Button
+              title="+ Add team member"
+              variant="outlinePrimary"
+              onPress={() => router.push('/organizer/team/add')}
+              style={styles.addTeam}
+            />
+          ) : null}
           <Button
             title="View Refunds Request"
             variant="white"
@@ -244,9 +274,13 @@ export function OrganizationDetailsScreen() {
         confirmVariant="danger"
         onConfirm={() => {
           if (!pendingDelete) return;
-          removeTeamMember(pendingDelete.id);
-          haptic.success();
-          toast('Team member removed', 'success');
+          teamWrites.remove(pendingDelete).then(
+            () => {
+              haptic.success();
+              toast('Team member removed', 'success');
+            },
+            (e) => toast(errorMessage(e, 'Could not remove the team member'), 'error'),
+          );
         }}
       />
     </View>

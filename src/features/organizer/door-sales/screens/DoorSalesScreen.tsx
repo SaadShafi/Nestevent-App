@@ -3,6 +3,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { API_ENABLED, errorMessage, mapEvent } from '@/api';
+import { saveDoorSalesSettings } from '@/api/ext/organizerBusiness';
 import { CheckCircle, IconBox, RadioTile } from '@/components/ticketing';
 import { AppText, BottomSheet, Button, Icon, Screen, Header, Toggle, useToast } from '@/components/ui';
 import type { DoorPayment, DoorSalesSettings } from '@/data/types';
@@ -46,6 +48,7 @@ export function DoorSalesScreen() {
   const upsertEvent = useEventsStore((s) => s.upsertEvent);
   const [settings, setSettings] = useState<DoorSalesSettings>(event?.doorSales ?? DEFAULT_DOOR_SALES);
   const [sheet, setSheet] = useState<'tickets' | 'payment' | 'issuance' | null>(null);
+  const [saving, setSaving] = useState(false);
 
   if (!event) return <MissingEvent title="Door Sales (In-Person)" />;
 
@@ -54,8 +57,22 @@ export function DoorSalesScreen() {
     ? event.ticketTypes.filter((t) => settings.ticketTypeIds.includes(t.id)).map((t) => t.name).join(', ')
     : 'All ticket types';
 
-  const save = () => {
-    upsertEvent({ ...event, doorSales: settings });
+  const save = async () => {
+    if (API_ENABLED) {
+      // PATCH /events/:id { doorSales: { enabled, ticketTypeIds, tender } } (issuance is always QR on the server).
+      setSaving(true);
+      try {
+        const dto = await saveDoorSalesSettings(event.id, { enabled: settings.enabled, ticketTypeIds: settings.ticketTypeIds, tender: settings.payment });
+        const saved = mapEvent(dto).doorSales;
+        upsertEvent({ ...event, doorSales: saved ? { ...saved, issuance: settings.issuance } : settings });
+      } catch (e) {
+        haptic.error();
+        toast(errorMessage(e, 'Could not save door sales settings'), 'error');
+        return;
+      } finally {
+        setSaving(false);
+      }
+    } else upsertEvent({ ...event, doorSales: settings });
     haptic.success();
     toast(settings.enabled ? 'Door sales enabled' : 'Door sales settings saved', 'success');
     if (settings.enabled) router.replace(`/organizer/event/${event.id}/door-sales-dashboard`);
@@ -63,7 +80,7 @@ export function DoorSalesScreen() {
   };
 
   return (
-    <Screen scroll footer={<Button title="Save Settings" variant="white" onPress={save} />}>
+    <Screen scroll footer={<Button title="Save Settings" variant="white" loading={saving} onPress={() => void save()} />}>
       <Header title="Door Sales (In-Person)" />
 
       <View style={styles.enable}>

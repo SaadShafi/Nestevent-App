@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
   Pressable,
   StyleSheet,
@@ -10,17 +11,20 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { API_ENABLED, errorMessage, isRealtimeConnected } from '@/api';
 import { canPickDocuments, captureAttachment, MAX_MEDIA_PER_MESSAGE, pickDocumentAttachments, pickMediaAttachments } from '@/components/AttachmentPicker';
-import { AppText, Avatar, BottomSheet, Icon, IconButton, KeyboardAvoider, Screen, useToast } from '@/components/ui';
-import { findUser } from '@/data/mock';
-import type { Attachment, Message } from '@/data/types';
+import { AppText, Avatar, BottomSheet, Button, ConfirmDialog, EmptyState, Icon, IconButton, KeyboardAvoider, Screen, useToast } from '@/components/ui';
+import type { Attachment } from '@/data/types';
 import { haptic } from '@/lib/haptics';
-import { useChatStore } from '@/store';
+import { isPendingConversation, useChatStore, type ChatMessage } from '@/store';
 import { colors, radius } from '@/theme';
 
 import { ChatInput } from '../components/ChatInput';
 import { MessageBubble } from '../components/MessageBubble';
-import { isSameDay } from '../utils';
+import { isSameDay, participantOf } from '../utils';
+
+/** Without a socket, poll the open thread this often (ms). */
+const POLL_MS = 5000;
 
 /** 1:1 chat thread (inverted list, "Today" separator, scroll-to-latest FAB, input bar). */
 export function ChatScreen() {
@@ -31,13 +35,78 @@ export function ChatScreen() {
   const allMessages = useChatStore((s) => s.messages);
   const sendMessage = useChatStore((s) => s.sendMessage);
   const markRead = useChatStore((s) => s.markRead);
-  const listRef = useRef<FlatList<Message>>(null);
+  const loadMessages = useChatStore((s) => s.loadMessages);
+  const resolveConversation = useChatStore((s) => s.resolveConversation);
+  const setActiveConversation = useChatStore((s) => s.setActiveConversation);
+  const setTyping = useChatStore((s) => s.setTyping);
+  const retryMessage = useChatStore((s) => s.retryMessage);
+  const deleteMessage = useChatStore((s) => s.deleteMessage);
+  const listRef = useRef<FlatList<ChatMessage>>(null);
   const [awayFromBottom, setAwayFromBottom] = useState(false);
-  const [pending, setPending] = useState<Attachment[]>([]);
+  const [staged, setStaged] = useState<Attachment[]>([]);
   const [attachOpen, setAttachOpen] = useState(false);
   const toast = useToast();
+  // API mode: thread loading state, older-page cursor, delete confirmation.
+  const pending = isPendingConversation(id);
+  const [loading, setLoading] = useState(API_ENABLED);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [toDelete, setToDelete] = useState<ChatMessage | null>(null);
 
-  const participant = conversation ? findUser(conversation.participantId) : null;
+  const participant = conversation ? participantOf(conversation) : null;
+
+  // Opened from a profile / organization: get-or-create the 1:1 conversation, then swap in the real id.
+  const resolve = useCallback(() => {
+    if (!id || !pending) return;
+    setLoadError(null);
+    setLoading(true);
+    resolveConversation(id)
+      .then((realId) => router.setParams({ id: realId }))
+      .catch((e) => {
+        setLoading(false);
+        setLoadError(errorMessage(e, 'Could not start this conversation'));
+      });
+  }, [id, pending, resolveConversation, router]);
+  useEffect(resolve, [resolve]);
+
+  const loadLatest = useCallback(async () => {
+    if (!API_ENABLED || !id || pending) return;
+    try {
+      const more = await loadMessages(id);
+      setHasOlder(more);
+      setLoadError(null);
+    } catch (e) {
+      setLoadError(errorMessage(e, 'Could not load messages'));
+    } finally {
+      setLoading(false);
+    }
+  }, [id, pending, loadMessages]);
+
+  useEffect(() => {
+    if (!id || pending) return;
+    setActiveConversation(id);
+    void loadLatest();
+    // Fallback when the socket is down: poll the thread (realtime pushes messages otherwise).
+    const timer = API_ENABLED ? setInterval(() => !isRealtimeConnected() && void loadLatest(), POLL_MS) : undefined;
+    return () => {
+      if (timer) clearInterval(timer);
+      setTyping(id, false);
+      setActiveConversation(null);
+    };
+  }, [id, pending, loadLatest, setActiveConversation, setTyping]);
+
+  const loadOlder = async () => {
+    if (!API_ENABLED || !id || !hasOlder || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      setHasOlder(await loadMessages(id, true));
+    } catch (e) {
+      toast(errorMessage(e, 'Could not load older messages'), 'error');
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
 
   const messages = useMemo(
     () =>
@@ -48,14 +117,37 @@ export function ChatScreen() {
   );
 
   useEffect(() => {
-    if (id) markRead(id);
-  }, [id, markRead]);
+    if (id && !pending) markRead(id);
+  }, [id, pending, markRead]);
 
   const send = (text: string, attachments: Attachment[]) => {
-    if (!id || (!text && !attachments.length)) return;
-    sendMessage(id, text, attachments);
-    setPending([]);
+    if (!id || pending || (!text && !attachments.length)) return;
+    setTyping(id, false);
+    sendMessage(id, text, attachments).catch((e) => {
+      haptic.error();
+      toast(errorMessage(e, 'Message not sent. Tap it to retry.'), 'error');
+    });
+    setStaged([]);
     listRef.current?.scrollToOffset({ offset: 0, animated: true });
+  };
+
+  const retry = (m: ChatMessage) => {
+    if (!m.clientId) return;
+    haptic.light();
+    retryMessage(m.clientId).catch((e) => toast(errorMessage(e, 'Message not sent'), 'error'));
+  };
+
+  const confirmDelete = async () => {
+    const m = toDelete;
+    setToDelete(null);
+    if (!m) return;
+    try {
+      await deleteMessage(m.id);
+      haptic.success();
+    } catch (e) {
+      haptic.error();
+      toast(errorMessage(e, 'Could not delete the message'), 'error');
+    }
   };
 
   const attach = () => {
@@ -75,7 +167,7 @@ export function ChatScreen() {
         const picked = Array.isArray(res) ? res : res ? [res] : [];
         if (!picked.length) return;
         haptic.selection();
-        setPending((cur) => {
+        setStaged((cur) => {
           const next = [...cur, ...picked];
           if (next.length > MAX_MEDIA_PER_MESSAGE) toast(`You can send up to ${MAX_MEDIA_PER_MESSAGE} items at once`, 'info');
           return next.slice(0, MAX_MEDIA_PER_MESSAGE);
@@ -112,7 +204,7 @@ export function ChatScreen() {
                   {participant.displayName}
                 </AppText>
                 <AppText variant="caption" color={conversation?.typing ? colors.primary : colors.textSecondary} numberOfLines={1}>
-                  {conversation?.typing ? 'typing…' : 'Tap to view profile'}
+                  {conversation?.typing ? 'typing…' : participant.online ? 'Online' : 'Tap to view profile'}
                 </AppText>
               </View>
             </Pressable>
@@ -138,25 +230,49 @@ export function ChatScreen() {
             data={messages}
             inverted
             keyExtractor={(m) => m.id}
-            renderItem={({ item }) => <MessageBubble message={item} />}
+            renderItem={({ item }) => (
+              <MessageBubble
+                message={item}
+                sender={participant ? { name: participant.displayName, avatar: participant.avatar } : undefined}
+                onRetry={item.status === 'failed' ? () => retry(item) : undefined}
+                onLongPress={API_ENABLED && item.senderId === 'me' && item.status !== 'sending' ? () => setToDelete(item) : undefined}
+              />
+            )}
+            onEndReached={() => void loadOlder()}
+            onEndReachedThreshold={0.3}
             contentContainerStyle={styles.list}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             onScroll={onScroll}
             scrollEventThrottle={32}
             ListFooterComponent={
+              loadingOlder ? (
+                <ActivityIndicator color={colors.primary} style={styles.older} />
+              ) : (
               <View style={styles.dateWrap}>
                 <View style={styles.datePill}>
                   <AppText variant="caption">{separatorLabel}</AppText>
                 </View>
               </View>
+              )
             }
             ListEmptyComponent={
-              <View style={styles.empty}>
-                <AppText variant="caption" muted center>
-                  Say hello to {participant?.firstName ?? 'them'} 👋
-                </AppText>
-              </View>
+              loading ? (
+                <View style={styles.empty}>
+                  <ActivityIndicator color={colors.primary} />
+                </View>
+              ) : loadError ? (
+                <View style={[styles.empty, styles.errorBox]}>
+                  <EmptyState icon="cloud-offline-outline" title="Couldn't load this chat" message={loadError} />
+                  <Button title="Try Again" variant="white" fullWidth={false} onPress={() => (pending ? resolve() : void loadLatest())} />
+                </View>
+              ) : (
+                <View style={styles.empty}>
+                  <AppText variant="caption" muted center>
+                    Say hello to {participant?.firstName ?? 'them'} 👋
+                  </AppText>
+                </View>
+              )
             }
           />
           {awayFromBottom ? (
@@ -171,14 +287,26 @@ export function ChatScreen() {
         <ChatInput
           onSend={send}
           onAttach={attach}
-          pending={pending}
-          onRemovePending={(i) => setPending((cur) => cur.filter((_, j) => j !== i))}
+          pending={staged}
+          onRemovePending={(i) => setStaged((cur) => cur.filter((_, j) => j !== i))}
           // No sheet is open here, so the library opens straight away; only the remaining slots can be picked.
-          onAddMore={() => pick(() => pickMediaAttachments(MAX_MEDIA_PER_MESSAGE - pending.length), 0)}
-          canAddMore={pending.length < MAX_MEDIA_PER_MESSAGE}
+          onAddMore={() => pick(() => pickMediaAttachments(MAX_MEDIA_PER_MESSAGE - staged.length), 0)}
+          canAddMore={staged.length < MAX_MEDIA_PER_MESSAGE}
+          onTypingChange={id && !pending ? (typing) => setTyping(id, typing) : undefined}
+          disabled={pending}
           bottomInset={insets.bottom}
         />
       </KeyboardAvoider>
+      <ConfirmDialog
+        visible={!!toDelete}
+        onClose={() => setToDelete(null)}
+        placement="bottom"
+        title="Delete message?"
+        message="It will be removed for everyone in this chat."
+        cancelLabel="Cancel"
+        confirmLabel="Delete"
+        onConfirm={() => void confirmDelete()}
+      />
       <BottomSheet visible={attachOpen} onClose={() => setAttachOpen(false)} title="Share">
         {[
           { label: 'Photos & videos', hint: `From your library · up to ${MAX_MEDIA_PER_MESSAGE}`, icon: 'images-outline' as const, run: pickMediaAttachments },
@@ -220,6 +348,8 @@ const styles = StyleSheet.create({
   dateWrap: { alignItems: 'center', marginBottom: 16, marginTop: 4 },
   datePill: { backgroundColor: colors.surfaceHigh, paddingHorizontal: 12, paddingVertical: 5, borderRadius: radius.xs },
   empty: { paddingVertical: 24, transform: [{ scaleY: -1 }] },
+  errorBox: { alignItems: 'center', gap: 8 },
+  older: { marginVertical: 12 },
   fab: {
     position: 'absolute',
     right: 16,

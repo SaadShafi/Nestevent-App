@@ -3,11 +3,14 @@ import { useMemo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { EventCard } from '@/components/EventCard';
+import { syncDoorAccess } from '@/api/ext/organizerBusiness';
 import { AppText, EmptyState, Icon } from '@/components/ui';
 import { isEventPast } from '@/lib/eventStatus';
 import { haptic } from '@/lib/haptics';
 import { doorEventIds, useEventsStore, useOrganizerStore } from '@/store';
 import { colors, radius } from '@/theme';
+
+import { useRemoteSync } from '../../marketing/useRemoteList';
 
 /**
  * Door Manager mode (accepted Team Invitation): the events this user scans tickets for. No earnings,
@@ -19,6 +22,8 @@ export function DoorManagerEvents() {
   const setDoorMode = useOrganizerStore((s) => s.setDoorMode);
   const events = useEventsStore((s) => s.events);
   const organizations = useEventsStore((s) => s.organizations);
+  // API mode: organizations where I'm a Door Manager (+ their events) → accepted "invites".
+  const remote = useRemoteSync(syncDoorAccess, [], 'Could not load your door assignments');
 
   const { rows, orgNames } = useMemo(() => {
     const ids = new Set(doorEventIds(invites));
@@ -54,7 +59,11 @@ export function DoorManagerEvents() {
       </View>
 
       {rows.length === 0 ? (
-        <EmptyState icon="calendar-outline" title="No events to scan" message="Events you're assigned to as a Door Manager will show up here." />
+        <EmptyState
+          icon="calendar-outline"
+          title={remote.enabled && remote.loading ? 'Loading events…' : 'No events to scan'}
+          message={remote.error ?? "Events you're assigned to as a Door Manager will show up here."}
+        />
       ) : (
         rows.map((e) => <EventCard key={e.id} event={e} favoritable={false} onPress={() => router.push(`/organizer/event/${e.id}/door`)} />)
       )}

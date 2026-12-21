@@ -1,7 +1,11 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { API_ENABLED } from '@/api/config';
+import { errorMessage } from '@/api/errors';
+import { isRemote, loadHostEvent, sendComplimentaryRemote } from '@/api/ext/organizerEvents';
+import { searchUsersRemote } from '@/api/sync';
 import { AppText, Avatar, Button, EmptyState, Header, Screen, SearchBar, useToast } from '@/components/ui';
 import { USERS } from '@/data/mock';
 import type { User } from '@/data/types';
@@ -30,11 +34,40 @@ export function ComplimentaryTicketsScreen() {
     [soldTickets, id],
   );
 
+  // API mode: recipients are Nest accounts found with GET /users/search; sends go to POST /events/:id/complimentary.
+  const [remoteGuests, setRemoteGuests] = useState<User[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [sentIds, setSentIds] = useState<string[]>([]);
+  useEffect(() => {
+    if (isRemote(id)) loadHostEvent(id).catch(() => undefined);
+  }, [id]);
+  useEffect(() => {
+    if (!API_ENABLED) return;
+    const q = query.trim();
+    if (q.length < 2) {
+      setRemoteGuests([]);
+      return;
+    }
+    let alive = true;
+    setSearching(true);
+    const t = setTimeout(() => {
+      searchUsersRemote(q)
+        .then((users) => alive && setRemoteGuests(users.filter((u) => u.id !== 'me')))
+        .catch(() => alive && setRemoteGuests([]))
+        .finally(() => alive && setSearching(false));
+    }, 300);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [query]);
+
   const guests = useMemo(() => {
+    if (API_ENABLED) return remoteGuests;
     const q = query.trim().toLowerCase();
     if (!q) return GUESTS;
     return GUESTS.filter((u) => [u.displayName, u.phone, u.email].some((v) => v.toLowerCase().includes(q)));
-  }, [query]);
+  }, [query, remoteGuests]);
 
   const ticketTypes = useMemo(() => (event?.ticketTypes ?? []).filter((t) => t.enabled || t.isGuestList), [event]);
 
@@ -43,11 +76,13 @@ export function ComplimentaryTicketsScreen() {
       <Header title="Complimentary Tickets" />
       <SearchBar placeholder="Search by Name, Phone, Email" value={query} onChangeText={setQuery} containerStyle={styles.search} />
 
-      {guests.length === 0 ? (
+      {guests.length === 0 && API_ENABLED && query.trim().length < 2 ? (
+        <EmptyState icon="people-outline" title="Find a guest" message="Search Nest by name, phone number or email." />
+      ) : guests.length === 0 && !searching ? (
         <EmptyState icon="people-outline" title="No guests found" message="Try a different name, phone number or email." />
       ) : (
         guests.map((u) => {
-          const sent = sentTo.has(u.displayName);
+          const sent = API_ENABLED ? sentIds.includes(u.id) : sentTo.has(u.displayName);
           return (
             <View key={u.id} style={styles.row}>
               <Avatar uri={u.avatar} size={48} />
@@ -85,6 +120,21 @@ export function ComplimentaryTicketsScreen() {
         ticketTypes={ticketTypes}
         onSend={(tt, qty) => {
           if (!recipient || !event) return;
+          if (API_ENABLED) {
+            const to = recipient;
+            setRecipient(null);
+            sendComplimentaryRemote(event.id, { ticketTypeId: tt.id, qty, userId: to.id })
+              .then(() => {
+                haptic.success();
+                setSentIds((ids) => [...ids, to.id]);
+                router.push(`/organizer/event/${event.id}/ticket-sent`);
+              })
+              .catch((e) => {
+                haptic.error();
+                toast(errorMessage(e), 'error');
+              });
+            return;
+          }
           sendComplimentary({
             eventId: event.id,
             ticketTypeId: tt.id,

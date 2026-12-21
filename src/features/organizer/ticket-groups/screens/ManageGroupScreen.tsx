@@ -8,8 +8,10 @@ import { formatCurrency } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { colors, radius } from '@/theme';
 
-import { editorParams, useEventSetup } from '../../shared/useEventSetup';
+import { editorParams } from '../../shared/useEventSetup';
+import { useEventSetup } from '../../event-wizard/useRemoteSetup';
 import { WizardHeading } from '../../shared/WizardHeading';
+import { useBusy } from '../../event-wizard/useBusy';
 
 /**
  * Figma "Manage Group" — which tickets belong to the group (check = on sale, trash = take out of the group),
@@ -48,19 +50,20 @@ export function ManageGroupScreen() {
   const otherGroupOf = (ttId: string) => ticketGroups.find((g) => g.id !== group.id && g.ticketTypeIds.includes(ttId));
   const candidates = ticketTypes.filter((t) => !memberIds.includes(t.id));
 
-  const save = () => {
+  const [saving, run] = useBusy();
+  const save = async () => {
     // A ticket lives in one group: adding it here removes it from any other group.
     const nextGroups = ticketGroups.map((g) =>
       g.id === group.id ? { ...g, ticketTypeIds: memberIds } : { ...g, ticketTypeIds: g.ticketTypeIds.filter((x) => !memberIds.includes(x)) },
     );
-    patch({ ticketGroups: nextGroups, ticketTypes: ticketTypes.map((t) => (memberIds.includes(t.id) ? { ...t, enabled: enabled[t.id] ?? t.enabled } : t)) });
+    if (!(await patch({ ticketGroups: nextGroups, ticketTypes: ticketTypes.map((t) => (memberIds.includes(t.id) ? { ...t, enabled: enabled[t.id] ?? t.enabled } : t)) }))) return;
     haptic.success();
     toast('Group updated', 'success');
     router.back();
   };
 
   return (
-    <Screen scroll footer={<Button title="Update Group" onPress={save} />}>
+    <Screen scroll footer={<Button title="Update Group" loading={saving} onPress={() => run(save)} />}>
       <Header left="back" />
       <WizardHeading title="Manage Group" />
 

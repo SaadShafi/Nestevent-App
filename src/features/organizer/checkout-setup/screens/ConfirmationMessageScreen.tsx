@@ -6,7 +6,9 @@ import { AppText, Button, Header, Icon, Input, Screen, useToast } from '@/compon
 import { haptic } from '@/lib/haptics';
 import { colors, radius } from '@/theme';
 
-import { useEventSetup, useSetupStep } from '../../shared/useEventSetup';
+import { useSetupStep } from '../../shared/useEventSetup';
+import { useBusy } from '../../event-wizard/useBusy';
+import { useEventSetup } from '../../event-wizard/useRemoteSetup';
 import { MissingEvent } from './CustomFeesScreen';
 
 export const DEFAULT_CONFIRMATION = 'Thank you for your purchase!\n\nYour tickets are waiting in My Tickets.';
@@ -24,20 +26,21 @@ export function ConfirmationMessageScreen({ eventId }: { eventId?: string } = {}
   const { checkout, patchCheckout, missing } = useEventSetup(eventId);
   const { wizard, finish } = useSetupStep('confirmation', eventId);
   const [message, setMessage] = useState(checkout.confirmationMessage);
+  const [saving, run] = useBusy();
 
   if (missing) return <MissingEvent title="Confirmation Message" />;
 
   const preview = splitConfirmation(message || DEFAULT_CONFIRMATION);
 
-  const save = () => {
-    patchCheckout({ confirmationMessage: message.trim() });
+  const save = async () => {
+    if (!(await patchCheckout({ confirmationMessage: message.trim() }))) return;
     haptic.success();
     if (!wizard) toast('Confirmation message saved', 'success');
     finish();
   };
 
   return (
-    <Screen scroll keyboard footer={<Button title={wizard ? 'Save & Continue' : 'Save Message'} variant="white" onPress={save} />}>
+    <Screen scroll keyboard footer={<Button title={wizard ? 'Save & Continue' : 'Save Message'} variant="white" loading={saving} onPress={() => run(save)} />}>
       <Header title="Confirmation Message" />
       <AppText secondary style={styles.intro}>
         Set a custom message to be shown to attendees after a successful ticket purchase or RSVP.

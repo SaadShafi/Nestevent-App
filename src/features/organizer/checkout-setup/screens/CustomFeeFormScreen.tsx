@@ -9,7 +9,8 @@ import { uid } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { colors } from '@/theme';
 
-import { useEventSetup } from '../../shared/useEventSetup';
+import { useBusy } from '../../event-wizard/useBusy';
+import { useEventSetup } from '../../event-wizard/useRemoteSetup';
 
 /** Figma "Add Custom Fee": name, Fixed / Percentage, amount, and Entire Event vs Specific Ticket Types. `?id` edits. */
 export function CustomFeeFormScreen() {
@@ -26,7 +27,8 @@ export function CustomFeeFormScreen() {
   const [selected, setSelected] = useState<string[]>(existing?.appliesTo ?? []);
   const [errors, setErrors] = useState<{ name?: string; amount?: string; scope?: string }>({});
 
-  const save = () => {
+  const [saving, run] = useBusy();
+  const save = async () => {
     const e: typeof errors = {};
     const n = parseFloat(amount);
     if (!name.trim()) e.name = 'Give the fee a name';
@@ -48,14 +50,14 @@ export function CustomFeeFormScreen() {
       appliesTo: scope === 'specific' ? selected : undefined,
     };
     const fees = checkout.customFees;
-    patchCheckout({ customFees: existing ? fees.map((f) => (f.id === fee.id ? fee : f)) : [...fees, fee] });
+    if (!(await patchCheckout({ customFees: existing ? fees.map((f) => (f.id === fee.id ? fee : f)) : [...fees, fee] }))) return;
     haptic.success();
     toast(existing ? 'Fee updated' : 'Fee added', 'success');
     router.back();
   };
 
   return (
-    <Screen scroll keyboard footer={<Button title="Save Fee" variant="white" onPress={save} />}>
+    <Screen scroll keyboard footer={<Button title="Save Fee" variant="white" loading={saving} onPress={() => run(save)} />}>
       <Header title={existing ? 'Edit Custom Fee' : 'Add Custom Fee'} />
 
       <Input

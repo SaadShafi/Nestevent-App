@@ -14,6 +14,7 @@ import { useAuthStore } from '@/store';
 import { colors, fonts } from '@/theme';
 
 import { SocialButton } from '../components/SocialButton';
+import { useSocialSignIn } from '../useSocialSignIn';
 
 /** Side margin of the wordmark + tagline in the Figma frame. */
 const SIDE = 18;
@@ -76,18 +77,14 @@ function Wordmark() {
 export function OnboardingScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { role, hasSeenWalkthrough, socialSignIn, setBrowseMode } = useAuthStore();
+  const { role, hasSeenWalkthrough, setBrowseMode } = useAuthStore();
 
-  const afterSocial = () => {
-    if (role === 'organizer') router.replace(hasOrganizationNow() ? '/(organizer)/(tabs)/home' : '/organizer/create-organization');
+  const afterSocial = (as = role) => {
+    if (as === 'organizer') router.replace(hasOrganizationNow() ? '/(organizer)/(tabs)/home' : '/organizer/create-organization');
     else router.replace('/(guest)/(tabs)/home');
   };
 
-  const social = (provider: 'google' | 'apple') => {
-    haptic.medium();
-    socialSignIn(provider);
-    afterSocial();
-  };
+  const { run: social, busy: socialBusy } = useSocialSignIn((as) => afterSocial(as ?? role));
 
   const loginOrSignUp = () => {
     if (!hasSeenWalkthrough) router.push('/(auth)/walkthrough');
@@ -133,13 +130,13 @@ export function OnboardingScreen() {
       <View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, 16) + 4 }]}>
         {appleFirst ? (
           <>
-            <SocialButton provider="apple" glass onPress={() => social('apple')} />
-            <SocialButton provider="google" glass onPress={() => social('google')} />
+            <SocialButton provider="apple" glass loading={socialBusy === 'apple'} onPress={() => social('apple')} />
+            <SocialButton provider="google" glass loading={socialBusy === 'google'} onPress={() => social('google')} />
           </>
         ) : (
           <>
-            <SocialButton provider="google" glass onPress={() => social('google')} />
-            <SocialButton provider="apple" glass onPress={() => social('apple')} />
+            <SocialButton provider="google" glass loading={socialBusy === 'google'} onPress={() => social('google')} />
+            <SocialButton provider="apple" glass loading={socialBusy === 'apple'} onPress={() => social('apple')} />
           </>
         )}
         <Button variant="white" title="Login or Sign Up" onPress={loginOrSignUp} style={styles.login} />

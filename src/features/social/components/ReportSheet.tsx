@@ -2,6 +2,9 @@ import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { API_ENABLED, errorMessage, loadTaxonomy } from '@/api';
+import { DEFAULT_REPORT_REASONS } from '@/api/ext/social';
+import type { ReportTarget } from '@/api/types';
 import { AppText, BottomSheet, Button, Chip, Input, useToast } from '@/components/ui';
 import type { Post } from '@/data/types';
 import { haptic } from '@/lib/haptics';
@@ -12,15 +15,35 @@ import { splitCaption } from '../utils';
 
 const REASONS: ReportReason[] = ['Nudity', 'Offensive Language', 'Someone Else', 'Other'];
 
-type Props = { post: Post | null; visible: boolean; onClose: () => void };
+/** Something other than a post to report (comment, user profile, event). */
+export type ReportSubject = { type: ReportTarget; id: string; title: string; subtitle?: string; image?: string };
+
+type Props = { post?: Post | null; target?: ReportSubject | null; visible: boolean; onClose: () => void };
+
+const PILL: Record<ReportTarget, string> = { post: 'Post', comment: 'Comment', user: 'Profile', event: 'Event' };
+
+/** API: reasons from GET /taxonomy/report_reason (keys sent, labels shown); mock: the four fixed reasons. */
+function useReasons() {
+  const [list, setList] = useState(API_ENABLED ? DEFAULT_REPORT_REASONS : REASONS.map((r) => ({ key: r, label: r })));
+  useEffect(() => {
+    if (!API_ENABLED) return;
+    loadTaxonomy('report_reason').then(
+      (l) => l.length && setList(l.map((x) => ({ key: x.key, label: x.label }))),
+      () => undefined,
+    );
+  }, []);
+  return list;
+}
 
 /** "Report" bottom sheet: post preview, reason chips, optional comment and Submit. */
-export function ReportSheet({ post, visible, onClose }: Props) {
+export function ReportSheet({ post, target, visible, onClose }: Props) {
   const toast = useToast();
   const report = useSocialStore((s) => s.report);
-  const [reason, setReason] = useState<ReportReason | null>(null);
+  const reasons = useReasons();
+  const [reason, setReason] = useState<string | null>(null);
   const [comment, setComment] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (visible) {
@@ -30,37 +53,52 @@ export function ReportSheet({ post, visible, onClose }: Props) {
     }
   }, [visible]);
 
-  const submit = () => {
-    if (!post) return;
+  const isOther = reason === 'Other' || reason === 'other';
+  const caption = post ? splitCaption(post.caption) : null;
+  const subject: ReportSubject | null = post
+    ? { type: 'post', id: post.id, title: caption!.title, subtitle: caption!.body || caption!.title, image: post.media[0] }
+    : (target ?? null);
+
+  const submit = async () => {
+    if (!subject || busy) return;
     if (!reason) {
       setError('Select a reason for your report');
       haptic.error();
       return;
     }
-    if (reason === 'Other' && !comment.trim()) {
+    if (isOther && !comment.trim()) {
       setError('Tell us a bit more about the problem');
       haptic.error();
       return;
     }
-    report(post.id, reason, comment.trim());
-    haptic.success();
-    onClose();
-    toast('Report submitted', 'success');
+    setBusy(true);
+    try {
+      await report(subject.id, reason, comment.trim(), subject.type);
+      haptic.success();
+      onClose();
+      toast('Report submitted', 'success');
+    } catch (e) {
+      haptic.error();
+      setError(errorMessage(e, 'Could not submit your report'));
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const { title, body } = post ? splitCaption(post.caption) : { title: '', body: '' };
+  const title = subject?.title ?? '';
+  const body = subject?.subtitle ?? '';
 
   return (
     <BottomSheet visible={visible} onClose={onClose} title="Report" scroll>
-      {post ? (
+      {subject ? (
         <View style={styles.postRow}>
-          <Image source={{ uri: post.media[0] }} style={styles.thumb} contentFit="cover" />
+          {subject.image ? <Image source={{ uri: subject.image }} style={styles.thumb} contentFit="cover" /> : null}
           <View style={styles.postBody}>
             <View style={styles.pill}>
-              <AppText variant="captionMedium">Post</AppText>
+              <AppText variant="captionMedium">{PILL[subject.type]}</AppText>
             </View>
             <AppText variant="h3" numberOfLines={1}>
-              {title || 'Post'}
+              {title || PILL[subject.type]}
             </AppText>
             <AppText variant="caption" secondary numberOfLines={2}>
               {body || title}
@@ -73,15 +111,15 @@ export function ReportSheet({ post, visible, onClose }: Props) {
         Reason
       </AppText>
       <View style={styles.chips}>
-        {REASONS.map((r) => (
+        {reasons.map((r) => (
           <Chip
-            key={r}
-            label={r}
-            selected={reason === r}
-            danger={r === 'Other'}
+            key={r.key}
+            label={r.label}
+            selected={reason === r.key}
+            danger={r.key === 'Other' || r.key === 'other'}
             onPress={() => {
               haptic.selection();
-              setReason(r);
+              setReason(r.key);
               setError(null);
             }}
           />
@@ -102,7 +140,7 @@ export function ReportSheet({ post, visible, onClose }: Props) {
         fieldStyle={styles.field}
       />
 
-      <Button title="Submit Report" variant="white" disabled={!reason} onPress={submit} />
+      <Button title="Submit Report" variant="white" disabled={!reason} loading={busy} onPress={submit} />
     </BottomSheet>
   );
 }

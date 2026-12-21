@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 
+import { issuedTickets } from '@/api/ext/organizerBusiness';
 import { CHECK_GREEN } from '@/components/ticketing';
 import { AppText, Button, Header, Icon, Screen } from '@/components/ui';
 import { useEvent } from '@/hooks/useEvent';
@@ -21,13 +22,15 @@ const shortDate = (iso: string) => {
 /** Figma "Ticket Issued" — success badge, then one ticket card (event, Person / Class / Cost, QR) per sold ticket. */
 export function TicketIssuedScreen() {
   const router = useRouter();
-  const { id, tickets } = useLocalSearchParams<{ id: string; tickets?: string }>();
+  const { id, tickets, sale } = useLocalSearchParams<{ id: string; tickets?: string; sale?: string }>();
   const event = useEvent(id);
   const soldTickets = useTicketsStore((s) => s.soldTickets);
   const issued = useMemo(() => {
+    // API mode: the door sale's QR tickets (`?sale=<orderId>`), one card per ticket.
+    if (sale) return issuedTickets(sale);
     const ids = new Set((tickets ?? '').split(',').filter(Boolean));
     return soldTickets.filter((t) => ids.has(t.id));
-  }, [soldTickets, tickets]);
+  }, [soldTickets, tickets, sale]);
 
   if (!event) return <MissingEvent title="Ticket Issued" />;
 

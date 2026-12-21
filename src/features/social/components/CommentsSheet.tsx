@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Dimensions, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AppText, BottomSheet } from '@/components/ui';
+import { errorMessage } from '@/api';
+import { AppText, BottomSheet, useToast } from '@/components/ui';
 import type { Comment } from '@/data/types';
 import { formatCompact } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
@@ -21,6 +22,7 @@ type Props = { postId: string | null; visible: boolean; onClose: () => void };
 export function CommentsSheet({ postId, visible, onClose }: Props) {
   const insets = useSafeAreaInsets();
   const post = useSocialStore((s) => s.posts.find((p) => p.id === postId));
+  const toast = useToast();
   const addComment = useSocialStore((s) => s.addComment);
   const [sort, setSort] = useState<CommentSort>('best');
   const [sortOpen, setSortOpen] = useState(false);
@@ -33,9 +35,15 @@ export function CommentsSheet({ postId, visible, onClose }: Props) {
 
   const send = (text: string) => {
     if (!postId) return;
-    addComment(postId, text, replyTo?.id);
-    haptic.success();
+    const parentId = replyTo?.id;
     setReplyTo(null);
+    addComment(postId, text, parentId).then(
+      () => haptic.success(),
+      (e) => {
+        haptic.error();
+        toast(errorMessage(e, 'Could not post your comment'), 'error');
+      },
+    );
   };
 
   return (

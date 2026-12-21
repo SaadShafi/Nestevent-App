@@ -2,11 +2,13 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo } from 'react';
 import { StyleSheet } from 'react-native';
 
+import { syncPromoCodes } from '@/api/ext/organizerBusiness';
 import { Button, EmptyState, Header, Screen } from '@/components/ui';
 import { useEventsStore, useOrganizerStore } from '@/store';
 
 import { MarketingEventCard } from '../components/MarketingEventCard';
 import { PromoCard } from '../components/PromoCard';
+import { useRemoteSync } from '../useRemoteList';
 
 /** Promo codes list. With `?eventId=` (from the organizer's event screen) it shows only that event's codes. */
 export function PromoCodesScreen() {
@@ -16,6 +18,8 @@ export function PromoCodesScreen() {
   const allPromos = useOrganizerStore((s) => s.promoCodes);
   const promos = useMemo(() => (event ? allPromos.filter((p) => p.eventId === event.id) : allPromos), [allPromos, event]);
   const query = event ? `?eventId=${event.id}` : '';
+  // API mode: promo codes belong to one event — load that event's codes (or every code of the org).
+  const remote = useRemoteSync(() => syncPromoCodes(event?.id), [event?.id], 'Could not load promo codes');
 
   return (
     <Screen
@@ -32,8 +36,10 @@ export function PromoCodesScreen() {
       {promos.length === 0 ? (
         <EmptyState
           icon="pricetag-outline"
-          title="No promo codes"
-          message={event ? 'Create a discount code for this event to boost sales.' : 'Create a discount campaign to boost sales.'}
+          title={remote.enabled && remote.loading ? 'Loading promo codes…' : remote.error ? 'Could not load promo codes' : 'No promo codes'}
+          message={
+            remote.error ?? (event ? 'Create a discount code for this event to boost sales.' : 'Create a discount campaign to boost sales.')
+          }
         />
       ) : (
         promos.map((p) => (

@@ -9,7 +9,8 @@ import { haptic } from '@/lib/haptics';
 import { feeSummary, isFeeEnabled } from '@/lib/ticketing';
 import { colors, radius } from '@/theme';
 
-import { editorParams, useEventSetup, useSetupStep } from '../../shared/useEventSetup';
+import { editorParams, useSetupStep } from '../../shared/useEventSetup';
+import { useEventSetup } from '../../event-wizard/useRemoteSetup';
 
 /** Figma "Custom Checkout Fees" — list with on/off switch and a ⋮ menu (Edit / Delete). */
 export function CustomFeesScreen({ eventId }: { eventId?: string } = {}) {

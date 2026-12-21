@@ -1,7 +1,8 @@
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 
+import { API_ENABLED, authApi, errorMessage } from '@/api';
 import { AppText, Button, Header, Input, Screen, useToast } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
 import { isStrongPassword, required } from '@/lib/validation';
@@ -18,8 +19,10 @@ export function SetNewPasswordScreen() {
   const [confirm, setConfirm] = useState('');
   const [errors, setErrors] = useState<{ password?: string; confirm?: string }>({});
   const confirmRef = useRef<TextInput>(null);
+  const { token } = useLocalSearchParams<{ token?: string }>();
+  const [busy, setBusy] = useState(false);
 
-  const submit = () => {
+  const submit = async () => {
     const next: typeof errors = {};
     if (!required(password)) next.password = 'Password is required';
     else if (!isStrongPassword(password)) next.password = 'Password does not meet the requirements below';
@@ -29,13 +32,30 @@ export function SetNewPasswordScreen() {
       haptic.error();
       return;
     }
+    if (API_ENABLED) {
+      if (!token) {
+        toast('Your reset link expired — request a new code', 'error');
+        router.replace('/(auth)/forgot-password');
+        return;
+      }
+      setBusy(true);
+      try {
+        await authApi.resetPassword(token, password);
+      } catch (e) {
+        haptic.error();
+        setErrors({ password: errorMessage(e, 'Could not update your password') });
+        return;
+      } finally {
+        setBusy(false);
+      }
+    }
     haptic.success();
     toast('Password updated', 'success');
     router.replace('/(auth)/login');
   };
 
   return (
-    <Screen keyboard glow edges={['top', 'bottom']} footer={<Button variant="white" title="Continue" onPress={submit} />}>
+    <Screen keyboard glow edges={['top', 'bottom']} footer={<Button variant="white" title="Continue" onPress={submit} loading={busy} />}>
       <Header title="Set New Password" />
       <AppText variant="displaySm" center style={styles.title}>
         Please enter your{'\n'}new password

@@ -1,7 +1,9 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { API_ENABLED, errorMessage, mapOrder } from '@/api';
+import { getOrderRemote, REFUND_REASON_CODES, refundReasonLabel, requestRefundRemote, type RefundReasonCode } from '@/api/ext/guest';
 import { EventSummaryCard } from '@/components/EventSummaryCard';
 import { CHECK_GREEN, CheckCircle } from '@/components/ticketing';
 import { AppText, Button, EmptyState, Header, Icon, Input, Screen, useToast } from '@/components/ui';
@@ -15,6 +17,32 @@ import { colors, radius } from '@/theme';
 import { OTHER_REASON, REFUND_REASONS, REFUND_STATUS, myOrderIdForEvent, refundOrderCode, refundState } from '../refund';
 
 const MAX_DETAILS = 500;
+
+/**
+ * Reasons shown on Request Refund. API mode uses the server's codes (RefundRequestDto.reason) — the route
+ * param carries the code and screens show its label; mock mode keeps the Figma wording.
+ */
+const REASONS: { value: string; label: string }[] = API_ENABLED
+  ? REFUND_REASON_CODES.map((r) => ({ value: r.code, label: r.label }))
+  : REFUND_REASONS.map((r) => ({ value: r, label: r }));
+const OTHER_VALUE = API_ENABLED ? 'other' : OTHER_REASON;
+const reasonLabel = (v: string | undefined) => (API_ENABLED ? (refundReasonLabel(v) ?? '—') : (v ?? '—'));
+
+/** Pull the latest order state (refund decided?) into the store. */
+function useFreshOrder(orderId: string | undefined) {
+  useEffect(() => {
+    if (!API_ENABLED || !orderId) return;
+    getOrderRemote(orderId)
+      .then((dto) => {
+        const prev = useTicketsStore.getState().orders.find((o) => o.id === orderId);
+        const mapped = mapOrder(dto, prev?.ticketIds);
+        // RefundRequestDto stores the free text as `note`; the shared mapper reads `details`.
+        const updated = { ...mapped, refundDetails: mapped.refundDetails ?? (dto.refund?.note as string | undefined) };
+        useTicketsStore.setState((st) => ({ orders: st.orders.some((o) => o.id === orderId) ? st.orders.map((o) => (o.id === orderId ? updated : o)) : [updated, ...st.orders] }));
+      })
+      .catch(() => undefined);
+  }, [orderId]);
+}
 
 /* ─── Shared bits ──────────────────────────────────────────────────────────── */
 
@@ -124,13 +152,13 @@ export function RequestRefundScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const event = useEvent(id);
   const { orderId } = useMyOrder(id);
-  const [reason, setReason] = useState<string>(REFUND_REASONS[0]);
+  const [reason, setReason] = useState<string>(REASONS[0]!.value);
   const [details, setDetails] = useState('');
 
   if (!event || !orderId) return <NotFound title="Request Refund" />;
 
   const next = () => {
-    if (reason === OTHER_REASON && !details.trim()) {
+    if (reason === OTHER_VALUE && !details.trim()) {
       haptic.error();
       toast('Tell us more about your request', 'error');
       return;
@@ -147,7 +175,7 @@ export function RequestRefundScreen() {
       <AppText variant="h3" style={styles.question}>
         Why are you requesting a refund?
       </AppText>
-      {REFUND_REASONS.map((r) => {
+      {REASONS.map(({ value: r, label }) => {
         const on = reason === r;
         return (
           <Pressable
@@ -161,14 +189,14 @@ export function RequestRefundScreen() {
             style={styles.reason}>
             {on ? <CheckCircle checked size={22} /> : <View style={styles.emptyRadio} />}
             <AppText variant="title" style={styles.flex}>
-              {r}
+              {label}
             </AppText>
           </Pressable>
         );
       })}
 
       <Input
-        label={reason === OTHER_REASON ? 'Add Details' : 'Add Details (Optional)'}
+        label={reason === OTHER_VALUE ? 'Add Details' : 'Add Details (Optional)'}
         placeholder="Tell Us More About Your Request..."
         value={details}
         onChangeText={setDetails}
@@ -195,9 +223,26 @@ export function ReviewRefundScreen() {
 
   if (!event || !orderId) return <NotFound title="Review Request" />;
 
-  const submit = () => {
+  const submit = async () => {
     if (sending) return;
     setSending(true);
+    if (API_ENABLED) {
+      try {
+        const dto = await requestRefundRemote(orderId, (reason || 'cannot_attend') as RefundReasonCode, details || undefined);
+        const prev = useTicketsStore.getState().orders.find((o) => o.id === orderId);
+        const mapped = mapOrder(dto, prev?.ticketIds);
+        const updated = { ...mapped, refundDetails: mapped.refundDetails ?? (details || undefined) };
+        useTicketsStore.setState((st) => ({ orders: st.orders.map((o) => (o.id === orderId ? updated : o)) }));
+        haptic.success();
+        router.replace({ pathname: '/event/[id]/refund-sent', params: { id: event.id, order: orderId } });
+      } catch (e) {
+        haptic.error();
+        toast(errorMessage(e, 'Could not submit the refund request'), 'error');
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
     const order = requestRefund(orderId, reason || REFUND_REASONS[0], details);
     if (!order) {
       setSending(false);
@@ -222,7 +267,7 @@ export function ReviewRefundScreen() {
       <EventSummaryCard event={event} />
       <View style={styles.gap} />
       <DetailsCard title="Refund Request Details">
-        <StackRow label="Reason" value={reason || REFUND_REASONS[0]} last={!details} />
+        <StackRow label="Reason" value={reason ? reasonLabel(reason) : REASONS[0]!.label} last={!details} />
         {details ? <StackRow label="Additional Details" value={details} last /> : null}
       </DetailsCard>
     </Screen>
@@ -236,6 +281,7 @@ export function RefundSentScreen() {
   const router = useRouter();
   const { id, order: orderParam } = useLocalSearchParams<{ id: string; order?: string }>();
   const { order } = useMyOrder(id, orderParam);
+  useFreshOrder(order?.id);
 
   if (!order) return <NotFound title="Review Request" />;
 
@@ -281,7 +327,8 @@ export function RefundSentScreen() {
 export function RefundStatusScreen() {
   const { id, order: orderParam } = useLocalSearchParams<{ id: string; order?: string }>();
   const event = useEvent(id);
-  const { order } = useMyOrder(id, orderParam);
+  const { orderId, order } = useMyOrder(id, orderParam);
+  useFreshOrder(orderId);
 
   if (!event || !order || !refundState(order)) return <NotFound title="Request Status" />;
 
@@ -291,7 +338,7 @@ export function RefundStatusScreen() {
       <EventSummaryCard event={event} />
       <View style={styles.gap} />
       <DetailsCard title="Refund Request Details">
-        <StackRow label="Reason" value={order.refundReason ?? '—'} last={!order.refundDetails} />
+        <StackRow label="Reason" value={reasonLabel(order.refundReason)} last={!order.refundDetails} />
         {order.refundDetails ? <StackRow label="Additional Details" value={order.refundDetails} last /> : null}
       </DetailsCard>
       <View style={styles.gap} />

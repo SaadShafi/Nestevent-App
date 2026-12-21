@@ -99,9 +99,11 @@ export function OrdersScreen() {
                   <StatusPill label="Scanned" tone="success" icon="checkmark" />
                 </View>
               ) : order.status === 'refunded' ? (
-                <StatusPill label="Refunded" tone="success" />
+                <StatusPill label={order.statusLabel ?? 'Refunded'} tone="success" />
               ) : order.status === 'declined' ? (
-                <StatusPill label="Declined" tone="danger" />
+                <StatusPill label={order.statusLabel ?? 'Declined'} tone="danger" />
+              ) : order.status === 'pending' || order.status === 'cancelled' ? (
+                <StatusPill label={order.statusLabel ?? (order.status === 'pending' ? 'Awaiting payment' : 'Cancelled')} tone={order.status === 'pending' ? 'primary' : 'danger'} />
               ) : order.status === 'refund_requested' ? (
                 <StatusPill label="Refund requested" tone="primary" />
               ) : null}
