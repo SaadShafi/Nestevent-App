@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { API_ENABLED, errorMessage, mapOrder } from '@/api';
-import { getOrderRemote, REFUND_REASON_CODES, refundReasonLabel, requestRefundRemote, type RefundReasonCode } from '@/api/ext/guest';
+import { getOrderRemote, loadRefundReasons, refundReasonLabel, refundReasons, requestRefundRemote, type RefundReason, type RefundReasonCode } from '@/api/ext/guest';
 import { EventSummaryCard } from '@/components/EventSummaryCard';
 import { CHECK_GREEN, CheckCircle } from '@/components/ticketing';
 import { AppText, Button, EmptyState, Header, Icon, Input, Screen, useToast } from '@/components/ui';
@@ -20,13 +20,21 @@ const MAX_DETAILS = 500;
 
 /**
  * Reasons shown on Request Refund. API mode uses the server's codes (RefundRequestDto.reason) — the route
- * param carries the code and screens show its label; mock mode keeps the Figma wording.
+ * param carries the code and screens show its label (T3: `labels.refundReasons`, hard-coded list until the
+ * contract loads); mock mode keeps the Figma wording.
  */
-const REASONS: { value: string; label: string }[] = API_ENABLED
-  ? REFUND_REASON_CODES.map((r) => ({ value: r.code, label: r.label }))
-  : REFUND_REASONS.map((r) => ({ value: r, label: r }));
+const toOptions = (list: RefundReason[]) => list.map((r) => ({ value: r.code as string, label: r.label }));
 const OTHER_VALUE = API_ENABLED ? 'other' : OTHER_REASON;
 const reasonLabel = (v: string | undefined) => (API_ENABLED ? (refundReasonLabel(v) ?? '—') : (v ?? '—'));
+
+/** The reason options; re-renders once the contract labels arrive so `reasonLabel` shows them too. */
+function useRefundReasons() {
+  const [reasons, setReasons] = useState(() => (API_ENABLED ? toOptions(refundReasons()) : REFUND_REASONS.map((r) => ({ value: r, label: r }))));
+  useEffect(() => {
+    if (API_ENABLED) void loadRefundReasons().then((list) => setReasons(toOptions(list)));
+  }, []);
+  return reasons;
+}
 
 /** Pull the latest order state (refund decided?) into the store. */
 function useFreshOrder(orderId: string | undefined) {
@@ -152,7 +160,8 @@ export function RequestRefundScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const event = useEvent(id);
   const { orderId } = useMyOrder(id);
-  const [reason, setReason] = useState<string>(REASONS[0]!.value);
+  const reasons = useRefundReasons();
+  const [reason, setReason] = useState<string>(reasons[0]!.value);
   const [details, setDetails] = useState('');
 
   if (!event || !orderId) return <NotFound title="Request Refund" />;
@@ -175,7 +184,7 @@ export function RequestRefundScreen() {
       <AppText variant="h3" style={styles.question}>
         Why are you requesting a refund?
       </AppText>
-      {REASONS.map(({ value: r, label }) => {
+      {reasons.map(({ value: r, label }) => {
         const on = reason === r;
         return (
           <Pressable
@@ -219,6 +228,7 @@ export function ReviewRefundScreen() {
   const event = useEvent(id);
   const { orderId } = useMyOrder(id);
   const requestRefund = useTicketsStore((s) => s.requestRefund);
+  const reasons = useRefundReasons();
   const [sending, setSending] = useState(false);
 
   if (!event || !orderId) return <NotFound title="Review Request" />;
@@ -267,7 +277,7 @@ export function ReviewRefundScreen() {
       <EventSummaryCard event={event} />
       <View style={styles.gap} />
       <DetailsCard title="Refund Request Details">
-        <StackRow label="Reason" value={reason ? reasonLabel(reason) : REASONS[0]!.label} last={!details} />
+        <StackRow label="Reason" value={reason ? reasonLabel(reason) : reasons[0]!.label} last={!details} />
         {details ? <StackRow label="Additional Details" value={details} last /> : null}
       </DetailsCard>
     </Screen>
@@ -329,6 +339,7 @@ export function RefundStatusScreen() {
   const event = useEvent(id);
   const { orderId, order } = useMyOrder(id, orderParam);
   useFreshOrder(orderId);
+  useRefundReasons();
 
   if (!event || !order || !refundState(order)) return <NotFound title="Request Status" />;
 

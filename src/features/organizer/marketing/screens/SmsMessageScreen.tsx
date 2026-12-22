@@ -28,6 +28,7 @@ export function SmsMessageScreen() {
   } = useLocalSearchParams<{ audience?: string; scope?: string; consent?: string; audienceKey?: string; eventId?: string }>();
   const addSmsBlast = useOrganizerStore((s) => s.addSmsBlast);
   const [message, setMessage] = useState('');
+  const [name, setName] = useState('');
   const [error, setError] = useState<string | undefined>();
 
   const preview = message.trim() || PLACEHOLDER;
@@ -65,10 +66,16 @@ export function SmsMessageScreen() {
             ? 'This campaign is over today’s SMS limit. Try a smaller audience or send tomorrow.'
             : undefined;
 
+  // X4: `topUpAmount` (cents) is the shortfall; prefill the deposit with it.
+  const topUp =
+    quote && !quote.sufficientBalance && quote.topUpAmount
+      ? () => router.push({ pathname: '/organizer/wallet/deposit', params: { amount: String(toDollars(quote.topUpAmount)) } })
+      : undefined;
+
   const sendRemote = async (text: string) => {
     setSending(true);
     try {
-      const blast = await createSmsRemote(target, text);
+      const blast = await createSmsRemote(target, text, name.trim());
       haptic.success();
       toast(
         blast.status === 'pending' ? 'Campaign submitted — it will be sent after review' : `SMS sending to ${formatNumber(blast.recipients)} contacts`,
@@ -94,7 +101,7 @@ export function SmsMessageScreen() {
     if (API_ENABLED) {
       if (blocker) {
         haptic.error();
-        toast(blocker, 'error');
+        toast(blocker, 'error', topUp ? { label: 'Top up', onPress: topUp } : undefined);
         return;
       }
       void sendRemote(text);
@@ -150,7 +157,11 @@ export function SmsMessageScreen() {
               {blocker}
             </AppText>
           ) : null}
+          {topUp ? <Button title={`Top up ${formatCurrency(toDollars(quote?.topUpAmount), { decimals: 2 })}`} variant="surface" size="sm" fullWidth={false} onPress={topUp} /> : null}
         </View>
+      ) : null}
+      {API_ENABLED ? (
+        <Input outlined label="Campaign name (optional)" placeholder="E.g. Doors open reminder" value={name} onChangeText={setName} maxLength={80} />
       ) : null}
       <Input
         outlined

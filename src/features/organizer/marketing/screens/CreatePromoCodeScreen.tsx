@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 
 import { StyleSheet, View } from 'react-native';
 
-import { API_ENABLED, errorMessage, isApiError } from '@/api';
+import { API_ENABLED, CLIENT_VALIDATION, errorMessage, isApiError, serverFieldErrors } from '@/api';
 import { createPromoRemote, updatePromoRemote, type OrgPromoCode } from '@/api/ext/organizerBusiness';
 import { AppText, Button, Chip, DateTimeField, Header, Input, Screen, Select, useToast } from '@/components/ui';
 import type { PromoCode } from '@/data/types';
@@ -63,21 +63,28 @@ export function CreatePromoCodeScreen() {
   const submit = () => {
     const next: typeof errors = {};
     const cleanCode = code.trim().toUpperCase();
-    if (!cleanCode) next.code = 'Enter a promo code';
-    else if (!/^[A-Z0-9_-]{3,20}$/.test(cleanCode)) next.code = 'Use 3–20 letters or numbers';
     const num = parseFloat(value);
-    if (!value.trim() || !/^\d+(\.\d{1,2})?$/.test(value.trim())) next.value = 'Enter a numeric discount value';
-    else if (num <= 0) next.value = 'Discount must be greater than 0';
-    else if (discountType === 'percentage' && num > 100) next.value = 'Percentage cannot exceed 100%';
-    if (!/^\d+$/.test(usageLimit.trim()) || parseInt(usageLimit, 10) < 1) next.usageLimit = 'Enter a whole number of 1 or more';
-    if (!/^\d+$/.test(perUserLimit.trim()) || parseInt(perUserLimit, 10) < 1) next.perUserLimit = 'Enter a whole number of 1 or more';
-    if (!starts) next.starts = 'Pick a start date';
-    if (!expires) next.expires = 'Pick an expiry date';
-    if (starts && expires && expires.getTime() <= starts.getTime()) next.expires = 'Expiry must be after the start date';
+    // Numbers must parse to be sent; every other rule is checked by the server in API mode (shown under the fields).
+    if (value.trim() && !/^\d+(\.\d{1,2})?$/.test(value.trim())) next.value = 'Enter a numeric discount value';
+    if (usageLimit.trim() && !/^\d+$/.test(usageLimit.trim())) next.usageLimit = 'Enter a whole number';
+    if (perUserLimit.trim() && !/^\d+$/.test(perUserLimit.trim())) next.perUserLimit = 'Enter a whole number';
+    // The promo is created under an event (POST /events/:id/promo-codes).
     if (API_ENABLED && !event) next.event = 'Select an event';
-    if (API_ENABLED && appliesTo === 'selected' && !ticketIds.length) next.tickets = 'Pick at least one ticket type';
+    if (CLIENT_VALIDATION) {
+      if (!cleanCode) next.code = 'Enter a promo code';
+      // X2: the server accepts 4–20 characters.
+      else if (!/^[A-Z0-9_-]{4,20}$/.test(cleanCode)) next.code = 'Use 4–20 letters or numbers';
+      if (!value.trim()) next.value = 'Enter a numeric discount value';
+      else if (!next.value && num <= 0) next.value = 'Discount must be greater than 0';
+      else if (!next.value && discountType === 'percentage' && num > 100) next.value = 'Percentage cannot exceed 100%';
+      if (!next.usageLimit && !(parseInt(usageLimit, 10) >= 1)) next.usageLimit = 'Enter a whole number of 1 or more';
+      if (!next.perUserLimit && !(parseInt(perUserLimit, 10) >= 1)) next.perUserLimit = 'Enter a whole number of 1 or more';
+      if (!starts) next.starts = 'Pick a start date';
+      if (!expires) next.expires = 'Pick an expiry date';
+      if (starts && expires && expires.getTime() <= starts.getTime()) next.expires = 'Expiry must be after the start date';
+    }
     setErrors(next);
-    if (Object.keys(next).length || !starts || !expires) {
+    if (Object.keys(next).length || (CLIENT_VALIDATION && (!starts || !expires))) {
       haptic.error();
       return;
     }
@@ -89,8 +96,8 @@ export function CreatePromoCodeScreen() {
       eligible: appliesTo === 'all' ? 'All tickets' : (existing?.eligible ?? 'GA · VIP'),
       usageLimit: parseInt(usageLimit, 10),
       perUserLimit: parseInt(perUserLimit, 10),
-      starts: starts.toISOString(),
-      expires: expires.toISOString(),
+      starts: starts?.toISOString() ?? '',
+      expires: expires?.toISOString() ?? '',
     };
     if (API_ENABLED) {
       void saveRemote({
@@ -98,10 +105,10 @@ export function CreatePromoCodeScreen() {
         discountType,
         value: num,
         appliesToTicketTypeIds: appliesTo === 'all' ? [] : ticketIds,
-        usageLimit: base.usageLimit,
-        perUserLimit: base.perUserLimit,
-        startsAt: base.starts,
-        expiresAt: base.expires,
+        usageLimit: Number.isNaN(base.usageLimit) ? (undefined as unknown as number) : base.usageLimit,
+        perUserLimit: Number.isNaN(base.perUserLimit) ? (undefined as unknown as number) : base.perUserLimit,
+        startsAt: base.starts || (undefined as unknown as string),
+        expiresAt: base.expires || (undefined as unknown as string),
       });
       return;
     }
@@ -135,7 +142,16 @@ export function CreatePromoCodeScreen() {
       haptic.error();
       // 409 PROMO_CODE_EXISTS: the code is already used on this event (case-insensitive).
       if (isApiError(e) && e.code === 'PROMO_CODE_EXISTS') setErrors((x) => ({ ...x, code: 'This code already exists for this event' }));
-      else toast(errorMessage(e, 'Could not save the promo code'), 'error');
+      else {
+        const { fields, other } = serverFieldErrors(
+          e,
+          { startsAt: 'starts', expiresAt: 'expires', appliesToTicketTypeIds: 'tickets' },
+          'Could not save the promo code',
+          ['code', 'value', 'usageLimit', 'perUserLimit', 'starts', 'expires', 'tickets'] as const,
+        );
+        setErrors((x) => ({ ...x, ...fields }));
+        if (other) toast(other, 'error');
+      }
     } finally {
       setSaving(false);
     }
@@ -172,6 +188,7 @@ export function CreatePromoCodeScreen() {
         }}
         autoCapitalize="characters"
         autoCorrect={false}
+        maxLength={20}
         error={errors.code}
       />
       <Select

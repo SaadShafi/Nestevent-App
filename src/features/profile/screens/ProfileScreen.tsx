@@ -7,7 +7,7 @@ import { useAppDrawer } from '@/components/navigation/AppDrawer';
 import { AppText, Avatar, BottomSheet, Button, EmptyState, Icon, IconButton, Screen, useToast } from '@/components/ui';
 import { IMG } from '@/data/images';
 import { haptic } from '@/lib/haptics';
-import { isLocationError, locate, openLocationSettings } from '@/lib/location';
+import { isLocationError, locate, openLocationSettings, locationText } from '@/lib/location';
 import { selectHasUnreadNotifications, useAuthStore, useChatStore } from '@/store';
 import { colors, radius } from '@/theme';
 
@@ -16,6 +16,7 @@ import { ProfileHero } from '../components/ProfileHero';
 import { RemotePostGrid } from '../components/RemotePostGrid';
 import { SocialIconRow } from '../components/SocialIconRow';
 import { StatsRow } from '../components/StatsRow';
+import { CitySearch } from '../../home/components/CitySearch';
 
 const CITIES = [
   'Indio, California, USA',
@@ -105,7 +106,7 @@ export function ProfileScreen() {
         </View>
         <View style={styles.locationRow}>
           <AppText variant="title" color={colors.white} numberOfLines={1} style={[styles.locationText, styles.shadowText]}>
-            {locationLabel}
+            {locationText(locationLabel)}
           </AppText>
           <Icon name="chevron-down" size={16} color={colors.white} />
         </View>
@@ -142,7 +143,8 @@ export function ProfileScreen() {
 
   return (
     <Screen padded={false} withTabBar scroll edges={[]}>
-      <ProfileHero cover={user.cover ?? IMG.coverVan} height={250} overlay={overlay}>
+      {/* API mode: no stock photo — ProfileHero falls back to a plain colour when there's no cover. */}
+      <ProfileHero cover={user.cover ?? (API_ENABLED ? undefined : IMG.coverVan)} height={250} overlay={overlay}>
         <View style={styles.identity}>
           <Avatar uri={user.avatar} size={72} />
           <View style={styles.identityText}>
@@ -202,7 +204,15 @@ export function ProfileScreen() {
           </View>
           <AppText variant="title">Use current location</AppText>
         </Pressable>
-        {CITIES.map((c) => {
+        {API_ENABLED ? (
+          <CitySearch
+            onPick={(label, coords) => {
+              setLocation(label, coords);
+              setLocOpen(false);
+            }}
+          />
+        ) : null}
+        {(API_ENABLED ? [] : CITIES).map((c) => {
           const active = c === locationLabel;
           return (
             <Pressable key={c} onPress={() => pickCity(c)} style={({ pressed }) => [styles.sheetRow, pressed && styles.pressed]}>

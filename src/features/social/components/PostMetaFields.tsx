@@ -4,12 +4,11 @@ import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { LocationPicker } from '@/components/LocationPicker';
 import { AppText, BottomSheet, Button, Icon, Toggle } from '@/components/ui';
-import { useMyOrganizations } from '@/hooks/useEvent';
 import { haptic } from '@/lib/haptics';
 import { colors, fonts, radius } from '@/theme';
 
 import { useCreatePostStore } from '../store/createPost.store';
-import { SelectOrganizationSheet, useCanPostAsOrganization } from './SelectOrganization';
+import { SelectOrganizationSheet, usePostableOrganizations } from './SelectOrganization';
 
 export const CAPTION_MAX = 300;
 
@@ -19,9 +18,12 @@ export function PostMetaFields() {
   const location = useCreatePostStore((s) => s.location);
   const isPublic = useCreatePostStore((s) => s.isPublic);
   const organizationId = useCreatePostStore((s) => s.organizationId);
+  const editing = useCreatePostStore((s) => !!s.editingId);
   const setDraft = useCreatePostStore((s) => s.set);
-  const canPickOrg = useCanPostAsOrganization();
-  const org = useMyOrganizations().find((o) => o.id === organizationId);
+  const orgs = usePostableOrganizations();
+  // The author of an existing post can't change.
+  const canPickOrg = orgs.length > 0 && !editing;
+  const org = orgs.find((o) => o.id === organizationId);
   const [orgOpen, setOrgOpen] = useState(false);
   const [locOpen, setLocOpen] = useState(false);
   const [locDraft, setLocDraft] = useState(location);
@@ -93,7 +95,8 @@ export function PostMetaFields() {
           <Icon name="person-outline" size={18} color={colors.primary} />
         </View>
         <AppText style={styles.flex}>{isPublic ? 'Public' : 'Private'}</AppText>
-        <Toggle value={isPublic} onValueChange={(v) => setDraft({ isPublic: v })} />
+        {/* S1: organization posts are always public. */}
+        <Toggle value={isPublic} disabled={!!organizationId} onValueChange={(v) => setDraft({ isPublic: v })} />
       </View>
 
       <SelectOrganizationSheet
@@ -101,7 +104,7 @@ export function PostMetaFields() {
         value={organizationId}
         onClose={() => setOrgOpen(false)}
         onContinue={(id) => {
-          setDraft({ organizationId: id });
+          setDraft(id ? { organizationId: id, isPublic: true } : { organizationId: null });
           setOrgOpen(false);
         }}
       />

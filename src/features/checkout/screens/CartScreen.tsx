@@ -1,10 +1,9 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { API_ENABLED, errorMessage } from '@/api';
-import { waitlistRemote } from '@/api/ext/guest';
+import { API_ENABLED, applyTicketAccessCode, clearTicketAccessCode, errorMessage, ticketAccessCode } from '@/api';
 import { SelectableSection, StatusPill, type PickRow } from '@/components/ticketing';
 import { AppText, BottomSheet, Button, EmptyState, Header, Icon, Input, Screen, Stepper, useToast } from '@/components/ui';
 import type { TicketType } from '@/data/types';
@@ -18,6 +17,8 @@ import { CheckoutSteps } from '../components/CheckoutSteps';
 import { OrderSummaryRows } from '../components/OrderSummary';
 import { maxSelectable, minSelectable, ticketAvailability, type TicketAvailability } from '../ticketRules';
 import { quoteTotals, useServerQuote } from '../useServerQuote';
+import { useServerTicketStates } from '../useServerTicketStates';
+import { useTypeWaitlist } from '../useTypeWaitlist';
 
 /**
  * Modal routes get their own SafeAreaProvider: inside an iOS sheet the native top inset is 0 (the sheet
@@ -45,36 +46,35 @@ function CartBody() {
   const setQty = useCartStore((s) => s.setQty);
 
   const [unlocked, setUnlocked] = useState<string[]>([]);
-  const [waitlisted, setWaitlisted] = useState<string[]>([]);
   const [passwordFor, setPasswordFor] = useState<TicketType | null>(null);
   const [password, setPassword] = useState('');
   const [passwordError, setPasswordError] = useState<string | undefined>();
   const [sectionQty, setSectionQty] = useState<Record<string, number>>({});
   const [openKey, setOpenKey] = useState<string | null>(null);
+  // R6 (API mode): an access code reveals hidden ticket types (GET /events/:id with X-Ticket-Access-Code).
+  const [codeOpen, setCodeOpen] = useState(false);
+  const [code, setCode] = useState('');
+  const [codeError, setCodeError] = useState<string | undefined>();
+  const [codeBusy, setCodeBusy] = useState(false);
+  const [appliedCode, setAppliedCode] = useState<string | undefined>(() => (API_ENABLED && id ? ticketAccessCode(id) : undefined));
 
   useEffect(() => {
     if (id) setEvent(id);
   }, [id, setEvent]);
 
-  // API mode: show "On waitlist" for the ticket type I'm already waiting for.
-  useEffect(() => {
-    if (!API_ENABLED || !id) return;
-    waitlistRemote
-      .mine(id)
-      .then((e) => e?.ticketTypeId && setWaitlisted((w) => (w.includes(e.ticketTypeId!) ? w : [...w, e.ticketTypeId!])))
-      .catch(() => undefined);
-  }, [id]);
+  const { waitlisted, join: joinWaitlist } = useTypeWaitlist(id);
+  const serverStates = useServerTicketStates(id);
 
   const avail = useMemo(() => {
     const all = event?.ticketTypes ?? [];
     const now = Date.now();
     return new Map<string, TicketAvailability & { purchasable: boolean }>(
       all.map((tt) => {
-        const a = ticketAvailability(tt, all, now);
+        const a = ticketAvailability(tt, all, now, serverStates.get(tt.id), event?.waitlistEnabled);
         return [tt.id, { ...a, purchasable: a.status === 'available' && maxSelectable(tt) >= minSelectable(tt) }];
       }),
     );
-  }, [event]);
+  }, [event, serverStates]);
 
   const sections = useMemo<TicketSection[]>(() => {
     if (!event) return [];
@@ -149,22 +149,6 @@ function CartBody() {
     }
   };
 
-  const joinWaitlist = async (tt: TicketType) => {
-    if (API_ENABLED) {
-      try {
-        // GST-06: FIFO waitlist for this ticket type; an offer holds a place for 48 h.
-        await waitlistRemote.join(event.id, tt.id);
-      } catch (e) {
-        haptic.error();
-        toast(errorMessage(e, 'Could not join the waitlist'), 'error');
-        return;
-      }
-    }
-    haptic.success();
-    setWaitlisted((w) => [...w, tt.id]);
-    toast(`You're on the waitlist for ${tt.name}. We'll let you know if spots open up.`, 'success');
-  };
-
   const openUnlock = (tt: TicketType) => {
     setPassword('');
     setPasswordError(undefined);
@@ -182,6 +166,40 @@ function CartBody() {
     setUnlocked((u) => [...u, passwordFor.id]);
     toast(`${passwordFor.name} unlocked`, 'success');
     setPasswordFor(null);
+  };
+
+  const submitCode = async () => {
+    const value = code.trim();
+    if (!value || codeBusy || !id) {
+      if (!value) setCodeError('Enter the access code');
+      return;
+    }
+    setCodeBusy(true);
+    try {
+      const revealed = await applyTicketAccessCode(id, value);
+      if (!revealed) {
+        haptic.error();
+        setCodeError("This code doesn't unlock any tickets");
+        return;
+      }
+      haptic.success();
+      setAppliedCode(value);
+      setCode('');
+      setCodeOpen(false);
+      toast(revealed === 1 ? '1 ticket unlocked' : `${revealed} tickets unlocked`, 'success');
+    } catch (e) {
+      haptic.error();
+      setCodeError(errorMessage(e, 'Could not check this code'));
+    } finally {
+      setCodeBusy(false);
+    }
+  };
+
+  const removeCode = () => {
+    if (!id) return;
+    haptic.selection();
+    setAppliedCode(undefined);
+    clearTicketAccessCode(id).catch((e) => toast(errorMessage(e, 'Could not refresh tickets'), 'error'));
   };
 
   const rowFor = (tt: TicketType): PickRow => {
@@ -221,7 +239,7 @@ function CartBody() {
         ),
       };
     }
-    return { tt, selectable: true, note: tt.options?.requireApproval ? note('Requires approval', colors.info) : undefined };
+    return { tt, selectable: true };
   };
 
   const next = () => {
@@ -263,6 +281,47 @@ function CartBody() {
             />
           );
         })}
+        {API_ENABLED ? (
+          appliedCode ? (
+            <View style={styles.codeApplied}>
+              <Icon name="key-outline" size={16} color={colors.primary} />
+              <AppText variant="caption" style={styles.flex} numberOfLines={1}>
+                Access code applied: {appliedCode}
+              </AppText>
+              <Pressable onPress={removeCode} hitSlop={8} accessibilityRole="button" accessibilityLabel="Remove access code">
+                <AppText variant="captionMedium" color={colors.primary}>
+                  Remove
+                </AppText>
+              </Pressable>
+            </View>
+          ) : codeOpen ? (
+            <View style={styles.codeBox}>
+              <Input
+                placeholder="Access code"
+                value={code}
+                onChangeText={(t) => {
+                  setCode(t);
+                  if (codeError) setCodeError(undefined);
+                }}
+                autoCapitalize="none"
+                autoCorrect={false}
+                returnKeyType="done"
+                onSubmitEditing={() => void submitCode()}
+                error={codeError}
+                maxLength={40}
+                autoFocus
+              />
+              <Button title="Apply code" variant="outlinePrimary" size="md" loading={codeBusy} onPress={() => void submitCode()} />
+            </View>
+          ) : (
+            <Pressable onPress={() => setCodeOpen(true)} hitSlop={8} style={styles.codeLink} accessibilityRole="button">
+              <Icon name="key-outline" size={14} color={colors.primary} />
+              <AppText variant="captionMedium" color={colors.primary}>
+                Have an access code?
+              </AppText>
+            </Pressable>
+          )
+        ) : null}
       </ScrollView>
 
       <View style={[styles.summary, { paddingBottom: Math.max(insets.bottom, 12) }]}>
@@ -307,6 +366,10 @@ const styles = StyleSheet.create({
   headerWrap: { paddingHorizontal: layout.screenPadding, paddingTop: 8 },
   list: { paddingHorizontal: layout.screenPadding, paddingBottom: 24 },
   note: { textAlign: 'right' },
+  flex: { flex: 1 },
+  codeLink: { flexDirection: 'row', alignItems: 'center', alignSelf: 'center', gap: 6, paddingVertical: 14 },
+  codeBox: { marginTop: 12, gap: 4 },
+  codeApplied: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12, padding: 12, borderRadius: radius.lg, backgroundColor: colors.surface },
   sheetCopy: { marginBottom: 16 },
   summary: {
     backgroundColor: colors.bgElevated,

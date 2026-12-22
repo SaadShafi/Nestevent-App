@@ -3,7 +3,7 @@ import { Fragment, useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { API_ENABLED, errorMessage, eventAccessToken, hydrateMyTickets, isApiError, mediaApi, newIdempotencyKey, ordersApi, toDollars, type OrderAnswerInput } from '@/api';
+import { API_ENABLED, CLIENT_VALIDATION, errorMessage, eventAccessFor, hydrateMyTickets, isApiError, mediaApi, newIdempotencyKey, ordersApi, toDollars, trackingRefFor, type OrderAnswerInput } from '@/api';
 import { EventRow } from '@/components/EventCard';
 import { AppText, BottomSheet, Button, Card, EmptyState, Header, Icon, IconButton, Screen, useToast } from '@/components/ui';
 import { useEvent } from '@/hooks/useEvent';
@@ -130,7 +130,7 @@ function CheckoutBody() {
     try {
       const q = await ordersApi.quote(
         { eventId: event.id, lines: lines.map(({ ticketTypeId, qty }) => ({ ticketTypeId, qty })), promoCode: code },
-        { token: eventAccessToken(event.id) },
+        eventAccessFor(event.id),
       );
       if (!q.promoCode && !q.discount) {
         // Quote succeeded but ignored the code (not valid for these tickets).
@@ -158,7 +158,7 @@ function CheckoutBody() {
 
   const onPlaceOrder = (accepted = agreed) => {
     if (totals.quantity === 0 || placing) return;
-    if (Object.keys(validateAnswers(questions, answers)).length) {
+    if (CLIENT_VALIDATION && Object.keys(validateAnswers(questions, answers)).length) {
       haptic.error();
       toast('Answer the required questions first', 'error');
       router.push(`/event/${event.id}/additional-info`);
@@ -169,7 +169,6 @@ function CheckoutBody() {
       router.push(`/event/${event.id}/terms`);
       return;
     }
-    const needsApproval = lines.some((l) => event.ticketTypes.find((t) => t.id === l.ticketTypeId)?.options?.requireApproval);
     if (API_ENABLED) return void placeOrderRemote();
     setPlacing(true);
     haptic.medium();
@@ -187,11 +186,10 @@ function CheckoutBody() {
       fees: round2(totals.serviceFee + totals.customFees.reduce((n, f) => n + f.amount, 0)),
       answers,
       termsAccepted: terms ? true : undefined,
-      needsApproval,
     });
     clearCart();
     haptic.success();
-    router.replace(needsApproval ? `/event/${event.id}/checkout-success?approval=1` : `/event/${event.id}/checkout-success`);
+    router.replace(`/event/${event.id}/checkout-success`);
   };
 
   const placeOrderRemote = async () => {
@@ -208,9 +206,10 @@ function CheckoutBody() {
           answers: apiAnswers.length ? apiAnswers : undefined,
           acceptedTermsVersion: terms ? (quote?.termsVersion ?? undefined) : undefined,
           contact: { email: user.email || undefined },
+          trackingRef: trackingRefFor(event.id),
         },
         orderKey.current,
-        { token: eventAccessToken(event.id) },
+        eventAccessFor(event.id),
       );
       if (r.requiresPayment) {
         if (!r.clientSecret || !r.publishableKey) {
@@ -221,7 +220,14 @@ function CheckoutBody() {
         }
         let outcome: 'paid' | 'cancelled';
         try {
-          outcome = await collectPayment({ clientSecret: r.clientSecret, publishableKey: r.publishableKey, email: user.email || undefined, name: user.displayName });
+          outcome = await collectPayment({
+            clientSecret: r.clientSecret,
+            publishableKey: r.publishableKey,
+            email: user.email || undefined,
+            name: user.displayName,
+            customer: r.customer,
+            ephemeralKey: r.ephemeralKey,
+          });
         } catch (e) {
           // Release the reserved tickets so the next attempt starts clean.
           await ordersApi.cancel(r.order.id).catch(() => undefined);
@@ -239,12 +245,18 @@ function CheckoutBody() {
       await hydrateMyTickets().catch(() => undefined);
       clearCart();
       haptic.success();
-      const pending = paid.status === 'pending' || paid.status === 'refund_requested';
-      router.replace(pending ? `/event/${event.id}/checkout-success?approval=1` : `/event/${event.id}/checkout-success`);
+      router.replace(`/event/${event.id}/checkout-success`);
     } catch (e) {
       haptic.error();
       // A business error means the order was rejected — the next tap is a new attempt.
       if (isApiError(e) && e.status < 500 && e.status !== 0) orderKey.current = null;
+      // Checkout questions are validated by the server: name the missing ones and send the buyer back to them.
+      if (isApiError(e) && ['ANSWERS_REQUIRED', 'INVALID_ANSWER', 'ANSWER_TOO_LONG'].includes(e.code)) {
+        const missing = (e.details as { questions?: string[] } | undefined)?.questions;
+        toast(missing?.length ? `${e.message}: ${missing.join(', ')}` : e.message, 'error');
+        router.push(`/event/${event.id}/additional-info`);
+        return;
+      }
       toast(e instanceof PaymentError ? e.message : errorMessage(e, 'Could not place your order'), 'error');
     } finally {
       setPlacing(false);

@@ -9,7 +9,10 @@ name: Guest onboarding + sign-in
 - assertVisible: "Continue with Google"
 - assertVisible: "Login or Sign Up"
 - assertVisible: "Browse Event"
-- tapOn: "Continue with Apple"
+- tapOn: ".*Continue with Apple"
+- tapOn:
+    text: "Close"
+    optional: true
 - extendedWaitUntil:
     visible: "Explore Event"
     timeout: 20000

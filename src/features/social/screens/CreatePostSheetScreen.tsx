@@ -3,11 +3,10 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { BottomSheet, Icon, OptionCard } from '@/components/ui';
-import { useMyOrganizations } from '@/hooks/useEvent';
 import { useAuthStore, useOrganizerStore } from '@/store';
 import { colors } from '@/theme';
 
-import { OrganizationContinue, useCanPostAsOrganization } from '../components/SelectOrganization';
+import { OrganizationContinue, usePostableOrganizations } from '../components/SelectOrganization';
 import { useCreatePostStore, type CreatePostMode } from '../store/createPost.store';
 
 /**
@@ -20,8 +19,8 @@ export function CreatePostSheetScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ organizationId?: string }>();
   const reset = useCreatePostStore((s) => s.reset);
-  const canPickOrg = useCanPostAsOrganization();
-  const myOrgs = useMyOrganizations();
+  const myOrgs = usePostableOrganizations();
+  const canPickOrg = myOrgs.length > 0;
   const [visible, setVisible] = useState(true);
   const [step, setStep] = useState<'mode' | 'org'>('mode');
   const [selected, setSelected] = useState<CreatePostMode>('post');

@@ -37,11 +37,10 @@ export function mapPostAuthor(a: PostDto['author']): User {
 
 export function mapPost(p: PostDto): Post {
   const isOrg = p.author.kind === 'organization';
-  const updatedAt = (p as PostDto & { updatedAt?: string; editedAt?: string }).editedAt ?? (p as { updatedAt?: string }).updatedAt;
   return {
     id: p.id,
     authorId: ownId(p.author.id),
-    organizationId: isOrg ? p.author.id : undefined,
+    organizationId: isOrg ? (p.organizationId ?? p.author.id) : undefined,
     media: p.media.map((m) => m.url),
     mediaKinds: p.media.map((m) => m.type as MediaKind),
     eventId: p.eventId ?? undefined,
@@ -55,7 +54,9 @@ export function mapPost(p: PostDto): Post {
     createdAt: p.createdAt,
     likedByMe: !!p.viewer?.liked,
     savedByMe: !!p.viewer?.saved,
-    editedAt: updatedAt && updatedAt !== p.createdAt ? updatedAt : undefined,
+    // S4: the server sets `editedAt` on caption edits.
+    editedAt: p.editedAt ?? undefined,
+    shareUrl: p.shareUrl ?? undefined,
   };
 }
 
@@ -80,7 +81,8 @@ export function mapReview(r: ReviewDto, mine = false): Review {
     authorId,
     rating: r.rating,
     text: r.text ?? '',
-    anonymous: !mine && !r.author?.id && !r.author?.name,
+    // T5: `anonymous` is explicit; `author` is null for others' anonymous reviews.
+    anonymous: r.anonymous ?? (!mine && !r.author?.id && !r.author?.name),
     createdAt: r.updatedAt ?? r.createdAt,
   };
 }
@@ -154,11 +156,17 @@ export async function uploadAvatarFromUri(uri: string) {
   return mediaApi.uploadAvatar(file);
 }
 
-/** Profile cover: presign purpose `cover`, then PATCH /users/me { cover }. */
-export async function uploadCoverFromUri(uri: string) {
+/** Upload a profile cover image (presign purpose `cover`) and return its public URL. */
+export async function uploadCoverMedia(uri: string) {
+  if (isRemoteUri(uri)) return uri;
   const file = await fileFromUri(uri, 'image');
   const r = await mediaApi.upload(file, 'cover');
-  return usersApi.updateMe({ cover: r.publicUrl });
+  return r.publicUrl;
+}
+
+/** Profile cover: presign purpose `cover`, then PATCH /users/me { cover }. */
+export async function uploadCoverFromUri(uri: string) {
+  return usersApi.updateMe({ cover: await uploadCoverMedia(uri) });
 }
 
 // ---------- Reports ----------

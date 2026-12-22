@@ -11,6 +11,7 @@ import { colors } from '@/theme';
 
 import { loadReplies, useComments, useUser, type CommentSort } from '../api';
 import { shortTimeAgo } from '../utils';
+import { useCommentActions } from './CommentActions';
 
 export type { CommentSort };
 
@@ -27,10 +28,18 @@ export function useSortedComments(postId: string, sort: CommentSort) {
   return useComments(postId, sort).comments;
 }
 
-function ReplyRow({ reply }: { reply: Comment }) {
+function MoreButton({ onPress }: { onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} hitSlop={8} accessibilityRole="button" accessibilityLabel="Comment options">
+      <Icon name="ellipsis-horizontal" size={16} color={colors.textSecondary} />
+    </Pressable>
+  );
+}
+
+function ReplyRow({ reply, onMore }: { reply: Comment; onMore: (c: Comment) => void }) {
   const author = useUser(reply.authorId);
   return (
-    <View style={styles.reply}>
+    <Pressable style={styles.reply} onLongPress={() => onMore(reply)} delayLongPress={350}>
       <View style={styles.head}>
         <Avatar uri={author.avatar} size={22} />
         <AppText variant="label">{author.displayName}</AppText>
@@ -38,15 +47,17 @@ function ReplyRow({ reply }: { reply: Comment }) {
           {'  •  '}
           {shortTimeAgo(reply.createdAt)}
         </AppText>
+        <View style={styles.flex} />
+        <MoreButton onPress={() => onMore(reply)} />
       </View>
       <AppText variant="caption" style={styles.replyText}>
         {reply.text}
       </AppText>
-    </View>
+    </Pressable>
   );
 }
 
-function CommentCard({ comment, onReply }: { comment: Comment; onReply: (c: Comment) => void }) {
+function CommentCard({ comment, onReply, onMore }: { comment: Comment; onReply: (c: Comment) => void; onMore: (c: Comment) => void }) {
   const toast = useToast();
   const author = useUser(comment.authorId);
   const toggleCommentLike = useSocialStore((s) => s.toggleCommentLike);
@@ -73,7 +84,7 @@ function CommentCard({ comment, onReply }: { comment: Comment; onReply: (c: Comm
   };
 
   return (
-    <View style={styles.card}>
+    <Pressable style={styles.card} onLongPress={() => onMore(comment)} delayLongPress={350}>
       <View style={styles.head}>
         <Avatar uri={author.avatar} size={26} />
         <AppText variant="label" numberOfLines={1} style={styles.name}>
@@ -98,6 +109,7 @@ function CommentCard({ comment, onReply }: { comment: Comment; onReply: (c: Comm
             {formatCompact(comment.likes)}
           </AppText>
         </Pressable>
+        <MoreButton onPress={() => onMore(comment)} />
       </View>
       <AppText variant="caption" style={styles.text}>
         {comment.text}
@@ -106,7 +118,7 @@ function CommentCard({ comment, onReply }: { comment: Comment; onReply: (c: Comm
         <AppText variant="label">Reply</AppText>
       </Pressable>
       {shown.map((r) => (
-        <ReplyRow key={r.id} reply={r} />
+        <ReplyRow key={r.id} reply={r} onMore={onMore} />
       ))}
       {hidden > 0 ? (
         <Pressable onPress={showMore} disabled={loadingReplies} hitSlop={6} style={styles.more}>
@@ -117,13 +129,14 @@ function CommentCard({ comment, onReply }: { comment: Comment; onReply: (c: Comm
           )}
         </Pressable>
       ) : null}
-    </View>
+    </Pressable>
   );
 }
 
 /** Comment cards (with nested replies) sorted by likes or recency. Used by CommentsSheet and CommentsScreen. */
 export function CommentList({ postId, sort, onReply }: Props) {
   const { comments, loading, error, refresh, loadMore, hasMore } = useComments(postId, sort);
+  const actions = useCommentActions();
   if (API_ENABLED && comments.length === 0 && loading) {
     return (
       <View style={styles.empty}>
@@ -157,13 +170,14 @@ export function CommentList({ postId, sort, onReply }: Props) {
   return (
     <View style={styles.list}>
       {comments.map((c) => (
-        <CommentCard key={c.id} comment={c} onReply={onReply} />
+        <CommentCard key={c.id} comment={c} onReply={onReply} onMore={actions.open} />
       ))}
       {API_ENABLED && (hasMore || loading) ? (
         <Pressable onPress={() => void loadMore()} disabled={loading} hitSlop={6} style={styles.moreComments} accessibilityRole="button">
           {loading ? <ActivityIndicator size="small" color={colors.textSecondary} /> : <AppText variant="captionMedium">View more comments</AppText>}
         </Pressable>
       ) : null}
+      {actions.element}
     </View>
   );
 }

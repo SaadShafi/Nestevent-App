@@ -17,7 +17,9 @@
       "Bash(adb -s emulator-5554 logcat -d -t 100)",
       "Bash(lsof -nP -iTCP:8081 -sTCP:LISTEN)",
       "Bash(awk '{print $2, $11, $12, $13, $14, $15}')",
-      "Bash(ipconfig getifaddr *)"
+      "Bash(ipconfig getifaddr *)",
+      "Bash(mongod --dbpath /private/tmp/claude-501/s/355616676576/scratchpad/mongo --port 27117 --bind_ip 127.0.0.1 --replSet rs0 --logpath /private/tmp/claude-501/s/355616676576/scratchpad/mongo.log --logappend)",
+      "Bash(curl -s localhost:3100/api/v1/health)"
     ]
   },
   "enabledPlugins": {

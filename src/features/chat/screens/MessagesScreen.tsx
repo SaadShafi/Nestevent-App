@@ -11,6 +11,7 @@ import { Button, EmptyState, Header, Icon, IconButton, Screen, SearchBar, useToa
 import { LocationSheet } from '@/features/home/components/LocationSheet';
 import { selectHasUnreadNotifications, useAuthStore, useChatStore } from '@/store';
 import { colors } from '@/theme';
+import { locationText } from '@/lib/location';
 
 import { ConversationRow } from '../components/ConversationRow';
 import { participantOf } from '../utils';
@@ -75,7 +76,7 @@ export function MessagesScreen({ asTab = false }: Props) {
     <View style={styles.topBar}>
       <HomeHeaderBar
         caption="Your location"
-        location={locationLabel}
+        location={locationText(locationLabel)}
         onLocationPress={() => setLocationOpen(true)}
         left={
           <HeaderGlassButton dark onPress={openDrawer} accessibilityLabel="Open menu">

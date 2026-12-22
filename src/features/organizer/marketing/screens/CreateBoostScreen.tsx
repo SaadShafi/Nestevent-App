@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { API_ENABLED, errorMessage, isApiError, newIdempotencyKey } from '@/api';
+import { API_ENABLED, errorMessage, isApiError, newIdempotencyKey, CLIENT_VALIDATION } from '@/api';
 import { boostPackages, cancelBoostRemote, createBoostRemote, publishableKey } from '@/api/ext/organizerBusiness';
 import { AppText, Button, DateTimeField, Header, Icon, Input, Screen, Select, useToast } from '@/components/ui';
 import { collectPayment } from '@/lib/payments';
@@ -74,9 +74,10 @@ function RemoteCreateBoost() {
 
   const submit = async () => {
     const next: typeof errors = {};
+    // The boost is booked for an event and a package (duration); the server validates the rest (start, fit, funds).
     if (!eventId) next.event = 'Select an event to boost';
     if (!pkg) next.days = 'Choose a boost package';
-    if (start === 'Schedule' && !startAt) next.start = 'Pick a start date';
+    if (CLIENT_VALIDATION && start === 'Schedule' && !startAt) next.start = 'Pick a start date';
     setErrors(next);
     if (Object.keys(next).length || !eventId || !pkg) {
       haptic.error();

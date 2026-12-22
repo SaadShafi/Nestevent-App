@@ -1,4 +1,3 @@
-import * as Contacts from 'expo-contacts';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
@@ -11,7 +10,7 @@ import { useAuthStore } from '@/store';
 
 import { PermissionRow } from '../components/PermissionRow';
 
-type Key = 'contacts' | 'bluetooth' | 'notifications' | 'location';
+type Key = 'bluetooth' | 'notifications' | 'location';
 
 async function requestBluetooth(): Promise<boolean> {
   if (Platform.OS !== 'android') return true;
@@ -37,10 +36,6 @@ export function PermissionsScreen() {
   const request = async (key: Key): Promise<boolean> => {
     try {
       switch (key) {
-        case 'contacts': {
-          const { granted } = await Contacts.requestPermissionsAsync();
-          return granted;
-        }
         case 'notifications': {
           return requestPushPermission();
         }
@@ -87,13 +82,6 @@ export function PermissionsScreen() {
         To Use the{'\n'}application
       </AppText>
 
-      <PermissionRow
-        title="Contact Access"
-        icon="people-outline"
-        value={permissions.contacts}
-        busy={busy === 'contacts'}
-        onChange={(v) => onToggle('contacts', v)}
-      />
       <PermissionRow
         title="Bluetooth Access"
         icon="bluetooth-outline"

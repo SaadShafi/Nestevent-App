@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { CLIENT_VALIDATION } from '@/api/config';
 import { AppText, BottomSheet, Button, Icon, Input } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
 import { isEmail, isPhone } from '@/lib/validation';
@@ -31,8 +32,11 @@ export function ConfirmRsvpSheet({ visible, onClose, onConfirm }: Props) {
 
   const confirm = () => {
     const e: typeof errors = {};
-    if (!isEmail(email)) e.email = 'Enter a valid email';
-    if (!isPhone(phone)) e.phone = 'Enter a valid phone number';
+    // API mode: POST /orders/rsvp validates the contact and its message is shown by the event page.
+    if (CLIENT_VALIDATION) {
+      if (!isEmail(email)) e.email = 'Enter a valid email';
+      if (!isPhone(phone)) e.phone = 'Enter a valid phone number';
+    }
     setErrors(e);
     if (Object.keys(e).length) {
       haptic.error();

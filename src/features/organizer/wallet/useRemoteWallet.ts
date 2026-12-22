@@ -13,9 +13,8 @@ import {
   primaryOrganization,
   toDollars,
   walletApi,
-  type LedgerEntryDto,
+  type Schema,
   type WalletDto,
-  type WithdrawalDto,
 } from '@/api';
 import type { Transaction } from '@/data/types';
 import { useOrganizerStore } from '@/store';
@@ -30,16 +29,29 @@ export const WITHDRAW_REASON: Record<string, string> = {
   BELOW_MINIMUM: 'Your available balance is below the minimum withdrawal.',
 };
 
-/** 15 server types; display text comes from GET /meta/contract → labels.walletTransactionTypes. */
-const humanize = (type: string) => codeLabel('walletTransactionTypes', type);
+type WalletTransactionDto = Schema<'WalletTransactionDto'>;
 
-function ledgerToTx(e: LedgerEntryDto): Transaction {
-  return { id: e.id, name: humanize(e.type), avatar: '', role: e.eventId ? 'Event' : 'Wallet', amount: toDollars(e.amount), at: e.createdAt, status: 'completed' };
+/**
+ * L1: rows are display-ready — `counterparty` (buyer / Nest / bank) is who, `description` is what
+ * ("Ticket sale · NG1234567"), `status` pending|settled. In-progress withdrawals are pending rows here too.
+ */
+function walletTx(e: WalletTransactionDto): Transaction {
+  const label = e.label || codeLabel('walletTransactionTypes', e.type);
+  const detail = e.description && e.description !== label ? e.description : (e.eventTitle ?? 'Wallet');
+  return {
+    id: e.id,
+    name: e.counterparty?.name ?? label,
+    avatar: e.counterparty?.avatar ?? '',
+    role: e.counterparty ? e.description || label : detail,
+    amount: toDollars(e.amount),
+    at: e.createdAt,
+    status: e.status === 'pending' ? 'pending' : 'completed',
+  };
 }
-const OPEN_WITHDRAWAL = new Set<WithdrawalDto['status']>(['pending', 'on_hold', 'processing', 'transferred']);
-function withdrawalToTx(w: WithdrawalDto): Transaction {
-  return { id: w.id, name: 'Withdrawal', avatar: '', role: w.status.replace(/_/g, ' '), amount: -toDollars(w.amount), at: w.createdAt, status: 'pending' };
-}
+
+/** L2: the connected Stripe account's own balance (dollars, USD only). */
+export type StripeBalance = { available: number; pending: number };
+const usd = (list: Schema<'StripeMoneyDto'>[]) => toDollars(list.filter((m) => m.currency.toLowerCase() === 'usd').reduce((n, m) => n + m.amount, 0));
 
 /**
  * Loads the organizer wallet from the API (B4/F9) into the organizer store so the existing wallet UI keeps
@@ -47,6 +59,7 @@ function withdrawalToTx(w: WithdrawalDto): Transaction {
  */
 export function useRemoteWallet() {
   const [wallet, setWallet] = useState<WalletDto | null>(null);
+  const [stripeBalance, setStripeBalance] = useState<StripeBalance | null>(null);
   const [orgId, setOrgId] = useState<string | undefined>(() => primaryOrganization()?.id);
   const [loading, setLoading] = useState(API_ENABLED);
   const [error, setError] = useState<string | undefined>();
@@ -65,22 +78,26 @@ export function useRemoteWallet() {
         setError('Create an organization to receive payouts');
         return;
       }
-      const [w, , ledger, withdrawals] = await Promise.all([
+      const [w, , ledger] = await Promise.all([
         walletApi.get(org.id),
-        // Labels for transaction types; settles before the ledger is mapped below.
+        // Fallback labels for transaction types; settles before the ledger is mapped below.
         ensureContractLabels().then(() => null),
         walletApi.transactions(org.id, { limit: 50 }).catch(() => null),
-        walletApi.withdrawals(org.id, { limit: 50 }).catch(() => null),
       ]);
       setWallet(w);
       setError(undefined);
       useOrganizerStore.setState({
         walletBalance: toDollars(w.withdrawable ?? w.available),
-        transactions: [
-          ...(withdrawals?.data ?? []).filter((x) => OPEN_WITHDRAWAL.has(x.status)).map(withdrawalToTx),
-          ...(ledger?.data ?? []).map(ledgerToTx),
-        ],
+        transactions: ((ledger?.data ?? []) as unknown as WalletTransactionDto[]).map(walletTx),
       });
+      // Owner only, once Stripe payouts are set up (503 PAYMENTS_UNAVAILABLE without Stripe keys).
+      const owner = !w.withdrawal?.reasons.includes('NOT_OWNER');
+      if (owner && w.payoutAccount?.connected) {
+        organizationsApi.stripeBalance(org.id).then(
+          (b) => setStripeBalance({ available: usd(b.available), pending: usd(b.pending) }),
+          () => setStripeBalance(null),
+        );
+      } else setStripeBalance(null);
     } catch (e) {
       setError(errorMessage(e, 'Could not load your wallet'));
     } finally {
@@ -115,5 +132,5 @@ export function useRemoteWallet() {
 
   const blockedReason = wallet?.withdrawal && !wallet.withdrawal.canWithdraw ? wallet.withdrawal.reasons.map((r) => WITHDRAW_REASON[r] ?? r).join(' ') : undefined;
 
-  return { enabled: API_ENABLED, wallet, orgId, loading, error, reload, openPayoutAccount, withdraw, blockedReason };
+  return { enabled: API_ENABLED, wallet, stripeBalance, orgId, loading, error, reload, openPayoutAccount, withdraw, blockedReason };
 }

@@ -2,9 +2,9 @@ import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { API_ENABLED } from '@/api/config';
-import { isRemote, loadHostEvent, publishErrorMessage, publishRemote, saveDraftRemote, ticketFeePreview } from '@/api/ext/organizerEvents';
-import { AppText, Button, ConfirmDialog, Icon, ListRow, useToast } from '@/components/ui';
+import { API_ENABLED , CLIENT_VALIDATION } from '@/api/config';
+import { draftFeePayer, isRemote, loadHostEvent, publishErrorMessage, publishRemote, saveDraftRemote, setDraftFeePayer, ticketFeePreview } from '@/api/ext/organizerEvents';
+import { AppText, Button, ConfirmDialog, Icon, ListRow, Toggle, useToast } from '@/components/ui';
 import type { EventStatus, TicketType } from '@/data/types';
 import { useMyOrganizations } from '@/features/organizer/hooks';
 import { haptic } from '@/lib/haptics';
@@ -41,28 +41,36 @@ export function ReviewEventScreen() {
   const [busyAction, setBusyAction] = useState<EventStatus | null>(null);
 
   // API mode: GET /events/:id/fee-preview — what buyers pay and what the organizer earns per ticket.
-  const [feePreviewText, setFeePreviewText] = useState<string | null>(null);
-  const absorbAll = draft.ticketTypes.filter((t) => t.price > 0).every((t) => t.options?.absorbFees);
+  // W2: who pays the service fee is one choice for the whole event (saved with the draft).
+  const [feePreview, setFeePreview] = useState<{ text: string | null; selectable: boolean } | null>(null);
+  const [feePayer, setFeePayer] = useState(() => draftFeePayer(draft.id));
   useEffect(() => {
     if (!isRemote(draft.id) || draft.attendance !== 'ticketed') return;
     let alive = true;
-    ticketFeePreview(draft.id, absorbAll ? 'organizer' : 'buyer')
+    ticketFeePreview(draft.id, feePayer)
       .then((p) => {
         if (!alive) return;
         const invalid = [...p.lines.values()].find((l) => !l.valid);
-        setFeePreviewText(invalid?.error ?? p.summary ?? null);
+        setFeePreview({ text: invalid?.error ?? p.summary ?? null, selectable: p.selectable });
       })
       .catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, [draft.id, draft.attendance, draft.ticketTypes, absorbAll]);
+  }, [draft.id, draft.attendance, draft.ticketTypes, feePayer]);
+  const changeFeePayer = (absorb: boolean) => {
+    const payer = absorb ? 'organizer' : 'buyer';
+    setDraftFeePayer(draft.id, payer);
+    setFeePayer(payer);
+  };
   // Editing an event that is already live / past: no boost step, the success screen says "Event Updated".
   const isUpdate = !!existing && existing.status !== 'draft';
 
   const preview = useMemo(() => buildEvent(draft, org, existing?.status ?? 'draft', existing), [draft, org, existing]);
 
   const validate = (status: EventStatus) => {
+    // API mode: publishing is checked by the server (EVENT_INCOMPLETE lists what is missing).
+    if (!CLIENT_VALIDATION) return true;
     if (!draft.name.trim()) {
       haptic.error();
       toast('Give your event a name first', 'error');
@@ -162,7 +170,14 @@ export function ReviewEventScreen() {
           <AppText variant="h3" style={styles.sectionTitle}>
             Checkout
           </AppText>
-          {feePreviewText ? <ListRow title="Fees & payouts" subtitle={feePreviewText} icon="calculator-outline" /> : null}
+          {feePreview ? (
+            <ListRow
+              title={feePreview.selectable ? 'Absorb service fees' : 'Fees & payouts'}
+              subtitle={feePreview.text ?? undefined}
+              icon="calculator-outline"
+              right={feePreview.selectable ? <Toggle value={feePayer === 'organizer'} onValueChange={changeFeePayer} /> : undefined}
+            />
+          ) : null}
           <ListRow
             title="Ticket rules"
             subtitle={rules.length ? `${rules.length} active rule${rules.length === 1 ? '' : 's'}` : 'None'}

@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { MultiLineChart } from '@/components/charts';
-import { API_ENABLED } from '@/api';
+import { API_ENABLED, toDollars } from '@/api';
 import { setTrackingLinkActive, trackingPerformance, type OrgTrackingLink, type TrackingPerformanceDto } from '@/api/ext/organizerBusiness';
 import { AppText, EmptyState, Header, Icon, Screen, SegmentTabs, useToast } from '@/components/ui';
 import type { TrackingLink } from '@/data/types';
@@ -35,17 +35,16 @@ function remoteSeries(dto: TrackingPerformanceDto, range: Range) {
     buckets.push({ label: label(chunk[0]!.date), clicks: chunk.reduce((n, d) => n + d.clicks, 0) });
   }
   const p = dto.periodStats;
-  const lastActive = [...days].reverse().find((d) => d.clicks > 0)?.date;
   return {
     labels: buckets.map((b) => b.label),
     clicks: buckets.map((b) => b.clicks),
     salesScaled: [] as number[],
     totals: { clicks: p?.clicks ?? 0, sales: p?.tickets ?? 0, revenue: toDollars(p?.netSales) },
-    lastActive,
+    // P5: the later of the last click and the last attributed order.
+    lastActive: dto.lastActivityAt ?? undefined,
     periodLabel: dto.periodLabel,
   };
 }
-const toDollars = (c?: number) => Math.round(c ?? 0) / 100;
 
 type Range = '7' | '30' | '90' | 'all';
 const RANGES: { key: Range; label: string }[] = [
@@ -161,7 +160,7 @@ export function LinkPerformanceScreen() {
         link={link}
         onCopy={() => copy(link)}
         onMore={() => setAction({ link, mode: 'menu' })}
-        onRename={API_ENABLED ? undefined : () => setAction({ link, mode: 'rename' })}
+        onRename={() => setAction({ link, mode: 'rename' })}
       />
       {data.periodLabel ? (
         <AppText variant="caption" muted style={styles.ranges}>
@@ -207,7 +206,7 @@ export function LinkPerformanceScreen() {
       <View style={styles.metaRow}>
         <AppText variant="bodyMedium">Last Activity</AppText>
         <AppText variant="body" secondary>
-          {data.lastActive ? (API_ENABLED ? data.lastActive : stamp(data.lastActive)) : 'No activity yet'}
+          {data.lastActive ? stamp(data.lastActive) : 'No activity yet'}
         </AppText>
       </View>
 

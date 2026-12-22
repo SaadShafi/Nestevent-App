@@ -1,11 +1,12 @@
 import { Image } from 'expo-image';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { API_ENABLED } from '@/api';
 import { AppText, Avatar, BottomSheet, Button, Icon, Select, type SelectOption } from '@/components/ui';
-import { useMyOrganizations } from '@/hooks/useEvent';
+import type { Post } from '@/data/types';
 import { haptic } from '@/lib/haptics';
-import { useAuthStore } from '@/store';
+import { useAuthStore, useEventsStore } from '@/store';
 import { colors } from '@/theme';
 
 const ME = '__me__';
@@ -21,7 +22,7 @@ type FieldProps = {
  * organizations plus a "Post as yourself" option. Clearing the chip falls back to posting as yourself.
  */
 export function OrganizationField({ value, onChange }: FieldProps) {
-  const orgs = useMyOrganizations();
+  const orgs = usePostableOrganizations();
   const user = useAuthStore((s) => s.user);
   const org = orgs.find((o) => o.id === value);
   const options: SelectOption[] = [{ value: ME, label: 'Post as yourself', description: user.displayName }, ...orgs.map((o) => ({ value: o.id, label: o.name }))];
@@ -88,11 +89,25 @@ export function OrganizationContinue({ value, onChange, onContinue }: FieldProps
   );
 }
 
+/** Organizations the organizer can post as: ones they own, plus (S1, API) ones where they are an Event Manager. */
+export function usePostableOrganizations() {
+  const isOrganizer = useAuthStore((s) => s.role === 'organizer');
+  const organizations = useEventsStore((s) => s.organizations);
+  return useMemo(() => {
+    if (!isOrganizer) return [];
+    return organizations.filter((o) => o.ownerId === 'me' || (API_ENABLED && (o.myMembership?.role === 'owner' || o.myMembership?.role === 'event_manager')));
+  }, [isOrganizer, organizations]);
+}
+
+/** My own posts, and (S1, API: the organization is the author) posts made as an organization I can post for. */
+export function useCanManagePost() {
+  const orgs = usePostableOrganizations();
+  return (post: Pick<Post, 'authorId' | 'organizationId'>) => post.authorId === 'me' || (API_ENABLED && orgs.some((o) => o.id === post.authorId));
+}
+
 /** Whether the current user can publish posts under an organization. */
 export function useCanPostAsOrganization() {
-  const isOrganizer = useAuthStore((s) => s.role === 'organizer');
-  const orgs = useMyOrganizations();
-  return isOrganizer && orgs.length > 0;
+  return usePostableOrganizations().length > 0;
 }
 
 const styles = StyleSheet.create({

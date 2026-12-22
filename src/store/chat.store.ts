@@ -6,6 +6,7 @@ import {
   mapConversation,
   mapMessage,
   mapNotification,
+  messagePreview,
   uploadChatAttachment,
   type AppNotification,
   type ChatConversation,
@@ -282,7 +283,7 @@ export const useChatStore = create<ChatState>()(
         refreshUnreadCounts: async () => {
           if (!API_ENABLED || !currentTokens()) return;
           const [n] = await Promise.allSettled([notificationsApi.unreadCount(), get().loadConversations()]);
-          if (n.status === 'fulfilled') set({ notificationsUnread: n.value.count });
+          if (n.status === 'fulfilled') set({ notificationsUnread: n.value.unread });
         },
 
         markAllNotificationsRead: () => {
@@ -330,7 +331,8 @@ if (API_ENABLED) {
     }
   });
 
-  onRealtime<{ conversationId: string; lastMessage?: { text?: string; senderId?: string; at?: string }; from?: string }>('conversation:updated', (p) => {
+  type ConversationUpdate = { conversationId: string; lastMessage?: { text?: string; senderId?: string; at?: string; attachmentKind?: string }; from?: string; unread?: number };
+  onRealtime<ConversationUpdate>('conversation:updated', (p) => {
     const s = store.getState();
     const conv = s.conversations.find((c) => c.id === p.conversationId);
     if (!conv) {
@@ -344,9 +346,10 @@ if (API_ENABLED) {
         c.id === p.conversationId
           ? {
               ...c,
-              lastMessage: p.lastMessage?.text || c.lastMessage || '📎 Attachment',
+              lastMessage: messagePreview(p.lastMessage) || c.lastMessage || '📎 Attachment',
               lastAt: p.lastMessage?.at ?? new Date().toISOString(),
-              unread: fromOther && activeConversation !== c.id ? c.unread + 1 : c.unread,
+              // X14: the server's count for this conversation when sent; the open thread stays read.
+              unread: activeConversation === c.id ? c.unread : (p.unread ?? (fromOther ? c.unread + 1 : c.unread)),
             }
           : c,
       ),

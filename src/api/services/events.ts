@@ -1,8 +1,12 @@
-import { api, type Query } from '../client';
+import { api, type Paged, type Query } from '../client';
 import type {
+  AttendeeDto,
+  AttendeesHiddenDto,
   CheckoutQuestionDto,
   CustomFeeDto,
+  EventAnalyticsDto,
   EventDto,
+  RecordRepaymentDto,
   EventInput,
   EventListQuery,
   FeePreviewDto,
@@ -44,15 +48,19 @@ export const eventsApi = {
   cancel: (id: string, body: { confirm?: boolean; reason?: string } = {}) => api.post<EventDto>(`/events/${id}/cancel`, body),
   cancellationStatus: (id: string) => api.get<Record<string, unknown>>(`/events/${id}/cancellation-status`),
   retryCancellation: (id: string) => api.post(`/events/${id}/cancellation/retry`),
+  /** Record how an owed cancellation item (e.g. a cash door sale) was repaid. */
+  recordRepayment: (id: string, itemId: string, body: RecordRepaymentDto) => api.post(`/events/${id}/cancellation/items/${itemId}/repayment`, body),
   feePreview: (id: string) => api.get<FeePreviewDto>(`/events/${id}/fee-preview`),
   setTerms: (id: string, body: string) => api.put<NonNullable<EventDto['terms']>>(`/events/${id}/terms`, { body }),
   setTheme: (id: string, theme: Record<string, string>) => api.patch(`/events/${id}/theme`, theme),
   extractTheme: (id: string) => api.post(`/events/${id}/theme/extract`),
   aiFlyer: (id: string, prompt: string, size = '1024x1024') => api.post<{ url: string } & Record<string, unknown>>(`/events/${id}/ai/flyer`, { prompt, size }),
   aiContent: (id: string, prompt: string) => api.post<Record<string, unknown>>(`/events/${id}/ai/content`, { prompt }),
-  analytics: (id: string, q: Query = {}) => api.get<Record<string, unknown>>(`/events/${id}/analytics`, { query: q }),
+  /** X6: includes `comparison`. Money in cents, conversion 0–100. */
+  analytics: (id: string, q: Query = {}) => api.get<EventAnalyticsDto>(`/events/${id}/analytics`, { query: q }),
   salesSummary: (id: string) => api.get<Record<string, unknown>>(`/events/${id}/sales-summary`),
-  attendees: (id: string, q: Query = {}) => api.page<Record<string, unknown>>(`/events/${id}/attendees`, q),
+  /** Visible list → `data` is AttendeeDto[]; hidden by the host → `data` is `{count, visible: false}` (branch on Array.isArray). */
+  attendees: (id: string, q: Query = {}) => api.page<AttendeeDto>(`/events/${id}/attendees`, q) as Promise<Paged<AttendeeDto> | { data: AttendeesHiddenDto; pagination?: undefined }>,
 
   addTicketType: (id: string, body: TicketTypeInput) => api.post<TicketTypeDto>(`/events/${id}/ticket-types`, body),
   updateTicketType: (id: string, ttId: string, body: TicketTypeInput) => api.patch<TicketTypeDto>(`/events/${id}/ticket-types/${ttId}`, body),

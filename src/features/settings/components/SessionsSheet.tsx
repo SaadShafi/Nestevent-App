@@ -7,21 +7,28 @@ import { timeAgo } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { colors, radius } from '@/theme';
 
-/** "iPhone · iOS app" style label from the session's user agent. */
+/** X16: the device name sent at sign-in; older sessions fall back to an "iPhone · Nest app" label from the user agent. */
 function deviceLabel(s: SessionDto) {
+  if (s.deviceName && s.deviceName !== 'Unknown device') return s.deviceName;
   const ua = s.userAgent ?? '';
   const device = /iPad/i.test(ua) ? 'iPad' : /iPhone|iOS|Darwin|CFNetwork/i.test(ua) ? 'iPhone' : /Android/i.test(ua) ? 'Android' : /Mac/i.test(ua) ? 'Mac' : /Windows/i.test(ua) ? 'Windows PC' : 'Device';
-  const app = /okhttp|Expo|CFNetwork|Darwin|ReactNative/i.test(ua) ? 'Nest app' : ua ? 'Browser' : '';
+  const app = isAppSession(s) ? 'Nest app' : ua ? 'Browser' : '';
   return [device, app].filter(Boolean).join(' · ');
 }
 
-/** API mode: GET /auth/sessions, revoke one (DELETE /auth/sessions/:id), or sign out everywhere (POST /auth/logout-all). */
+const isAppSession = (s: SessionDto) => /okhttp|Expo|CFNetwork|Darwin|ReactNative|Android|iPhone|iPad/i.test(s.userAgent ?? '');
+
+/**
+ * API mode: GET /auth/sessions, revoke one (DELETE /auth/sessions/:id), sign out the other devices
+ * (POST /auth/logout-others, X16) or sign out everywhere (POST /auth/logout-all).
+ */
 export function SessionsSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const toast = useToast();
   const [sessions, setSessions] = useState<SessionDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [confirmAll, setConfirmAll] = useState(false);
+  const [confirmOthers, setConfirmOthers] = useState(false);
 
   const load = () => {
     setError(null);
@@ -45,6 +52,21 @@ export function SessionsSheet({ visible, onClose }: { visible: boolean; onClose:
     } catch (e) {
       haptic.error();
       toast(errorMessage(e, 'Could not sign out that device'), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const logoutOthers = async () => {
+    setBusy('others');
+    try {
+      const { revoked } = await authApi.logoutOthers();
+      haptic.success();
+      setSessions((list) => list?.filter((x) => x.current) ?? null);
+      toast(revoked ? `Signed out of ${revoked} other ${revoked === 1 ? 'device' : 'devices'}` : 'No other devices were signed in', 'success');
+    } catch (e) {
+      haptic.error();
+      toast(errorMessage(e, 'Could not sign out of your other devices'), 'error');
     } finally {
       setBusy(null);
     }
@@ -81,7 +103,7 @@ export function SessionsSheet({ visible, onClose }: { visible: boolean; onClose:
       {sessions?.map((s) => (
         <View key={s.id} style={styles.row}>
           <View style={styles.icon}>
-            <Icon name={/Android|iPhone|iPad|app/i.test(deviceLabel(s)) ? 'phone-portrait-outline' : 'laptop-outline'} size={20} color={colors.primary} />
+            <Icon name={isAppSession(s) ? 'phone-portrait-outline' : 'laptop-outline'} size={20} color={colors.primary} />
           </View>
           <View style={styles.flex}>
             <AppText variant="title" numberOfLines={1}>
@@ -99,9 +121,23 @@ export function SessionsSheet({ visible, onClose }: { visible: boolean; onClose:
           )}
         </View>
       ))}
-      {sessions ? (
-        <Button title="Sign Out of All Devices" variant="outline" loading={busy === 'all'} onPress={() => setConfirmAll(true)} style={styles.all} />
+      {sessions?.some((s) => !s.current) ? (
+        <Button title="Sign Out Other Devices" variant="white" loading={busy === 'others'} disabled={!!busy} onPress={() => setConfirmOthers(true)} style={styles.all} />
       ) : null}
+      {sessions ? (
+        <Button title="Sign Out of All Devices" variant="outline" loading={busy === 'all'} disabled={!!busy} onPress={() => setConfirmAll(true)} style={styles.all} />
+      ) : null}
+      <ConfirmDialog
+        visible={confirmOthers}
+        onClose={() => setConfirmOthers(false)}
+        placement="bottom"
+        title="Sign out other devices?"
+        message="Every other device will be signed out. You'll stay signed in here."
+        cancelLabel="Cancel"
+        confirmLabel="Sign Out"
+        confirmVariant="white"
+        onConfirm={() => void logoutOthers()}
+      />
       <ConfirmDialog
         visible={confirmAll}
         onClose={() => setConfirmAll(false)}

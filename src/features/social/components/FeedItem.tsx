@@ -4,9 +4,10 @@ import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, View } from 'react-native';
 
-import { errorMessage } from '@/api';
+import { API_ENABLED, errorMessage } from '@/api';
 import { AppText, Avatar, Button, Icon, useToast } from '@/components/ui';
 import type { Post } from '@/data/types';
+import { useRequireAuth } from '@/hooks/useRequireAuth';
 import { haptic } from '@/lib/haptics';
 import { shareContent } from '@/lib/share';
 import { useEventsStore, useSocialStore } from '@/store';
@@ -17,6 +18,7 @@ import { shortTimeAgo, splitCaption } from '../utils';
 import { ActionRail } from './ActionRail';
 import { EventMiniCard } from './EventMiniCard';
 import { MediaCarousel } from './MediaCarousel';
+import { useCanManagePost } from './SelectOrganization';
 
 type Props = {
   post: Post;
@@ -37,7 +39,7 @@ const DOUBLE_TAP_MS = 280;
 export function FeedItem({ post, height, bottomPadding, onOpenComments, onReport, active = true, controlsTop }: Props) {
   const router = useRouter();
   const toast = useToast();
-  const author = useUser(post.authorId);
+  const user = useUser(post.authorId);
   const catalogEvent = useEventsStore((s) => (post.eventId ? s.events.find((e) => e.id === post.eventId) : undefined));
   const postEvent = useSocialStore((s) => (post.eventId ? s.postEvents[post.eventId] : undefined));
   const event = catalogEvent ?? postEvent;
@@ -48,9 +50,14 @@ export function FeedItem({ post, height, bottomPadding, onOpenComments, onReport
   const followingOrg = useEventsStore((s) => orgAuthor && s.followedOrgs.includes(post.authorId));
   const toggleFollowOrg = useEventsStore((s) => s.toggleFollowOrg);
   const following = orgAuthor ? followingOrg : followingUser;
+  // S1: organization posts show the organization's own name and logo.
+  const author = { displayName: (orgAuthor && org?.name) || user.displayName, avatar: (orgAuthor && org?.logo) || user.avatar };
+  const canManage = useCanManagePost();
   const requested = useSocialStore((s) => s.requested.includes(post.authorId));
   const { toggleLike, toggleSave, toggleFollow, share } = useSocialStore();
   const fail = (e: unknown) => toast(errorMessage(e), 'error');
+  // X15: signed-out browsing — likes, saves, follows and comments ask to sign in.
+  const requireAuth = useRequireAuth();
   const [expanded, setExpanded] = useState(false);
   const lastTap = useRef(0);
   const heartScale = useRef(new Animated.Value(0)).current;
@@ -69,11 +76,12 @@ export function FeedItem({ post, height, bottomPadding, onOpenComments, onReport
     ]).start();
   };
 
-  const like = () => {
-    haptic.medium();
-    toggleLike(post.id).catch(fail);
-    if (!post.likedByMe) popHeart();
-  };
+  const like = () =>
+    requireAuth(() => {
+      haptic.medium();
+      toggleLike(post.id).catch(fail);
+      if (!post.likedByMe) popHeart();
+    });
 
   const onImagePress = () => {
     const now = Date.now();
@@ -86,12 +94,14 @@ export function FeedItem({ post, height, bottomPadding, onOpenComments, onReport
     }
   };
 
+  // E5: `shareUrl` is null when the server has no public web origin — no Share then.
+  const shareUrl = API_ENABLED ? post.shareUrl : `https://nest.app/p/${post.id}`;
   const onShare = async () => {
     haptic.light();
     await shareContent({
       title: title || `${author.displayName} on Nest`,
       message: post.caption || `Check out ${author.displayName}'s post on Nest`,
-      url: `https://nest.app/p/${post.id}`,
+      url: shareUrl,
     });
     void share(post.id);
   };
@@ -142,14 +152,14 @@ export function FeedItem({ post, height, bottomPadding, onOpenComments, onReport
                   </AppText>
                 </View>
               </Pressable>
-              {post.authorId !== 'me' ? (
+              {!canManage(post) ? (
                 <Button
                   title={following ? 'Following' : requested ? 'Requested' : 'Follow'}
                   variant="outlinePrimary"
                   size="sm"
                   fullWidth={false}
                   style={styles.follow}
-                  onPress={() => (orgAuthor ? toggleFollowOrg(post.authorId) : toggleFollow(post.authorId).catch(fail))}
+                  onPress={() => requireAuth(() => (orgAuthor ? toggleFollowOrg(post.authorId) : void toggleFollow(post.authorId).catch(fail)))}
                 />
               ) : null}
             </View>
@@ -171,12 +181,14 @@ export function FeedItem({ post, height, bottomPadding, onOpenComments, onReport
             <ActionRail
               post={post}
               onLike={like}
-              onComment={() => onOpenComments(post)}
-              onShare={onShare}
-              onSave={() => {
-                haptic.selection();
-                toggleSave(post.id).catch(fail);
-              }}
+              onComment={() => requireAuth(() => onOpenComments(post))}
+              onShare={shareUrl ? onShare : undefined}
+              onSave={() =>
+                requireAuth(() => {
+                  haptic.selection();
+                  toggleSave(post.id).catch(fail);
+                })
+              }
             />
           </View>
         </View>

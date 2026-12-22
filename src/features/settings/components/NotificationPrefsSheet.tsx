@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
-import { errorMessage } from '@/api';
+import { errorMessage, metaApi, type NotificationTypeInfoDto } from '@/api';
 import { humanizeType, notificationPrefsApi, type NotificationPrefs } from '@/api/ext/guest';
 import { AppText, BottomSheet, Button, ListRow, Toggle, useToast } from '@/components/ui';
+import { useHasOrganization } from '@/features/organizer/organization/hasOrganization';
 import { haptic } from '@/lib/haptics';
 import { useAuthStore } from '@/store';
 import { colors } from '@/theme';
@@ -23,11 +24,14 @@ const DEFAULT_TYPES = [
   'comment_replied',
 ];
 
-/** API mode: GET/PATCH /notifications/preferences — push master switch + per-type opt-outs. */
+/** API mode: GET/PATCH /notifications/preferences (M5) — push master switch + per-type opt-outs. */
 export function NotificationPrefsSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const toast = useToast();
   const setPushEnabled = useAuthStore((s) => s.setPushEnabled);
+  const isOrganizer = useAuthStore((s) => s.role === 'organizer');
+  const hasOrganization = useHasOrganization();
   const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);
+  const [typeInfo, setTypeInfo] = useState<NotificationTypeInfoDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -42,7 +46,9 @@ export function NotificationPrefsSheet({ visible, onClose }: { visible: boolean;
   };
 
   useEffect(() => {
-    if (visible) load();
+    if (!visible) return;
+    load();
+    if (!typeInfo) metaApi.notificationTypes().then(setTypeInfo, () => undefined);
   }, [visible]);
 
   const save = async (patch: { pushEnabled?: boolean; notificationPrefs?: Record<string, boolean> }) => {
@@ -60,7 +66,12 @@ export function NotificationPrefsSheet({ visible, onClose }: { visible: boolean;
     }
   };
 
-  const types = prefs?.types?.length ? prefs.types : DEFAULT_TYPES;
+  // C6: hide reserved (`sent: false`) and admin-only types, and host alerts for accounts that don't host.
+  const shown = (t: string) => {
+    const info = typeInfo?.find((i) => i.type === t);
+    return !info || (info.sent && info.audience !== 'admin' && (info.audience !== 'host' || isOrganizer || hasOrganization));
+  };
+  const types = (prefs?.types?.length ? prefs.types : DEFAULT_TYPES).filter(shown);
 
   return (
     <BottomSheet visible={visible} onClose={onClose} title="Notification Preferences" scroll>

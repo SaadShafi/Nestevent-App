@@ -298,8 +298,6 @@ function hostTicketType(t: TicketTypeDto, e: EventDto, local?: TicketType): Tick
       salesStart: t.salesStartAt ?? undefined,
       salesEnd: t.salesEndAt ?? undefined,
       allowTransfers: t.transferable !== false,
-      markedSoldOut: t.status === 'sold_out' || lo.markedSoldOut || undefined,
-      absorbFees: e.feePayer === 'organizer' || undefined,
       password: t.requiresAccessCode ? lo.password : undefined,
       link,
       validity,
@@ -322,7 +320,6 @@ function hostSetup(e: EventDto, local?: { ticketTypes?: TicketType[]; ticketGrou
   (local?.ticketGroups ?? []).forEach((g) => {
     if (!isServerId(g.id)) ticketGroups.push({ ...g, ticketTypeIds: g.ticketTypeIds.filter((id) => ticketTypes.some((t) => t.id === id)) });
   });
-  const localFees = new Map((local?.checkout?.customFees ?? []).map((f) => [f.id, f]));
   const checkout: CheckoutSettings = {
     customFees: (e.customFees ?? []).map(
       (f): CustomFee => ({
@@ -330,7 +327,8 @@ function hostSetup(e: EventDto, local?: { ticketTypes?: TicketType[]; ticketGrou
         name: f.name,
         type: f.type,
         amount: f.type === 'fixed' ? toDollars(f.amount) : f.amount,
-        perTicket: localFees.get(f.id)?.perTicket ?? false,
+        // W4: fixed custom fees are charged per eligible paid ticket.
+        perTicket: f.type === 'fixed',
         enabled: f.active,
         appliesTo: f.scope === 'ticket_types' ? f.ticketTypeIds : undefined,
       }),
@@ -725,9 +723,8 @@ async function runSync(id: string, source: SetupSource) {
   const eventPatch: EventInput = {};
   const confirmation = s.checkout.confirmationMessage.trim();
   if (confirmation !== snap.confirmation.trim()) eventPatch.confirmationMessage = confirmation;
-  const priced = s.ticketTypes.filter((t) => t.price > 0);
-  const feePayer = priced.length && priced.every((t) => t.options?.absorbFees) ? 'organizer' : 'buyer';
-  if (priced.length && feePayer !== (snap.feePayer ?? 'buyer')) eventPatch.feePayer = feePayer;
+  const feePayer = feePayers.get(id);
+  if (feePayer && feePayer !== (snap.feePayer ?? 'buyer')) eventPatch.feePayer = feePayer;
   if (Object.keys(eventPatch).length) {
     const dto = await eventsApi.update(id, eventPatch);
     snap.confirmation = dto.confirmationMessage ?? confirmation;
@@ -742,6 +739,11 @@ async function runSync(id: string, source: SetupSource) {
 }
 
 // ───────────────────────────── wizard: event fields ─────────────────────────────
+
+/** W2: who pays the service fee is per event; the choice made on Review, per draft / event id. */
+const feePayers = new Map<string, 'buyer' | 'organizer'>();
+export const draftFeePayer = (id: string) => feePayers.get(id) ?? snapshots.get(id)?.feePayer ?? 'buyer';
+export const setDraftFeePayer = (id: string, payer: 'buyer' | 'organizer') => feePayers.set(id, payer);
 
 /** Category picked in the wizard, per draft / event id (the draft model has no category field). */
 const categories = new Map<string, string>();
@@ -986,10 +988,10 @@ export async function patchEventRemote(id: string, body: EventInput) {
 
 export type TicketFeeLine = { buyerTotal: number; organizerNet: number; fees: number; valid: boolean; error?: string };
 
-/** Per-ticket buyer total / organizer net (dollars) from GET /fee-preview for the given payer. */
-export async function ticketFeePreview(eventId: string, payer: 'buyer' | 'organizer') {
+/** Per-ticket buyer total / organizer net (dollars) from GET /fee-preview for the given payer (default: the event's). */
+export async function ticketFeePreview(eventId: string, payer?: 'buyer' | 'organizer') {
   const p = await eventsApi.feePreview(eventId);
-  const opt = p.options.find((o) => o.payer === payer) ?? p.options[0];
+  const opt = p.options.find((o) => o.payer === (payer ?? p.current)) ?? p.options[0];
   const out = new Map<string, TicketFeeLine>();
   opt?.tickets.forEach((t) =>
     out.set(t.ticketTypeId, {
@@ -1000,7 +1002,7 @@ export async function ticketFeePreview(eventId: string, payer: 'buyer' | 'organi
       error: t.error,
     }),
   );
-  return { lines: out, summary: p.summary, selectable: p.selectable };
+  return { lines: out, summary: p.summary, selectable: p.selectable, current: p.current };
 }
 
 const AI_SIZE: Record<string, string> = { Flyer: '1024x1024', Poster: '1024x1536', Story: '1024x1536' };

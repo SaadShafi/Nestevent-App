@@ -14,5 +14,5 @@ name: Login validation
     visible: "Enter your email and password to log in"
     timeout: 15000
 - tapOn: "Sign in"
-- assertVisible: "Enter a valid email address"
+- assertVisible: "Email is required"
 - assertVisible: "Password is required"

@@ -20,11 +20,12 @@ const QUICK_AMOUNTS = [100, 200, 400, 1000];
 export function DepositScreen() {
   const router = useRouter();
   const toast = useToast();
-  const { method } = useLocalSearchParams<{ method?: string }>();
+  // `amount` (dollars) prefills a top-up, e.g. the SMS shortfall (X4).
+  const { method, amount: suggested } = useLocalSearchParams<{ method?: string; amount?: string }>();
   const requestDeposit = useOrganizerStore((s) => s.requestDeposit);
   const payment = PAYMENT_METHODS.find((m) => m.id === method);
 
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState(suggested ?? '');
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<number | null>(null);
   const [paying, setPaying] = useState(false);
@@ -40,7 +41,7 @@ export function DepositScreen() {
       idemKey.current = newIdempotencyKey();
       const key = r.publishableKey ?? (await publishableKey());
       if (!r.clientSecret || !key) throw new Error('Card payments are not available right now. Please try again later.');
-      const outcome = await collectPayment({ clientSecret: r.clientSecret, publishableKey: key, label: 'Marketing deposit' });
+      const outcome = await collectPayment({ clientSecret: r.clientSecret, publishableKey: key, label: 'Marketing deposit', customer: r.customer, ephemeralKey: r.ephemeralKey });
       if (outcome === 'cancelled') {
         toast('Payment cancelled', 'info');
         return;

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { API_ENABLED, errorMessage, eventAccessToken, ordersApi, toDollars, type QuoteDto } from '@/api';
+import { API_ENABLED, errorMessage, eventAccessFor, ordersApi, toDollars, type QuoteDto } from '@/api';
 import type { CartLine } from '@/data/types';
 import type { OrderTotals } from '@/store';
 
@@ -28,7 +28,7 @@ export function useServerQuote(eventId: string | undefined, lines: CartLine[], p
     setLoading(true);
     const timer = setTimeout(() => {
       ordersApi
-        .quote({ eventId, lines: lines.map(({ ticketTypeId, qty }) => ({ ticketTypeId, qty })), promoCode: promoCode ?? undefined }, { token: eventAccessToken(eventId) })
+        .quote({ eventId, lines: lines.map(({ ticketTypeId, qty }) => ({ ticketTypeId, qty })), promoCode: promoCode ?? undefined }, eventAccessFor(eventId))
         .then((q) => {
           if (n !== req.current) return;
           setQuote(q);

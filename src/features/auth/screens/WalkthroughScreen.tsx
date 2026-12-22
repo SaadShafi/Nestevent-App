@@ -1,7 +1,8 @@
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
   Pressable,
   StyleSheet,
@@ -17,6 +18,7 @@ import { haptic } from '@/lib/haptics';
 import { useAuthStore } from '@/store';
 import { colors, radius } from '@/theme';
 
+import { useServerContent } from '../../settings/useServerContent';
 import { WalkthroughPage, type WalkthroughSlide } from '../components/WalkthroughPage';
 
 /**
@@ -64,7 +66,23 @@ export function WalkthroughScreen() {
   const listRef = useRef<FlatList<WalkthroughSlide>>(null);
   const [index, setIndex] = useState(0);
   const setWalkthroughSeen = useAuthStore((s) => s.setWalkthroughSeen);
-  const SLIDES = useAuthStore((s) => s.role) === 'organizer' ? ORGANIZER_SLIDES : GUEST_SLIDES;
+  const bundled = useAuthStore((s) => s.role) === 'organizer' ? ORGANIZER_SLIDES : GUEST_SLIDES;
+  // API mode: slides published in the CMS (GET /content/walkthrough). The bundled slides are the fallback when
+  // the request fails or nothing is published; a slide without an image uses the bundled artwork at its position.
+  const content = useServerContent('walkthrough');
+  const serverSlides = useMemo<WalkthroughSlide[]>(
+    () =>
+      (content.content?.items ?? [])
+        .filter((it) => it.title || it.body)
+        .map((it, i) => ({
+          key: `cms-${i}`,
+          title: it.title ?? '',
+          body: it.body ?? '',
+          image: it.image ? { uri: it.image } : WALKTHROUGH_IMAGES[i % WALKTHROUGH_IMAGES.length],
+        })),
+    [content.content],
+  );
+  const SLIDES = serverSlides.length ? serverSlides : bundled;
 
   const finish = () => {
     haptic.medium();
@@ -82,6 +100,15 @@ export function WalkthroughScreen() {
     const i = Math.round(e.nativeEvent.contentOffset.x / width);
     if (i !== index) setIndex(Math.min(Math.max(i, 0), SLIDES.length - 1));
   };
+
+  if (content.status === 'loading') {
+    return (
+      <View style={[styles.root, styles.center]}>
+        <StatusBar style="light" />
+        <ActivityIndicator color={colors.primary} />
+      </View>
+    );
+  }
 
   return (
     <View style={styles.root}>
@@ -131,6 +158,7 @@ export default WalkthroughScreen;
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
+  center: { alignItems: 'center', justifyContent: 'center' },
   skip: {
     position: 'absolute',
     right: 16,

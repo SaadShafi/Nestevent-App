@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
-import { API_ENABLED, errorMessage, hasPendingAuthSteps, nextAuthRoute, signInRemote } from '@/api';
+import { API_ENABLED, CLIENT_VALIDATION, hasPendingAuthSteps, nextAuthRoute, serverFieldErrors, signInRemote } from '@/api';
 import { AppText, Button, Divider, Input, NestLogo, Screen } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
 import { isEmail, required } from '@/lib/validation';
@@ -17,7 +17,7 @@ import { useSocialSignIn } from '../useSocialSignIn';
 
 export function LoginScreen() {
   const router = useRouter();
-  const { role, signIn } = useAuthStore();
+  const { role, signIn, browseMode, setBrowseMode } = useAuthStore();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -38,9 +38,11 @@ export function LoginScreen() {
 
   const submit = () => {
     const next: typeof errors = {};
-    if (!required(email)) next.email = 'Email is required';
-    else if (!isEmail(email)) next.email = 'Enter a valid email address';
-    if (!required(password)) next.password = 'Password is required';
+    if (CLIENT_VALIDATION) {
+      if (!required(email)) next.email = 'Email is required';
+      else if (!isEmail(email)) next.email = 'Enter a valid email address';
+      if (!required(password)) next.password = 'Password is required';
+    }
     setErrors(next);
     if (Object.keys(next).length) {
       haptic.error();
@@ -62,13 +64,24 @@ export function LoginScreen() {
       else routeByRole(useAuthStore.getState().role);
     } catch (e) {
       haptic.error();
-      setErrors({ password: errorMessage(e, 'Could not sign in') });
+      // Server-side validation: field messages under the fields; wrong credentials etc. under the password.
+      const { fields, other } = serverFieldErrors(e, {}, 'Could not sign in', ['email', 'password'] as const);
+      setErrors({ ...fields, password: fields.password ?? other });
     } finally {
       setBusy(false);
     }
   };
 
   const { run: social, busy: socialBusy } = useSocialSignIn((as) => routeByRole(as ?? role));
+
+  /** X15: guest tabs without an account (Home loads the public feed); account-only actions come back here. */
+  const explore = () => {
+    haptic.light();
+    if (browseMode && router.canGoBack()) return router.back();
+    setBrowseMode(true);
+    if (router.canDismiss()) router.dismissAll();
+    router.replace('/(guest)/(tabs)/home');
+  };
 
   const appleFirst = Platform.OS === 'ios';
 
@@ -155,6 +168,12 @@ export function LoginScreen() {
           </Pressable>
         </View>
       </AuthCard>
+
+      <Pressable onPress={explore} hitSlop={10} style={styles.explore} accessibilityRole="button">
+        <AppText variant="label" center>
+          Explore without an account
+        </AppText>
+      </Pressable>
     </Screen>
   );
 }
@@ -168,4 +187,5 @@ const styles = StyleSheet.create({
   rememberRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20, marginTop: 4 },
   link: { fontFamily: fonts.semibold },
   footer: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 12, paddingBottom: 4 },
+  explore: { paddingVertical: 16 },
 });

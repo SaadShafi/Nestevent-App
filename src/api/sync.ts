@@ -2,17 +2,19 @@
  * Bridges the REST API into the existing zustand stores. Screens call these only when `API_ENABLED`;
  * without `EXPO_PUBLIC_API_URL` the app keeps running on the bundled mock data.
  */
+import type { User } from '@/data/types';
+import { hasLocationPermission, isLocationError, locate } from '@/lib/location';
 import { useAuthStore } from '@/store/auth.store';
 import { useEventsStore } from '@/store/events.store';
 import { useTicketsStore } from '@/store/tickets.store';
 
 import { API_ENABLED } from './config';
-import { errorMessage, isApiError } from './errors';
-import { mapEvent, mapOrder, mapOrganization, mapTicket, mapUser, setSelfId, setTaxonomyLabels } from './mappers';
+import { ApiError, errorMessage, isApiError } from './errors';
+import { mapEvent, mapOrder, mapOrganization, mapTicket, mapUser, setSelfId, setTaxonomyLabels, toCents } from './mappers';
 import { authApi } from './services/auth';
 import { eventsApi } from './services/events';
 import { ordersApi, ticketsApi } from './services/orders';
-import { organizationsApi } from './services/organizations';
+import { marketingApi, organizationsApi } from './services/organizations';
 import { registerPushDevice } from './push';
 import { connectRealtime } from './realtime';
 import { discoveryApi, metaApi, taxonomyApi } from './services/platform';
@@ -36,7 +38,40 @@ function applyMe(me: MeDto) {
     user: { ...s.user, ...user },
     interestsDone: (me.interests?.length ?? 0) > 0 || s.interestsDone,
     profileDone: true,
+    ...serverLocation(me, s.locationLabel, s.coords),
   }));
+  if (!useAuthStore.getState().locationLabel) void deviceLocationFallback();
+}
+
+/**
+ * "Your location" from the profile (GET /users/me `location`). A local pick that already names the same city
+ * (e.g. "Indio, California, USA" vs the server's "Indio, USA") is kept so the header doesn't flicker.
+ */
+function serverLocation(me: MeDto, label: string, coords: { latitude: number; longitude: number } | null) {
+  const loc = me.location;
+  const serverLabel = [loc?.city, loc?.country].filter(Boolean).join(', ');
+  if (!serverLabel) return {};
+  const serverCoords = loc?.lat != null && loc?.lng != null ? { latitude: loc.lat, longitude: loc.lng } : null;
+  const sameCity = !!label && !!loc?.city && label.split(',')[0]!.trim().toLowerCase() === loc.city.trim().toLowerCase();
+  if (sameCity) return coords || !serverCoords ? {} : { coords: serverCoords };
+  return { locationLabel: serverLabel, coords: serverCoords };
+}
+
+let locatingDevice = false;
+/** No profile location: use the device's, but only when permission was already granted (never prompts here, never saved). */
+async function deviceLocationFallback() {
+  if (locatingDevice) return;
+  locatingDevice = true;
+  try {
+    if (!(await hasLocationPermission())) return;
+    const res = await locate();
+    if (isLocationError(res) || useAuthStore.getState().locationLabel) return;
+    useAuthStore.setState({ locationLabel: res.label, coords: res.coords });
+  } catch {
+    // Stay on "Set location".
+  } finally {
+    locatingDevice = false;
+  }
 }
 
 /**
@@ -227,21 +262,76 @@ export function deletionBlockersMessage(blockers: string[]) {
   return `Your account can't be deleted yet:\n\n${blockers.map((x) => `• ${codeLabel('deletionBlockers', x)}`).join('\n')}`;
 }
 
-// ---------- Server search (organizations / users / tonight) ----------
-/** GET /organizations?q=&page=&limit= — merges results into the catalog and returns their ids in server order. */
-export async function searchOrganizationsRemote(q: string, page = 1) {
-  const r = await organizationsApi.list({ q: q.trim() || undefined, page, limit: 20 });
-  const mapped = r.data.map(mapOrganization);
-  useEventsStore.setState((s) => ({ organizations: mergeById(s.organizations, mapped) }));
-  return mapped.map((o) => o.id);
+// ---------- Server search (H1: typed /discovery/search/* + tonight) ----------
+const SEARCH_LIMIT = 20;
+/** One page of ids / items plus whether another page exists. */
+export type SearchPage<T> = { items: T[]; hasMore: boolean };
+const hasMore = (p: { page: number; totalPages: number }) => p.page < p.totalPages;
+
+/** GET /discovery/search/events — upcoming events (lat+lng together limit to 100 km); merges into the catalog, returns ids. */
+export async function searchEventsRemote(q: string, page = 1, coords?: { lat: number; lng: number } | null): Promise<SearchPage<string>> {
+  const r = await discoveryApi.searchEvents({ q: q.trim(), page, limit: SEARCH_LIMIT, lat: coords?.lat, lng: coords?.lng });
+  const mapped = r.data.map(mapEvent);
+  useEventsStore.setState((s) => ({ events: mergeById(s.events, mapped) }));
+  return { items: mapped.map((e) => e.id), hasMore: hasMore(r.pagination) };
 }
 
-/** GET /users/search — needs 2+ characters, so shorter queries resolve to an empty list without a request. */
-export async function searchUsersRemote(q: string, page = 1) {
+/** Filter screen values, in app units (dollars, km). Undefined = no limit. */
+export type EventFilterQuery = {
+  q?: string;
+  /** Local calendar day, YYYY-MM-DD. */
+  date?: string;
+  priceMin?: number;
+  priceMax?: number;
+  /** Centre for the distance band (lat+lng go together). */
+  origin?: { lat: number; lng: number } | null;
+  radiusMinKm?: number;
+  radiusKm?: number;
+  /** Used only when there is no origin (the typed place couldn't be geocoded). */
+  city?: string;
+};
+
+/** GET /events with the Filter screen's limits (GST-03 / H3) — merges into the catalog, returns ids in server order. */
+export async function filterEventsRemote(f: EventFilterQuery, page = 1): Promise<SearchPage<string>> {
+  const distance = !!f.origin && (f.radiusKm != null || f.radiusMinKm != null);
+  const r = await eventsApi.list({
+    page,
+    limit: SEARCH_LIMIT,
+    q: f.q?.trim() || undefined,
+    date: f.date,
+    priceMin: f.priceMin != null ? toCents(f.priceMin) : undefined,
+    priceMax: f.priceMax != null ? toCents(f.priceMax) : undefined,
+    lat: distance ? f.origin!.lat : undefined,
+    lng: distance ? f.origin!.lng : undefined,
+    radiusKm: distance ? f.radiusKm : undefined,
+    radiusMinKm: distance ? f.radiusMinKm : undefined,
+    city: !f.origin && f.city ? f.city : undefined,
+    sort: 'soon',
+  });
+  const mapped = r.data.map(mapEvent);
+  useEventsStore.setState((s) => ({ events: mergeById(s.events, mapped) }));
+  return { items: mapped.map((e) => e.id), hasMore: hasMore(r.pagination) };
+}
+
+/** GET /discovery/search/organizations — merges results into the catalog and returns their ids in server order. */
+export async function searchOrganizationsRemote(q: string, page = 1): Promise<SearchPage<string>> {
+  const r = await discoveryApi.searchOrganizations({ q: q.trim(), page, limit: SEARCH_LIMIT });
+  const mapped = r.data.map(mapOrganization);
+  useEventsStore.setState((s) => ({ organizations: mergeById(s.organizations, mapped) }));
+  return { items: mapped.map((o) => o.id), hasMore: hasMore(r.pagination) };
+}
+
+/** GET /discovery/search/users — users carry `mutualFriends` (H2). Queries under 2 characters resolve empty without a request. */
+export async function searchUsersPage(q: string, page = 1): Promise<SearchPage<User>> {
   const term = q.trim();
-  if (term.length < 2) return [];
-  const r = await usersApi.search(term, page, 20);
-  return r.data.map(mapUser);
+  if (term.length < 2) return { items: [], hasMore: false };
+  const r = await discoveryApi.searchUsers({ q: term, page, limit: SEARCH_LIMIT });
+  return { items: r.data.map(mapUser), hasMore: hasMore(r.pagination) };
+}
+
+/** First page of user search results (organizer pickers). */
+export async function searchUsersRemote(q: string, page = 1) {
+  return (await searchUsersPage(q, page)).items;
 }
 
 /** GET /discovery/tonight — sends lat+lng together (100 km) or neither; merges results into the catalog. */
@@ -301,13 +391,14 @@ export function myOrganizationIds() {
   return myOrgs.map((o) => o.id);
 }
 
+/** The organization the host screens act on: one I own, else one I manage. Door-Manager-only orgs never (O5). */
 export function primaryOrganization() {
-  return myOrgs.find((o) => o.role === 'owner') ?? myOrgs[0];
+  return myOrgs.find((o) => o.role === 'owner') ?? myOrgs.find((o) => o.role === 'event_manager');
 }
 
 export async function hydrateMyOrganizations() {
   const mine = await organizationsApi.mine();
-  myOrgs = mine.map((o) => ({ id: o.id, role: o.myRole ?? null }));
+  myOrgs = mine.map((o) => ({ id: o.id, role: o.myMembership?.role ?? o.myRole ?? null }));
   if (!mine.length) return;
   useEventsStore.setState((s) => ({ organizations: mergeById(s.organizations, mine.map(mapOrganization)) }));
   useAuthStore.setState({ organizationDone: true });
@@ -355,11 +446,74 @@ export async function unlockEventRemote(eventId: string, password: string): Prom
   }
 }
 
+/**
+ * R6: access codes that reveal hidden ticket types (`X-Ticket-Access-Code`), kept per event for this app session.
+ * Sent on GET /events/:id, the quote, the order and the RSVP.
+ */
+const ticketAccessCodes = new Map<string, string>();
+export function ticketAccessCode(eventId: string) {
+  return ticketAccessCodes.get(eventId);
+}
+/**
+ * Promoter links `{origin}/e/{slug}?ref={code}` (and the old `/r/{slug}/{ref}`): POST /tracking/clicks records the
+ * click and returns the event id and the attributable `ref` (null when the link is inactive). The ref is kept for
+ * this app session and sent as `trackingRef` with the order or RSVP, so the promoter gets the sale.
+ */
+const trackingRefs = new Map<string, string>();
+export function trackingRefFor(eventId: string) {
+  return trackingRefs.get(eventId);
+}
+export async function openPromoterLink(slug: string, ref?: string): Promise<string> {
+  const r = await marketingApi.recordClick(slug, ref || undefined);
+  // Unknown or unpublished slug: the server answers 200 with `eventId: null`.
+  if (!r.eventId) throw new ApiError({ code: 'EVENT_NOT_FOUND', message: 'This event link is not available', status: 404 });
+  if (r.ref) trackingRefs.set(r.eventId, r.ref);
+  return r.eventId;
+}
+
+/** Access headers for an event's purchase calls: the password unlock token and the ticket access code. */
+export function eventAccessFor(eventId: string) {
+  return { token: eventAccessToken(eventId), accessCode: ticketAccessCodes.get(eventId) };
+}
+
+type EventDtoOf = Awaited<ReturnType<typeof eventsApi.get>>;
+/** Ticket types the server returned only because of the access code (hidden / code-protected). */
+const codeRevealed = (e: EventDtoOf) => (e.ticketTypes ?? []).filter((t) => t.hidden || t.requiresAccessCode).map((t) => t.id);
+
+/** With an access code, the server only returns hidden types the code unlocks: show them to the guest. */
+function mapEventWithCode(e: EventDtoOf, code: string | undefined) {
+  const event = mapEvent(e);
+  if (!code) return event;
+  const revealed = new Set(codeRevealed(e));
+  return { ...event, ticketTypes: event.ticketTypes.map((t) => (revealed.has(t.id) ? { ...t, options: { ...t.options, hidden: false } } : t)) };
+}
+
+/**
+ * Try an access code on an event: refetches it with the code and, when that reveals ticket types, keeps the code
+ * for the session. Resolves to the number of revealed types (0 = wrong code; nothing is kept).
+ */
+export async function applyTicketAccessCode(eventId: string, code: string) {
+  const trimmed = code.trim();
+  const token = eventAccessToken(eventId);
+  const e = await eventsApi.get(eventId, { token, accessCode: trimmed });
+  const revealed = codeRevealed(e).length;
+  if (!revealed) return 0;
+  ticketAccessCodes.set(eventId, trimmed);
+  useEventsStore.getState().upsertEvent(mapEventWithCode(e, trimmed));
+  return revealed;
+}
+
+/** Forget an event's access code and reload it (its hidden types disappear again). */
+export async function clearTicketAccessCode(eventId: string) {
+  ticketAccessCodes.delete(eventId);
+  await refreshEvent(eventId);
+}
+
 /** Fetch one event (full detail incl. ticket types) and cache it. */
 export async function refreshEvent(id: string) {
-  const token = eventAccessToken(id);
-  const e = await eventsApi.get(id, token ? { token } : undefined);
-  useEventsStore.getState().upsertEvent(mapEvent(e));
+  const { token, accessCode } = eventAccessFor(id);
+  const e = await eventsApi.get(id, token || accessCode ? { token, accessCode } : undefined);
+  useEventsStore.getState().upsertEvent(mapEventWithCode(e, accessCode));
   return e;
 }
 
@@ -384,6 +538,7 @@ export async function bootstrapSession() {
   if (!tokens) {
     // Mock session from an older build — don't pretend the user is signed in against a real server.
     if (useAuthStore.getState().isAuthenticated) useAuthStore.getState().signOut();
+    if (!useAuthStore.getState().locationLabel) void deviceLocationFallback();
     void hydrateCatalog().catch(() => undefined);
     return;
   }

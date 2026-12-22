@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { API_ENABLED, errorMessage, eventAccessToken, hydrateMyTickets, isApiError, ordersApi, refreshEvent, unlockEventRemote } from '@/api';
+import { API_ENABLED, errorMessage, eventAccessFor, eventAccessToken, hydrateMyTickets, isApiError, ordersApi, refreshEvent, trackingRefFor, unlockEventRemote } from '@/api';
 import { EventMap } from '@/components/EventMap';
 import { WAVE_H, WaveEdge } from '@/components/WaveEdge';
 import { AttendeesSheet } from '@/components/AttendeesSheet';
@@ -21,13 +21,14 @@ import { isPubliclyPurchasable, lowestTicketPrice } from '@/lib/tickets';
 
 import { isSoldOut } from '@/features/checkout/ticketRules';
 import { myOrderIdForEvent, refundState } from '@/features/tickets/refund';
+import { ReportSheet, type ReportSubject } from '@/features/social/components/ReportSheet';
 
 import { ConfirmRsvpSheet } from '../components/ConfirmRsvpSheet';
 import { InfoRow } from '../components/InfoRow';
 import { OrganizerRow } from '../components/OrganizerRow';
 import { PasswordGate } from '../components/PasswordGate';
 import { useWaitlist } from '../useWaitlist';
-import { addEventToCalendar, shareEvent } from '../utils';
+import { addEventToCalendar, eventUrl, shareEvent } from '../utils';
 
 const GLASS = 'rgba(0,0,0,0.45)';
 /**
@@ -51,10 +52,14 @@ export function EventDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const event = useEvent(id);
   const org = useOrganization(event?.organizationId);
-  const hasTicket = useTicketsStore((s) => s.myTickets.some((t) => t.eventId === id));
-  const myOrderId = useTicketsStore((s) => myOrderIdForEvent(s.myTickets, id ?? ''));
+  const ownsTicket = useTicketsStore((s) => s.myTickets.some((t) => t.eventId === id));
+  const myTicketOrderId = useTicketsStore((s) => myOrderIdForEvent(s.myTickets, id ?? ''));
+  const localRsvp = useTicketsStore((s) => (id ? s.rsvps[id] : undefined));
+  // E3 (API mode): the event's `viewer` state counts too, before my tickets / orders have loaded.
+  const hasTicket = ownsTicket || !!event?.viewer?.hasTicket;
+  const myOrderId = myTicketOrderId ?? event?.viewer?.rsvpOrderId ?? undefined;
   const myOrder = useTicketsStore((s) => s.orders.find((o) => o.id === myOrderId));
-  const myRsvp = useTicketsStore((s) => (id ? s.rsvps[id] : undefined));
+  const myRsvp = !!localRsvp || !!event?.viewer?.rsvpOrderId;
   const unlocked = useTicketsStore((s) => !!id && s.unlockedEvents.includes(id));
   const rsvp = useTicketsStore((s) => s.rsvp);
   const cancelRsvp = useTicketsStore((s) => s.cancelRsvp);
@@ -68,6 +73,8 @@ export function EventDetailsScreen() {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [attendeesOpen, setAttendeesOpen] = useState(false);
   const [declineOpen, setDeclineOpen] = useState(false);
+  // R4: report this event (POST /reports targetType=event; mock: kept locally).
+  const [reportFor, setReportFor] = useState<ReportSubject | null>(null);
   // API mode: my waitlist entry (sold-out / full events). Not fetched for ticket holders.
   const waitlist = useWaitlist(id, !hasTicket);
 
@@ -90,7 +97,9 @@ export function EventDetailsScreen() {
     );
   }
 
-  const onShare = () => shareEvent(event);
+  // E5: `shareUrl` is null when the server has no public web origin — no Share then.
+  const shareUrl = API_ENABLED ? event.shareUrl : eventUrl(event.id);
+  const onShare = () => shareEvent(event, shareUrl);
 
   const onCalendar = async () => {
     const res = await addEventToCalendar(event);
@@ -117,7 +126,7 @@ export function EventDetailsScreen() {
   const confirmRsvp = async (entry: { email: string; phone: string; marketingOptIn: boolean }) => {
     if (API_ENABLED) {
       try {
-        await ordersApi.rsvp(event.id, { email: entry.email || undefined, phone: entry.phone || undefined, marketingConsent: entry.marketingOptIn }, { token: eventAccessToken(event.id) });
+        await ordersApi.rsvp(event.id, { email: entry.email || undefined, phone: entry.phone || undefined, marketingConsent: entry.marketingOptIn }, eventAccessFor(event.id), trackingRefFor(event.id));
         void hydrateMyTickets().catch(() => undefined);
       } catch (e) {
         haptic.error();
@@ -134,8 +143,11 @@ export function EventDetailsScreen() {
 
   const isRsvp = event.attendance === 'rsvp';
   // Guest list spots: capacity minus RSVPs already taken (the user's own RSVP counts too).
+  // E1 (API mode): the server's `guestList.remaining` (0 = Full) wins when present.
   const capacity = event.guestList.capacity;
-  const spotsLeft = Math.max(0, capacity - (event.rsvpCount ?? 0) - (myRsvp ? 1 : 0));
+  const remaining = API_ENABLED ? event.guestListRemaining : null;
+  const spotsLeft = remaining ?? Math.max(0, capacity - (event.rsvpCount ?? 0) - (myRsvp ? 1 : 0));
+  const full = remaining != null ? remaining === 0 : spotsLeft === 0;
   const refund = refundState(myOrder);
   // API mode: the password never reaches the app — the server unlock token is what grants access.
   const locked = API_ENABLED
@@ -145,7 +157,9 @@ export function EventDetailsScreen() {
 
   // GST-06 (API mode): sold out / full → join the waitlist; a held place shows its deadline and Decline.
   const sellable = event.ticketTypes.filter(isPubliclyPurchasable);
-  const soldOut = isRsvp ? !myRsvp && capacity > 0 && spotsLeft === 0 : sellable.length > 0 && sellable.every(isSoldOut);
+  const soldOut = isRsvp ? !myRsvp && full && (remaining != null || capacity > 0) : sellable.length > 0 && sellable.every(isSoldOut);
+  // K3: the host can turn the waitlist off (409 WAITLIST_DISABLED) — then sold out / full has no Join button.
+  const canJoinWaitlist = event.waitlistEnabled !== false;
   const wl = waitlist.entry;
   const runWaitlist = async (fn: () => Promise<string | undefined>, ok: string) => {
     haptic.medium();
@@ -191,7 +205,7 @@ export function EventDetailsScreen() {
             onPress={() => void runWaitlist(waitlist.leave, 'You left the waitlist')}
             style={styles.cta}
           />
-        ) : (
+        ) : canJoinWaitlist ? (
           <Button
             title="Join Waitlist"
             fullWidth={false}
@@ -199,7 +213,7 @@ export function EventDetailsScreen() {
             onPress={() => requireAuth(() => void runWaitlist(() => waitlist.join(), "You're on the waitlist. We'll notify you if a place opens up."))}
             style={styles.cta}
           />
-        )}
+        ) : null}
       </View>
     ) : null;
   const flyerW = width - FLYER_MARGIN * 2;
@@ -317,6 +331,22 @@ export function EventDetailsScreen() {
             <EventMap coords={event.coords} title={event.venueName} address={event.address} height={125} style={styles.map} />
           ) : null}
         </View>
+        {/* R4: report the event (POST /reports targetType=event; mock: kept locally). */}
+        <Pressable
+          onPress={() =>
+            requireAuth(() =>
+              setReportFor({ type: 'event', id: event.id, title: event.title, subtitle: event.venueName || event.city, image: event.cover || undefined }),
+            )
+          }
+          hitSlop={8}
+          style={styles.reportLink}
+          accessibilityRole="button"
+          accessibilityLabel="Report event">
+          <Icon name="flag-outline" size={14} color={colors.textSecondary} />
+          <AppText variant="caption" secondary>
+            Report this event
+          </AppText>
+        </Pressable>
       </ScrollView>
 
       <View style={[styles.header, { top: insets.top }]}>
@@ -327,7 +357,7 @@ export function EventDetailsScreen() {
             // The Figma "View Event" (opened from My Tickets) has only the back button.
             hasTicket ? undefined : (
               <>
-                <IconButton name="share-social-outline" backgroundColor={GLASS} onPress={onShare} accessibilityLabel="Share" />
+                {shareUrl ? <IconButton name="share-social-outline" backgroundColor={GLASS} onPress={onShare} accessibilityLabel="Share" /> : null}
                 {past ? null : (
                   <IconButton name="calendar-outline" backgroundColor={GLASS} onPress={onCalendar} accessibilityLabel="Add to calendar" />
                 )}
@@ -413,7 +443,7 @@ export function EventDetailsScreen() {
             {myRsvp ? (
               <Button title="Cancel RSVP" variant="outline" fullWidth={false} onPress={() => setCancelOpen(true)} style={styles.cta} />
             ) : (
-              <Button title={spotsLeft > 0 ? 'RSVP' : 'Full'} fullWidth={false} disabled={spotsLeft === 0} onPress={onBuy} style={styles.rsvpCta} />
+              <Button title={full ? 'Full' : 'RSVP'} fullWidth={false} disabled={full} onPress={onBuy} style={styles.rsvpCta} />
             )}
           </View>
         ) : (
@@ -434,6 +464,7 @@ export function EventDetailsScreen() {
         )}
       </View>
       <AttendeesSheet event={event} visible={attendeesOpen} onClose={() => setAttendeesOpen(false)} />
+      <ReportSheet target={reportFor} visible={!!reportFor} onClose={() => setReportFor(null)} />
       <ConfirmRsvpSheet visible={rsvpOpen} onClose={() => setRsvpOpen(false)} onConfirm={confirmRsvp} />
       <ConfirmDialog
         visible={cancelOpen}
@@ -517,6 +548,7 @@ const styles = StyleSheet.create({
   addressRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
   address: { flex: 1 },
   map: { marginBottom: 8 },
+  reportLink: { flexDirection: 'row', alignItems: 'center', alignSelf: 'center', gap: 6, paddingVertical: 12, marginTop: 8 },
   header: { position: 'absolute', left: layout.screenPadding, right: layout.screenPadding },
   footer: {
     position: 'absolute',

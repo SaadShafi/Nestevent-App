@@ -1,8 +1,17 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
-import { API_ENABLED, hydrateTonight, searchOrganizationsRemote, searchUsersRemote } from '@/api';
+import {
+  API_ENABLED,
+  filterEventsRemote,
+  hydrateTonight,
+  searchEventsRemote,
+  searchOrganizationsRemote,
+  searchUsersPage,
+  type EventFilterQuery,
+  type SearchPage,
+} from '@/api';
 import { EventCard } from '@/components/EventCard';
 import { HeaderGlassButton, HomeHeaderBar } from '@/components/HomeHeaderBar';
 import { FigmaIcon } from '@/components/icons/FigmaIcon';
@@ -13,8 +22,8 @@ import type { EventItem, Organization, User } from '@/data/types';
 import { formatCompact } from '@/lib/format';
 import { isEventPast, isEventUpcoming } from '@/lib/eventStatus';
 import { haptic } from '@/lib/haptics';
-import { DEFAULT_COORDS, distanceKm } from '@/lib/location';
-import { selectHasUnreadNotifications, useAuthStore, useChatStore, useEventsStore } from '@/store';
+import { DEFAULT_COORDS, distanceKm, locationText } from '@/lib/location';
+import { FILTER_DISTANCE_MAX, FILTER_PRICE_MAX, selectHasUnreadNotifications, useAuthStore, useChatStore, useEventsStore, type EventFilters } from '@/store';
 import { colors, fonts } from '@/theme';
 
 import { LocationSheet } from '../../home/components/LocationSheet';
@@ -49,6 +58,50 @@ const personFromUser = (u: User): SearchPerson => ({
   meta: `${u.mutualFriends ?? 0} Mutual Friends`,
 });
 
+/** API rows: "N mutual" (H2) when there are mutual followers, else the follower count. */
+const personFromRemoteUser = (u: User): SearchPerson => ({
+  id: u.id,
+  name: u.displayName,
+  avatar: u.avatar,
+  kind: 'people',
+  meta: u.mutualFriends ? `${u.mutualFriends} mutual` : `${formatCompact(u.followers)} followers`,
+});
+
+/** Server search results accumulated page by page. */
+type Paged<T> = SearchPage<T> & { page: number };
+const appendPage = <T,>(prev: Paged<T> | null, next: SearchPage<T>, page: number): Paged<T> => ({
+  items: page === 1 || !prev ? next.items : [...prev.items, ...next.items.filter((x) => !prev.items.includes(x))],
+  hasMore: next.hasMore,
+  page,
+});
+
+/** Local calendar day of an ISO date as YYYY-MM-DD (GET /events `date`). */
+const localDay = (iso: string) => {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+/**
+ * API mode: Filter screen → GET /events query. Full slider ranges mean "no limit" and are not sent. The distance
+ * band is centred on the filter location (GPS / geocoded) or, with no location typed, on the user's location.
+ */
+function toFilterQuery(f: EventFilters, q: string, myCoords: { latitude: number; longitude: number } | null): EventFilterQuery {
+  const place = f.location.trim();
+  const centre = f.locationCoords ?? (place ? null : myCoords);
+  const limitedMax = f.distanceMax < FILTER_DISTANCE_MAX;
+  return {
+    q,
+    date: f.date ? localDay(f.date) : undefined,
+    priceMin: f.priceMin > 0 ? f.priceMin : undefined,
+    priceMax: f.priceMax < FILTER_PRICE_MAX ? f.priceMax : undefined,
+    origin: centre ? { lat: centre.latitude, lng: centre.longitude } : null,
+    // A chosen place with no distance limit still means "around there": the widest radius the server allows.
+    radiusKm: limitedMax ? f.distanceMax : f.locationCoords ? FILTER_DISTANCE_MAX : undefined,
+    radiusMinKm: f.distanceMin > 0 ? f.distanceMin : undefined,
+    city: place && !f.locationCoords ? place.split(',')[0]!.trim() : undefined,
+  };
+}
+
 const personFromOrg = (o: Organization): SearchPerson => ({
   id: o.id,
   name: o.name,
@@ -63,6 +116,7 @@ export function SearchScreen() {
   const events = useEventsStore((s) => s.events);
   const organizations = useEventsStore((s) => s.organizations);
   const recentSearches = useEventsStore((s) => s.recentSearches);
+  const recentPeople = useEventsStore((s) => s.recentPeople);
   const addRecentSearch = useEventsStore((s) => s.addRecentSearch);
   const filters = useEventsStore((s) => s.filters);
   const resetFilters = useEventsStore((s) => s.resetFilters);
@@ -81,8 +135,15 @@ export function SearchScreen() {
   const [applyFilters, setApplyFilters] = useState(fromFilter);
   const [searchFocused, setSearchFocused] = useState(false);
   /** API mode: ids / users returned by the server search for the current query (null until the first reply). */
-  const [remoteOrgIds, setRemoteOrgIds] = useState<string[] | null>(null);
-  const [remoteUsers, setRemoteUsers] = useState<User[] | null>(null);
+  const [remoteEvents, setRemoteEvents] = useState<Paged<string> | null>(null);
+  const [remoteOrgs, setRemoteOrgs] = useState<Paged<string> | null>(null);
+  const [remoteUsers, setRemoteUsers] = useState<Paged<User> | null>(null);
+  /** API mode "Filter Result": GET /events with the filter limits (null while loading). */
+  const [remoteFiltered, setRemoteFiltered] = useState<Paged<string> | null>(null);
+  const [filterError, setFilterError] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  /** Bumped per query / tab so a late page from an older search is dropped. */
+  const searchGen = useRef(0);
 
   // Re-sync when navigated to again with different params (tab screens stay mounted).
   useEffect(() => {
@@ -102,24 +163,65 @@ export function SearchScreen() {
   const showRecent = searchFocused && q.length === 0 && !applyFilters;
   const active: Quick = chip === '' ? 'Events' : chip;
 
-  // Server search for the fixed endpoints: organizations (q + paging), users (2+ chars) and Tonight (lat+lng together).
+  // Server search (H1): events (typed query), organizations, users (2+ chars) and Tonight (lat+lng together).
+  const fetchPage = useCallback(
+    async (page: number, gen: number) => {
+      const coords = myCoords ? { lat: myCoords.latitude, lng: myCoords.longitude } : null;
+      const current = () => gen === searchGen.current;
+      if (applyFilters && active === 'Events') {
+        if (page === 1) {
+          setRemoteFiltered(null);
+          setFilterError(false);
+        }
+        try {
+          const r = await filterEventsRemote(toFilterQuery(filters, q, myCoords), page);
+          if (current()) setRemoteFiltered((p) => appendPage(p, r, page));
+        } catch (e) {
+          if (current() && page === 1) setFilterError(true);
+          throw e;
+        }
+      } else if (active === 'Organizations') {
+        const r = await searchOrganizationsRemote(q, page);
+        if (current()) setRemoteOrgs((p) => appendPage(p, r, page));
+      } else if (active === 'Users') {
+        const r = await searchUsersPage(q, page);
+        if (current()) setRemoteUsers((p) => appendPage(p, r, page));
+      } else if (active === 'Tonight') {
+        await hydrateTonight(coords);
+      } else if (q) {
+        const r = await searchEventsRemote(q, page, coords);
+        if (current()) setRemoteEvents((p) => appendPage(p, r, page));
+      } else {
+        setRemoteEvents(null);
+      }
+    },
+    [q, active, myCoords, applyFilters, filters],
+  );
+
   useEffect(() => {
     if (!API_ENABLED) return;
-    let cancelled = false;
-    const t = setTimeout(() => {
-      if (active === 'Organizations') {
-        searchOrganizationsRemote(q).then((ids) => !cancelled && setRemoteOrgIds(ids), () => undefined);
-      } else if (active === 'Users') {
-        searchUsersRemote(q).then((list) => !cancelled && setRemoteUsers(list), () => undefined);
-      } else if (active === 'Tonight') {
-        void hydrateTonight(myCoords ? { lat: myCoords.latitude, lng: myCoords.longitude } : null).catch(() => undefined);
-      }
-    }, 300);
-    return () => {
-      cancelled = true;
-      clearTimeout(t);
-    };
-  }, [q, active, myCoords]);
+    const gen = ++searchGen.current;
+    const t = setTimeout(() => void fetchPage(1, gen).catch(() => undefined), 300);
+    return () => clearTimeout(t);
+  }, [fetchPage]);
+
+  const remotePage =
+    active === 'Organizations'
+      ? remoteOrgs
+      : active === 'Users'
+        ? remoteUsers
+        : active === 'Events' && applyFilters
+          ? remoteFiltered
+          : active === 'Events' && q
+            ? remoteEvents
+            : null;
+  const loadMore = () => {
+    if (!remotePage?.hasMore || loadingMore) return;
+    setLoadingMore(true);
+    fetchPage(remotePage.page + 1, searchGen.current)
+      .catch(() => undefined)
+      .finally(() => setLoadingMore(false));
+  };
 
   const orgName = (id: string) => organizations.find((o) => o.id === id)?.name;
 
@@ -129,7 +231,18 @@ export function SearchScreen() {
   const eventResults = useMemo<EventItem[]>(() => {
     const now = new Date();
     // Upcoming only — past events get their own section below a typed search.
-    let list = events.filter((e) => isEventUpcoming(e) && matchesEvent(e));
+    let list: EventItem[];
+    if (API_ENABLED && applyFilters && active === 'Events') {
+      // The server already applied every filter (price, date, distance, place).
+      const byId = new Map(events.map((e) => [e.id, e]));
+      return (remoteFiltered?.items ?? []).map((id) => byId.get(id)).filter((e): e is EventItem => !!e);
+    }
+    if (API_ENABLED && q && active === 'Events' && remoteEvents) {
+      const byId = new Map(events.map((e) => [e.id, e]));
+      list = remoteEvents.items.map((id) => byId.get(id)).filter((e): e is EventItem => !!e);
+    } else {
+      list = events.filter((e) => isEventUpcoming(e) && matchesEvent(e));
+    }
     if (active === 'Tonight') list = list.filter((e) => sameDay(e.startDate, now));
     if (applyFilters) {
       list = list.filter((e) => e.priceFrom >= filters.priceMin && e.priceFrom <= filters.priceMax);
@@ -151,7 +264,7 @@ export function SearchScreen() {
     }
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [events, organizations, q, active, applyFilters, filters, myCoords]);
+  }, [events, organizations, q, active, applyFilters, filters, myCoords, remoteEvents, remoteFiltered]);
 
   /** Completed events matching a typed query, listed separately from upcoming results. */
   const pastResults = useMemo<EventItem[]>(
@@ -161,17 +274,17 @@ export function SearchScreen() {
   );
 
   const orgResults = useMemo(() => {
-    if (API_ENABLED && remoteOrgIds) {
+    if (API_ENABLED && remoteOrgs) {
       const byId = new Map(organizations.map((o) => [o.id, o]));
-      return remoteOrgIds.map((id) => byId.get(id)).filter((o): o is Organization => !!o);
+      return remoteOrgs.items.map((id) => byId.get(id)).filter((o): o is Organization => !!o);
     }
     return organizations.filter((o) => matches(q, o.name, o.type, o.category, ...o.categories));
-  }, [organizations, q, remoteOrgIds]);
+  }, [organizations, q, remoteOrgs]);
 
   const userResults = useMemo<SearchPerson[]>(() => {
     if (API_ENABLED) {
       // Server search needs 2+ characters; until then show nobody rather than mock people.
-      return (remoteUsers ?? []).map((u) => ({ id: u.id, name: u.displayName, avatar: u.avatar, kind: 'people' as const, meta: `${formatCompact(u.followers)} followers` }));
+      return (remoteUsers?.items ?? []).map(personFromRemoteUser);
     }
     const people = USERS.filter((u) => u.kind !== 'promoter' && matches(q, u.displayName)).map(personFromUser);
     const promoters = organizations.filter((o) => matches(q, o.name)).map(personFromOrg);
@@ -186,13 +299,20 @@ export function SearchScreen() {
     return out;
   }, [q, organizations, remoteUsers]);
 
-  const recent = useMemo<SearchPerson[]>(() => recentSearches.map((id) => personFromUser(findUser(id))), [recentSearches]);
+  const recent = useMemo<SearchPerson[]>(
+    () =>
+      API_ENABLED
+        ? // Snapshots taken when the person was opened — never the mock directory.
+          recentPeople.map((p) => ({ id: p.id, name: p.name, avatar: p.avatar, kind: 'people' as const, meta: '' }))
+        : recentSearches.map((id) => personFromUser(findUser(id))),
+    [recentSearches, recentPeople],
+  );
 
   const viewProfile = (p: SearchPerson) => {
     haptic.light();
     if (p.kind === 'promoter') router.push(`/organization/${p.id}`);
     else {
-      addRecentSearch(p.id);
+      addRecentSearch(p.id, API_ENABLED ? { id: p.id, name: p.name, avatar: p.avatar } : undefined);
       router.push(`/user/${p.id}`);
     }
   };
@@ -204,14 +324,36 @@ export function SearchScreen() {
     setChip('Events');
   };
 
-  const filterSummary = [
-    filters.location.trim(),
-    filters.date ? new Date(filters.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : null,
-    `$${filters.priceMin}–$${filters.priceMax}`,
-    `${filters.distanceMin}–${filters.distanceMax} km`,
-  ]
+  const filterSummary = (
+    API_ENABLED
+      ? [
+          filters.location.trim(),
+          filters.date ? new Date(filters.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : null,
+          filters.priceMin > 0 || filters.priceMax < FILTER_PRICE_MAX
+            ? filters.priceMax < FILTER_PRICE_MAX
+              ? `$${filters.priceMin}–$${filters.priceMax}`
+              : `$${filters.priceMin}+`
+            : null,
+          filters.distanceMin > 0 || filters.distanceMax < FILTER_DISTANCE_MAX
+            ? filters.distanceMax < FILTER_DISTANCE_MAX
+              ? `${filters.distanceMin}–${filters.distanceMax} km`
+              : `${filters.distanceMin}+ km`
+            : null,
+        ]
+      : [
+          filters.location.trim(),
+          filters.date ? new Date(filters.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : null,
+          `$${filters.priceMin}–$${filters.priceMax}`,
+          `${filters.distanceMin}–${filters.distanceMax} km`,
+        ]
+  )
     .filter(Boolean)
-    .join(' · ');
+    .join(' · ') || 'Any location, date and price';
+
+  const more =
+    API_ENABLED && remotePage?.hasMore && (!applyFilters || active === 'Events') ? (
+      <Button title="Load more" variant="surface" size="md" loading={loadingMore} onPress={loadMore} style={styles.more} />
+    ) : null;
 
   const renderResults = () => {
     if (active === 'Organizations') {
@@ -238,6 +380,22 @@ export function SearchScreen() {
         ))}
       </>
     ) : null;
+    if (API_ENABLED && applyFilters && active === 'Events' && !remoteFiltered) {
+      return filterError ? (
+        <View>
+          <EmptyState icon="cloud-offline-outline" title="Couldn't load events" message="Check your connection and try again." />
+          <Button
+            title="Try Again"
+            variant="white"
+            fullWidth={false}
+            onPress={() => void fetchPage(1, ++searchGen.current).catch(() => undefined)}
+            style={styles.retry}
+          />
+        </View>
+      ) : (
+        <ActivityIndicator color={colors.primary} style={styles.loading} />
+      );
+    }
     if (eventResults.length)
       return (
         <>
@@ -275,7 +433,7 @@ export function SearchScreen() {
         <View style={styles.topBar}>
           <HomeHeaderBar
             caption="You location"
-            location={locationLabel}
+            location={locationText(locationLabel)}
             onLocationPress={() => setLocationOpen(true)}
             left={
               <HeaderGlassButton dark onPress={openDrawer} accessibilityLabel="Open menu">
@@ -341,6 +499,7 @@ export function SearchScreen() {
             </View>
           )}
           {renderResults()}
+          {more}
         </>
       )}
       <LocationSheet visible={locationOpen} onClose={() => setLocationOpen(false)} />
@@ -355,5 +514,8 @@ const styles = StyleSheet.create({
   quickLabel: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 22 },
   tabs: { paddingBottom: 20 },
   flex: { flex: 1 },
+  more: { marginTop: 8, marginBottom: 16 },
+  loading: { marginTop: 48 },
+  retry: { alignSelf: 'center' },
   filterBar: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4, marginBottom: 16 },
 });

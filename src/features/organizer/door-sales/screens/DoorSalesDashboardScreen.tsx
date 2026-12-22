@@ -1,12 +1,13 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { API_ENABLED, errorMessage } from '@/api';
-import { salesSummary, type SalesSummaryDto } from '@/api/ext/organizerBusiness';
+import { doorSalesHistory, salesSummary, type DoorSaleRow, type SalesSummaryDto } from '@/api/ext/organizerBusiness';
 import { AppText, Button, Header, Screen } from '@/components/ui';
 import { useEvent } from '@/hooks/useEvent';
+import { formatCurrency, formatShortDate, formatTime, pluralize } from '@/lib/format';
 import { useTicketsStore } from '@/store';
 import { colors, radius } from '@/theme';
 
@@ -21,16 +22,39 @@ export function DoorSalesDashboardScreen() {
   // API mode: GET /events/:id/sales-summary (online / door cash + card / RSVP / complimentary / total).
   const [summary, setSummary] = useState<SalesSummaryDto | null>(null);
   const [summaryError, setSummaryError] = useState<string>();
-  useEffect(() => {
-    if (!API_ENABLED || !id) return;
-    salesSummary(id).then(setSummary, (e) => setSummaryError(errorMessage(e, 'Could not load sales')));
-  }, [id]);
+  // X5: past door sales, newest first; "Load more" fetches the next page.
+  const [history, setHistory] = useState<{ rows: DoorSaleRow[]; page: number; hasMore: boolean } | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string>();
+
+  const loadHistory = useCallback(
+    async (page: number) => {
+      if (!id) return;
+      setHistoryLoading(true);
+      try {
+        const res = await doorSalesHistory(id, page);
+        setHistory((h) => ({ rows: page === 1 ? res.rows : [...(h?.rows ?? []), ...res.rows], page, hasMore: res.hasMore }));
+        setHistoryError(undefined);
+      } catch (e) {
+        setHistoryError(errorMessage(e, 'Could not load door sales'));
+      } finally {
+        setHistoryLoading(false);
+      }
+    },
+    [id],
+  );
+
+  // Refresh on focus so a sale made on Sell Ticket shows up when coming back.
+  useFocusEffect(
+    useCallback(() => {
+      if (!API_ENABLED || !id) return;
+      salesSummary(id).then(setSummary, (e) => setSummaryError(errorMessage(e, 'Could not load sales')));
+      void loadHistory(1);
+    }, [id, loadHistory]),
+  );
 
   const stats = useMemo(() => {
-    if (summary) {
-      const door = summary.door.tickets ?? (summary.door.cash?.tickets ?? 0) + (summary.door.card?.tickets ?? 0);
-      return { total: summary.total.tickets, door, online: summary.online.tickets };
-    }
+    if (summary) return { total: summary.total.tickets, door: summary.door.total.tickets, online: summary.online.tickets };
     const total = event?.ticketTypes.reduce((n, t) => n + t.sold, 0) ?? 0;
     const door = soldTickets.filter((t) => t.eventId === id && t.doorSale).reduce((n, t) => n + t.qty, 0);
     return { total, door, online: Math.max(0, total - door) };
@@ -72,6 +96,33 @@ export function DoorSalesDashboardScreen() {
           onPress={() => router.push(`/organizer/event/${event.id}/ticket-validity`)}
         />
       </View>
+
+      {API_ENABLED ? (
+        <>
+          <AppText variant="label" style={styles.historyLabel}>
+            Recent door sales
+          </AppText>
+          {history?.rows.map((r) => <DoorSaleItem key={r.id} sale={r} />)}
+          {history && !history.rows.length ? (
+            <AppText variant="caption" secondary>
+              No door sales yet.
+            </AppText>
+          ) : null}
+          {historyError ? (
+            <AppText variant="caption" secondary>
+              {historyError}
+            </AppText>
+          ) : null}
+          {historyLoading && !history ? (
+            <AppText variant="caption" secondary>
+              Loading door sales…
+            </AppText>
+          ) : null}
+          {history?.hasMore ? (
+            <Button title="Load more" variant="surface" loading={historyLoading} onPress={() => loadHistory(history.page + 1)} style={styles.more} />
+          ) : null}
+        </>
+      ) : null}
     </Screen>
   );
 }
@@ -90,6 +141,32 @@ function Tile({ icon, value, label }: { icon: React.ReactNode; value: number; la
   );
 }
 
+function DoorSaleItem({ sale }: { sale: DoorSaleRow }) {
+  const when = `${formatShortDate(sale.createdAt)} · ${formatTime(sale.createdAt)}`;
+  return (
+    <View style={styles.sale}>
+      <View style={styles.saleIcon}>
+        <MaterialCommunityIcons name={sale.tender === 'cash' ? 'cash' : 'credit-card-outline'} size={20} color={colors.primary} />
+      </View>
+      <View style={styles.saleText}>
+        <AppText variant="title" numberOfLines={1}>
+          {sale.holderName || `Order ${sale.orderNumber}`}
+        </AppText>
+        <AppText variant="caption" secondary numberOfLines={1}>
+          {pluralize(sale.ticketCount, 'ticket')} · {sale.tender === 'cash' ? 'Cash' : 'Card'}
+          {sale.operatorName ? ` · by ${sale.operatorName}` : ''}
+        </AppText>
+      </View>
+      <View style={styles.saleRight}>
+        <AppText variant="h3">{formatCurrency(sale.amount, { decimals: 2 })}</AppText>
+        <AppText variant="caption" secondary>
+          {when}
+        </AppText>
+      </View>
+    </View>
+  );
+}
+
 export default DoorSalesDashboardScreen;
 
 const styles = StyleSheet.create({
@@ -98,4 +175,10 @@ const styles = StyleSheet.create({
   tile: { flex: 1, backgroundColor: colors.surface, borderRadius: radius.lg, paddingVertical: 14, paddingHorizontal: 6, alignItems: 'center', gap: 6, minHeight: 113 },
   off: { marginTop: 16 },
   actions: { gap: 16, marginTop: 42 },
+  historyLabel: { marginTop: 28, marginBottom: 6 },
+  sale: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
+  saleIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  saleText: { flex: 1, gap: 2 },
+  saleRight: { alignItems: 'flex-end', gap: 2 },
+  more: { marginTop: 8 },
 });

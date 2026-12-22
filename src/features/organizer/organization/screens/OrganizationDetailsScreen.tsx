@@ -6,6 +6,7 @@ import { Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { API_ENABLED, errorMessage, mapOrganization, organizationsApi, toDollars, type OrganizationDto } from '@/api';
+import { memberRole } from '@/api/ext/organizerBusiness';
 import { AppText, BrandIcon, Button, ConfirmDialog, EmptyState, Header, Icon, IconButton, Screen, StatCard, useToast } from '@/components/ui';
 import { useOrganization } from '@/hooks/useEvent';
 import { formatCompact } from '@/lib/format';
@@ -76,7 +77,7 @@ export function OrganizationDetailsScreen() {
   const earnings = remote?.stats?.revenue != null ? toDollars(remote.stats.revenue) : orgEvents.reduce((n, e) => n + (e.stats?.revenue ?? 0), 0);
   const eventCount = remote?.stats?.events ?? orgEvents.length;
   // API: only owners / event managers manage the team; door managers see a read-only page.
-  const canManage = !API_ENABLED || (remote ? remote.myRole === 'owner' || remote.myRole === 'event_manager' : org.ownerId === 'me');
+  const canManage = !API_ENABLED || (remote ? memberRole(remote) === 'owner' || memberRole(remote) === 'event_manager' : org.ownerId === 'me');
   const fallback = (v: string) => (API_ENABLED ? '0' : v);
   const socials = SOCIALS.filter((s) => org.socials[s.key]);
   const pendingDelete = team.find((m) => m.id === deleteId);
@@ -180,7 +181,7 @@ export function OrganizationDetailsScreen() {
             />
           </View>
 
-          {API_ENABLED ? <VerificationCard orgId={org.id} canEdit={remote?.myRole === 'owner'} /> : null}
+          {API_ENABLED ? <VerificationCard orgId={org.id} canEdit={!!remote && memberRole(remote) === 'owner'} /> : null}
 
           {socials.length ? (
             <>

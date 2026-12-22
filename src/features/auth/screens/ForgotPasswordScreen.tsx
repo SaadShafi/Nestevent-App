@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet } from 'react-native';
 
-import { API_ENABLED, authApi, errorMessage } from '@/api';
+import { API_ENABLED, authApi, CLIENT_VALIDATION, serverFieldErrors } from '@/api';
 import { AppText, Button, Header, PhoneInput, Screen } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
 import { isPhone, required } from '@/lib/validation';
@@ -15,11 +15,13 @@ export function ForgotPasswordScreen() {
   const [busy, setBusy] = useState(false);
 
   const submit = async () => {
-    const message = !required(phone)
-      ? 'Phone number is required'
-      : !isPhone(phone)
-        ? 'Enter a valid phone number'
-        : undefined;
+    const message = !CLIENT_VALIDATION
+      ? undefined
+      : !required(phone)
+        ? 'Phone number is required'
+        : !isPhone(phone)
+          ? 'Enter a valid phone number'
+          : undefined;
     if (message) {
       setError(message);
       haptic.error();
@@ -33,7 +35,8 @@ export function ForgotPasswordScreen() {
         await authApi.forgotPassword({ phone: `${countryCode}${phone.replace(/\D/g, '')}` });
       } catch (e) {
         setBusy(false);
-        setError(errorMessage(e, 'Could not send the code'));
+        const { fields, other } = serverFieldErrors(e, {}, 'Could not send the code', ['phone'] as const);
+        setError(fields.phone ?? other);
         haptic.error();
         return;
       }

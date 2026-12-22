@@ -2,14 +2,14 @@ import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { API_ENABLED } from '@/api/config';
-import { errorMessage } from '@/api/errors';
-import { eventStatus, isRemote } from '@/api/ext/organizerEvents';
+import { API_ENABLED, CLIENT_VALIDATION } from '@/api/config';
+import { errorMessage, isApiError } from '@/api/errors';
+import { eventStatus, isRemote, publishErrorMessage, saveDraftRemote } from '@/api/ext/organizerEvents';
 import { toDollars } from '@/api/mappers';
 import { cancelBoostRemote, createBoostRemote, publishableKey } from '@/api/ext/organizerBusiness';
 import { marketingApi } from '@/api/services/organizations';
 import { collectPayment } from '@/lib/payments';
-import { AppText, Button, Header, Icon, Input, Screen, Select, useToast } from '@/components/ui';
+import { AppText, Button, DateTimeField, Header, Icon, Input, Screen, Select, useToast } from '@/components/ui';
 import { formatCurrency } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { TAX_RATE, useEventsStore, useOrganizerStore } from '@/store';
@@ -21,6 +21,14 @@ import { WizardHeading } from '../../shared/WizardHeading';
 import { useBusy } from '../useBusy';
 
 const DURATIONS = ['1 Day', '3 Days', '7 Days', '14 Days'].map((d) => ({ value: d, label: d }));
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Default scheduled start: tomorrow, on the hour. */
+const defaultScheduledStart = () => {
+  const d = new Date(Date.now() + DAY_MS);
+  d.setMinutes(0, 0, 0);
+  return d;
+};
+
 const STARTS = [
   { value: 'Immediately', label: 'Immediately' },
   { value: 'Schedule', label: 'Schedule' },
@@ -42,15 +50,39 @@ export function BoostStepScreen() {
   const [funding, setFunding] = useState<'wallet' | 'card'>('wallet');
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [budgetError, setBudgetError] = useState<string | undefined>();
+  // R8 (API mode): when "Schedule" is picked, the organizer chooses the boost start (date + time).
+  const [startAt, setStartAt] = useState<Date>(defaultScheduledStart);
+  const [startError, setStartError] = useState<string | undefined>();
+  const eventStart = useEventsStore((s) => s.events.find((e) => e.id === draft.id)?.startDate);
+  const changeStartDate = (d: Date) => {
+    const next = new Date(startAt);
+    next.setFullYear(d.getFullYear(), d.getMonth(), d.getDate());
+    setStartAt(next);
+    setStartError(undefined);
+  };
+  const changeStartTime = (d: Date) => {
+    const next = new Date(startAt);
+    next.setHours(d.getHours(), d.getMinutes(), 0, 0);
+    setStartAt(next);
+    setStartError(undefined);
+  };
+  /** Mirrors the server checks (INVALID_START / BOOST_DOES_NOT_FIT) so the organizer sees them before paying. */
+  const validateStart = () => {
+    const days = parseInt(duration, 10) || 1;
+    const from = start === 'Schedule' ? startAt.getTime() : Date.now();
+    if (start === 'Schedule' && from <= Date.now()) return 'Pick a start time in the future';
+    const evStart = eventStart ? new Date(eventStart).getTime() : NaN;
+    if (Number.isFinite(evStart) && from + days * DAY_MS > evStart) return 'The boost must end before the event starts — pick an earlier start or a shorter duration';
+    return undefined;
+  };
 
   const payment = PLATFORM_PAYMENT_METHODS.find((m) => m.id === paymentId) ?? PLATFORM_PAYMENT_METHODS[0];
   const [paying, run] = useBusy();
-  const remote = isRemote(draft.id);
 
   // API mode: boosts are fixed packages priced by duration (GET /boosts/quote), not a free budget.
   const [quote, setQuote] = useState<number | null>(null);
   useEffect(() => {
-    if (!remote) return;
+    if (!API_ENABLED) return;
     let alive = true;
     marketingApi
       .boostQuote(parseInt(duration, 10) || 1)
@@ -59,25 +91,25 @@ export function BoostStepScreen() {
     return () => {
       alive = false;
     };
-  }, [remote, duration]);
+  }, [duration]);
 
   const totals = useMemo(() => {
-    const amount = quote ?? parseMoney(budget);
+    // API mode: only the server's package price (never the placeholder budget).
+    const amount = API_ENABLED ? (quote ?? 0) : parseMoney(budget);
     const days = parseInt(duration, 10) || 1;
     const tax = +(amount * TAX_RATE).toFixed(2);
     return { amount, days, tax, total: +(amount + tax).toFixed(2) };
   }, [budget, duration, quote]);
 
-  const payRemote = async () => {
-    if (!draft.id) return;
+  const payRemote = async (eventId: string) => {
     try {
       // Every boost waits for admin review (ADM-10).
       const boost = await createBoostRemote({
-        eventId: draft.id,
+        eventId,
         durationDays: parseInt(duration, 10) || 1,
         funding,
         startMode: start === 'Schedule' ? 'scheduled' : 'immediately',
-        startAt: start === 'Schedule' ? new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() : undefined,
+        startAt: start === 'Schedule' ? startAt.toISOString() : undefined,
       });
       if (funding === 'card') {
         const key = await publishableKey();
@@ -97,13 +129,40 @@ export function BoostStepScreen() {
       finishWizard();
     } catch (e) {
       haptic.error();
-      toast(errorMessage(e), 'error');
+      // Server-side validation of the start (INVALID_START / BOOST_DOES_NOT_FIT) shows under the start field.
+      if (isApiError(e) && ['INVALID_START', 'BOOST_DOES_NOT_FIT', 'VALIDATION_ERROR'].includes(e.code)) setStartError(errorMessage(e));
+      else toast(errorMessage(e), 'error');
     }
   };
 
   const pay = () => {
-    if (remote) {
-      void run(payRemote);
+    if (API_ENABLED) {
+      // Never "schedule" a boost locally in API mode: the boost needs the event's server id, so save the draft first.
+      const invalidStart = CLIENT_VALIDATION ? validateStart() : undefined;
+      setStartError(invalidStart);
+      if (invalidStart) {
+        haptic.error();
+        return;
+      }
+      void run(async () => {
+        let eventId = draft.id;
+        if (!isRemote(eventId)) {
+          try {
+            await saveDraftRemote();
+          } catch (e) {
+            haptic.error();
+            toast(publishErrorMessage(e), 'error');
+            return;
+          }
+          eventId = useOrganizerStore.getState().draft.id;
+          if (!isRemote(eventId)) {
+            haptic.error();
+            toast('Save your event before boosting it', 'error');
+            return;
+          }
+        }
+        await payRemote(eventId);
+      });
       return;
     }
     const budgetText = budget.trim().replace(/^\$/, '');
@@ -136,7 +195,7 @@ export function BoostStepScreen() {
 
   /** The event is already saved by Review; clear the draft and show "Event Submitted". */
   const finishWizard = () => {
-    const inReview = API_ENABLED && eventStatus(draft.id) === 'pending_review';
+    const inReview = API_ENABLED && eventStatus(useOrganizerStore.getState().draft.id) === 'pending_review';
     useOrganizerStore.getState().resetDraft();
     router.replace({ pathname: '/organizer/create-event/submitted', params: inReview ? { mode: 'review' } : {} });
   };
@@ -155,7 +214,7 @@ export function BoostStepScreen() {
       <WizardHeading title="Boost Event" subtitle="Paid event boosting." />
 
       <Select label="Boost Duration" options={DURATIONS} value={duration} onChange={setDuration} sheetTitle="Boost Duration" />
-      {remote ? null : (
+      {API_ENABLED ? null : (
       <Input
         label="Budget"
         placeholder="$150"
@@ -168,7 +227,34 @@ export function BoostStepScreen() {
         error={budgetError}
       />
       )}
-      <Select label="Start" options={STARTS} value={start} onChange={setStart} sheetTitle="Start" />
+      <Select
+        label="Start"
+        options={STARTS}
+        value={start}
+        onChange={(v) => {
+          setStart(v);
+          setStartError(undefined);
+        }}
+        sheetTitle="Start"
+      />
+      {API_ENABLED && start === 'Schedule' ? (
+        <View style={styles.row}>
+          <DateTimeField
+            label="Start date"
+            mode="date"
+            value={startAt}
+            onChange={changeStartDate}
+            minimumDate={new Date()}
+            containerStyle={styles.flex}
+          />
+          <DateTimeField label="Start time" mode="time" value={startAt} onChange={changeStartTime} containerStyle={styles.flex} />
+        </View>
+      ) : null}
+      {API_ENABLED && startError ? (
+        <AppText variant="caption" color={colors.danger} style={styles.startError}>
+          {startError}
+        </AppText>
+      ) : null}
 
       <View style={styles.summary}>
         <AppText variant="h3" style={styles.summaryTitle}>
@@ -181,7 +267,7 @@ export function BoostStepScreen() {
         <SummaryRow label="Total Payment" value={formatCurrency(totals.total, { decimals: 2 })} bold />
       </View>
 
-      {remote ? (
+      {API_ENABLED ? (
         <Select
           label="Pay with"
           options={[
@@ -231,6 +317,8 @@ export default BoostStepScreen;
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   footer: { flexDirection: 'row', gap: 12 },
+  row: { flexDirection: 'row', gap: 12 },
+  startError: { marginTop: -8, marginBottom: 12 },
   summary: {
     backgroundColor: colors.bgElevated,
     borderTopLeftRadius: radius.xl,

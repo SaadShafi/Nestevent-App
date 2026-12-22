@@ -3,7 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
-import { API_ENABLED } from '@/api/config';
+import { API_ENABLED, CLIENT_VALIDATION } from '@/api/config';
 import { draftCategory, eventCategoryOptions, setDraftCategory } from '@/api/ext/organizerEvents';
 import { pickImages, UploadDropzone } from '@/components/PhotoPicker';
 import { AppText, Button, DateTimeField, Header, Icon, Input, Screen, Select, useToast } from '@/components/ui';
@@ -115,7 +115,10 @@ export function EventDetailsFormScreen() {
   };
 
   const next = () => {
-    const e = validate();
+    // API mode: the server validates the event (VALIDATION_ERROR under the fields, EVENT_INCOMPLETE on publish);
+    // only the organization is checked here because the draft is created under it.
+    const e: Errors = CLIENT_VALIDATION ? validate() : {};
+    if (!CLIENT_VALIDATION && !draft.organizationId) e.org = orgOptions.length ? 'Select an organization' : 'Create an organization first';
     setErrors(e);
     if (Object.keys(e).length) {
       haptic.error();
@@ -124,10 +127,17 @@ export function EventDetailsFormScreen() {
     }
     if (API_ENABLED && category) setDraftCategory(draft.id, category);
     // API mode: creates the server draft (POST /events) or saves the edits (PATCH) before moving on.
-    void saveThen(() => {
-      if (returnTo === '1') router.back();
-      else router.push('/organizer/create-event/flyer');
-    });
+    void saveThen(
+      () => {
+        if (returnTo === '1') router.back();
+        else router.push('/organizer/create-event/flyer');
+      },
+      {
+        onFieldErrors: (f) => setErrors(f as Errors),
+        fieldMap: { title: 'name', startAt: 'startDate', endAt: 'endDate', venueName: 'venue', location: 'location', 'location.address': 'location', 'location.city': 'location', organizationId: 'org' },
+        fields: ['name', 'org', 'description', 'startDate', 'endDate', 'startTime', 'endTime', 'category', 'venue', 'location'],
+      },
+    );
   };
 
   return (

@@ -24,16 +24,16 @@ Every API path is gated by `API_ENABLED`; mock mode behaves as before. `tsc` is 
 
 | # | Item | Notes |
 |---|---|---|
-| R1 | 🟠 Saved posts screen | The hook (`useSavedPosts`) exists; there is no route / entry point. |
+| R1 | ✅ Saved posts screen | `/profile/saved` (Settings → Saved Posts). |
 | R2 | 🟠 Email / phone change in Edit Profile | Needs a code-confirmation step (`/users/me/email` → `/confirm`, `/users/me/phone` → `/confirm`). Other fields save. |
-| R3 | 🟡 Cover photo picker in Edit Profile | Upload helper is ready. |
-| R4 | 🟡 Delete comment; report a comment or an event | Store actions and the report sheet support them; no button yet. |
-| R5 | 🟡 Organization reviews screen | `loadOrganizationReviews` is ready. |
-| R6 | 🟡 Hidden ticket types with an access code in the Cart | Still mock-only (`X-Ticket-Access-Code`). |
-| R7 | 🟡 Wizard: edits to a live event are sent immediately | Not held until "Save changes". |
-| R8 | 🟡 Wizard boost "Schedule" | Starts 24 h later; no date picker. |
+| R3 | ✅ Cover photo picker in Edit Profile | Uploaded on save (purpose `cover`) → PATCH /users/me `cover`. |
+| R4 | ✅ Delete comment; report a comment or an event | "…" / long-press on comments; "Report this event" at the bottom of event details. |
+| R5 | ✅ Organization reviews screen | `/organization/[id]/reviews`, opened from the rating on the organization page. |
+| R6 | ✅ Hidden ticket types with an access code in the Cart | "Have an access code?" in the Cart; code kept for the session and sent on event fetch / quote / order / RSVP. |
+| R7 | 🟡 Wizard: edits to a live event | Event fields are now held until "Save changes"; ticket setup (types, groups, rules, fees, questions) still syncs per edit (needs immediate server validation). |
+| R8 | ✅ Wizard boost "Schedule" | Date + time picker; validated against the event start. |
 | R9 | 🟡 Team invite from a notification | Needs the invite token in the push `data` (backend O4 / C6). |
-| R10 | 🟡 Wallet "Pending" tab | Doesn't list marketing deposits (Transactions does). |
+| R10 | ✅ Wallet "Pending" tab | Lists marketing deposits like Transactions History. |
 | R11 | 🟡 Features waiting on backend fields | Post as organization, RSVP spots left, per-ticket waitlist / approval / absorb fees / popular / sold-out flags, anonymous reviews, "Joined events" on profiles, printed door tickets, boost reach stats — see BACKEND_GAPS Part 2. |
 
 ## 3. Testing not done yet

@@ -11,11 +11,8 @@ const AUDIENCES = [
   { value: 'Past attendees', label: 'Past attendees' },
   { value: 'Both', label: 'Both' },
 ];
-const CONSENT = [
-  { value: 'Consented contacts only', label: 'Consented contacts only' },
-  // The API always sends to consented contacts only (MKT-05).
-  ...(API_ENABLED ? [] : [{ value: 'All contacts', label: 'All contacts', description: 'Not recommended — may violate messaging rules' }]),
-];
+// X4: campaigns only ever go to consented contacts (there is no "All contacts").
+const CONSENT = [{ value: 'Consented contacts only', label: 'Consented contacts only' }];
 const ALL_EVENTS = '__all';
 const AUDIENCE_KEY: Record<string, 'current' | 'past' | 'both'> = { 'Current attendees': 'current', 'Past attendees': 'past', Both: 'both' };
 

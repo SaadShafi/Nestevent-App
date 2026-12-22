@@ -1,8 +1,9 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { errorMessage } from '@/api';
+import { myTeamInvitesRemote } from '@/api/ext/organizerBusiness';
 import { EventCard } from '@/components/EventCard';
 import { AppText, Button, ConfirmDialog, EmptyState, Icon, Screen, SegmentTabs, useToast } from '@/components/ui';
 import type { EventItem } from '@/data/types';
@@ -10,7 +11,7 @@ import { useMyEvents, useMyOrganizations } from '@/features/organizer/hooks';
 import { isEventPast } from '@/lib/eventStatus';
 import { haptic } from '@/lib/haptics';
 import { useOrganizerStore } from '@/store';
-import { colors, layout } from '@/theme';
+import { colors, layout, radius } from '@/theme';
 
 import { AnalyticsTab } from '../components/AnalyticsTab';
 import { DoorManagerEvents } from '../../door-manager/components/DoorManagerEvents';
@@ -18,6 +19,7 @@ import { DashboardHeader } from '../components/DashboardHeader';
 import { MarketingHubTab } from '../components/MarketingHubTab';
 import { CreateOrganizationTile, OrganizationTile } from '../components/OrganizationTile';
 import { TeamCard } from '../components/TeamCard';
+import { useRemoteSync } from '../../marketing/useRemoteList';
 import { teamWrites, useRemoteTeam } from '../../organization/useRemoteTeam';
 import { useRemoteDashboard } from '../useRemoteDashboard';
 
@@ -49,6 +51,18 @@ export function OrganizerHomeScreen() {
   // API mode: dashboard totals + Door Manager roles on every focus; the team list on focus too.
   const dashboard = useRemoteDashboard(true);
   const remoteTeam = useRemoteTeam();
+  // O4: pending invitations to join other teams (API mode).
+  const invites = useRemoteSync(myTeamInvitesRemote, [], 'Could not load invitations');
+  const inviteCount = invites.result?.length ?? 0;
+  const inviteBanner = inviteCount ? (
+    <Pressable onPress={() => router.push('/organizer/team/invitation')} style={({ pressed }) => [styles.invites, pressed && styles.pressed]} accessibilityRole="button">
+      <Icon name="mail-unread-outline" size={20} color={colors.primary} />
+      <AppText variant="label" style={styles.flex}>
+        {inviteCount === 1 ? 'You have a team invitation' : `You have ${inviteCount} team invitations`}
+      </AppText>
+      <Icon name="chevron-forward" size={18} color={colors.text} />
+    </Pressable>
+  ) : null;
 
   useEffect(() => {
     if (isTab(params.tab)) setTab(params.tab);
@@ -71,6 +85,7 @@ export function OrganizerHomeScreen() {
     return (
       <Screen padded={false} withTabBar scroll edges={[]} header={<DashboardHeader />}>
         <View style={styles.body}>
+          {inviteBanner}
           <DoorManagerEvents />
         </View>
       </Screen>
@@ -83,6 +98,7 @@ export function OrganizerHomeScreen() {
       <SegmentTabs variant="orange" scrollable items={TABS} value={tab} onChange={setTab} style={styles.tabs} />
 
       <View style={styles.body}>
+        {inviteBanner}
         {dashboard.error && tab === 'events' ? (
           <AppText variant="caption" secondary style={styles.sectionTitle}>
             {dashboard.error}
@@ -188,4 +204,7 @@ const styles = StyleSheet.create({
   body: { paddingHorizontal: layout.screenPadding },
   addTeam: { marginTop: 4 },
   sectionTitle: { marginTop: 8, marginBottom: 12 },
+  flex: { flex: 1 },
+  pressed: { opacity: 0.85 },
+  invites: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.surface, borderRadius: radius.lg, padding: 14, marginBottom: 14 },
 });

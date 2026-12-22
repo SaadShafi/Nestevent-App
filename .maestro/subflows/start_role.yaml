@@ -3,14 +3,22 @@ appId: com.nestevent.app
 ---
 - launchApp:
     clearState: true
+# The simulator has no Apple Account: iOS may show "Sign in to your Apple Account" at any time. Dismiss it.
+- tapOn:
+    text: "Close"
+    optional: true
 - extendedWaitUntil:
     visible: "Select Your Role"
     timeout: 60000
-- tapOn: ${ROLE}
+# The simulator has no Apple Account: iOS may show "Sign in to your Apple Account" at any time. Dismiss it.
+- tapOn:
+    text: "Close"
+    optional: true
+- tapOn: ".*${ROLE}.*"
 - swipe:
-    start: 14%, 93%
-    end: 94%, 93%
+    start: 12%, 89%
+    end: 94%, 89%
     duration: 900
 - extendedWaitUntil:
-    visible: "Continue with Apple"
+    visible: ".*Continue with Apple"
     timeout: 15000

@@ -1,9 +1,13 @@
+import { File, Paths } from 'expo-file-system';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import * as Sharing from 'expo-sharing';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, Share, StyleSheet, View } from 'react-native';
 
+import { errorMessage } from '@/api';
+import { analyticsCsvRemote, lastDays } from '@/api/ext/organizerBusiness';
 import { DonutChart, LineChart } from '@/components/charts';
-import { AppText, BottomSheet, Button, Card, EmptyState, Header, Icon, Screen, Select, StatCard } from '@/components/ui';
+import { AppText, BottomSheet, Button, Card, EmptyState, Header, Icon, IconButton, Screen, Select, StatCard, useToast } from '@/components/ui';
 import { EventCard } from '@/components/EventCard';
 import { useEvent } from '@/hooks/useEvent';
 import { formatCurrency } from '@/lib/format';
@@ -11,7 +15,7 @@ import { colors, radius } from '@/theme';
 
 import { StatIcon } from '../../components/StatsRow';
 import { formatMonthRange, formatNumber } from '../../utils';
-import { useRemoteAnalytics } from '../useRemoteAnalytics';
+import { formatChange, useRemoteAnalytics } from '../useRemoteAnalytics';
 
 const SLICE_COLORS = [colors.primaryLight, colors.chart2, colors.chart3, colors.chart1];
 const shortDay = (date: string) => {
@@ -40,8 +44,10 @@ const RANGES = [
 /** Full analytics for one event: KPIs, sales line chart, ticket-type donut and summary. */
 export function EventAnalyticsScreen() {
   const router = useRouter();
+  const toast = useToast();
   const { eventId } = useLocalSearchParams<{ eventId: string }>();
   const event = useEvent(eventId);
+  const [exporting, setExporting] = useState(false);
   const [order, setOrder] = useState<Order>('order');
   const [rangeKey, setRangeKey] = useState('30');
   const [rangeOpen, setRangeOpen] = useState(false);
@@ -74,6 +80,8 @@ export function EventAnalyticsScreen() {
       ? `${((stats.ticketsSold / stats.pageVisits) * 100).toFixed(1)}%`
       : '0%';
 
+  // API mode never falls back to the demo split / curve / growth below — no data means loading, error or empty states.
+  const demo = !remote.enabled;
   const general = Math.round(stats.revenue * 0.65);
   const vip = Math.round(stats.revenue * 0.2);
   const early = stats.revenue - general - vip;
@@ -85,7 +93,9 @@ export function EventAnalyticsScreen() {
         color: SLICE_COLORS[i % SLICE_COLORS.length]!,
         amountLabel: formatCurrency(t.revenue),
       }))
-    : [
+    : !demo
+      ? []
+      : [
         { label: 'General', value: 65, color: colors.primaryLight, amountLabel: formatCurrency(general) },
         { label: 'VIP', value: 20, color: colors.chart2, amountLabel: formatCurrency(vip) },
         { label: 'Early Birds', value: 15, color: colors.chart3, amountLabel: formatCurrency(early) },
@@ -96,7 +106,9 @@ export function EventAnalyticsScreen() {
   const points = r?.series ?? [];
   const series = r
     ? points.map((p) => (order === 'revenue' ? p.revenue : order === 'tickets' ? (p.tickets ?? 0) : (p.orders ?? 0)))
-    : SALES_SHAPE.map((share) => Math.round(seriesTotal * share));
+    : demo
+      ? SALES_SHAPE.map((share) => Math.round(seriesTotal * share))
+      : [];
   const seriesLabels = r
     ? [0, 1, 2, 3].map((i) => points[Math.round((i * (points.length - 1)) / 3)]).filter(Boolean).map((p) => shortDay(p!.date))
     : SALES_LABELS;
@@ -104,15 +116,36 @@ export function EventAnalyticsScreen() {
   const lowValue = order === 'revenue' ? formatCurrency(series[lowIndex] ?? 0) : formatNumber(series[lowIndex] ?? 0);
   const metricLabel = order === 'revenue' ? 'revenue' : order === 'tickets' ? 'ticket sales' : 'orders';
   const lowWhen = r ? (points[lowIndex] ? shortDay(points[lowIndex]!.date) : '') : MONTHS[lowIndex];
-  // API: second half of the range vs the first half.
-  const half = Math.floor(series.length / 2);
-  const before = series.slice(0, half).reduce((n, v) => n + v, 0);
-  const after = series.slice(half).reduce((n, v) => n + v, 0);
-  const growth = r ? (before > 0 ? Math.round(((after - before) / before) * 100) : null) : 30;
+  // X6: change vs the previous period of the same length (null when that period had nothing).
+  const growth = r ? (order === 'revenue' ? r.change.revenue : order === 'tickets' ? r.change.tickets : r.change.orders) : demo ? 30 : null;
+
+  const exportCsv = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const csv = await analyticsCsvRemote(lastDays(range.days), event.id);
+      const file = new File(Paths.cache, `analytics-${event.id}-${range.days}d.csv`);
+      file.create({ overwrite: true });
+      file.write(csv);
+      if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(file.uri, { mimeType: 'text/csv', UTI: 'public.comma-separated-values-text', dialogTitle: 'Export analytics' });
+      else await Share.share({ title: 'Analytics export', message: csv });
+    } catch (e) {
+      toast(errorMessage(e, 'Could not export analytics'), 'error');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <Screen scroll>
-      <Header title="Event Analytics" />
+      <Header
+        title="Event Analytics"
+        right={
+          remote.enabled ? (
+            <IconButton name="download-outline" onPress={exportCsv} accessibilityLabel="Export analytics as CSV" />
+          ) : undefined
+        }
+      />
       <EventCard event={event} height={320} favoritable={false} onPress={() => router.push(`/organizer/event/${event.id}`)} />
 
       <Pressable onPress={() => setRangeOpen(true)} style={({ pressed }) => [styles.rangePill, pressed && styles.pressed]}>
@@ -120,9 +153,17 @@ export function EventAnalyticsScreen() {
         <Icon name="calendar-outline" size={18} color={colors.text} />
       </Pressable>
 
-      {remote.enabled && (remote.error || (remote.loading && !r)) ? (
+      {remote.enabled && !r ? (
+        remote.loading ? (
+          <ActivityIndicator color={colors.primary} style={styles.loader} />
+        ) : (
+          <EmptyState icon="cloud-offline-outline" title="Couldn't load analytics" message={remote.error ?? 'Analytics are not available for this event yet.'} />
+        )
+      ) : (
+      <>
+      {remote.enabled && remote.error ? (
         <AppText variant="caption" secondary style={styles.cardCaption}>
-          {remote.error ?? 'Loading analytics…'}
+          {remote.error}
         </AppText>
       ) : null}
 
@@ -178,11 +219,11 @@ export function EventAnalyticsScreen() {
         {growth != null ? (
           <View style={styles.growth}>
             <AppText variant="h1" color={colors.primary}>
-              {Math.abs(growth)}%
+              {r ? formatChange(growth) : `${growth}%`}
             </AppText>
             <AppText variant="caption" secondary style={styles.flex}>
               {r
-                ? `Your ${metricLabel} ${growth >= 0 ? 'grew' : 'dropped'} ${Math.abs(growth)}% in the second half of this period`
+                ? `Your ${metricLabel} ${growth > 0 ? 'grew' : growth < 0 ? 'dropped' : 'held steady'} vs the previous ${range.days} days`
                 : 'Your sales performance is 30% better compare to last month'}
             </AppText>
           </View>
@@ -212,6 +253,8 @@ export function EventAnalyticsScreen() {
         <SummaryRow label="Total Page Visits" value={formatNumber(stats.pageVisits)} />
         <SummaryRow label="Conversions Rate ( Tickets sold/ Visits )" value={conversion} />
       </Card>
+      </>
+      )}
 
       <BottomSheet visible={rangeOpen} onClose={() => setRangeOpen(false)} title="Date range">
         {RANGES.map((r) => (
@@ -267,4 +310,5 @@ const styles = StyleSheet.create({
   rangeRow: { flexDirection: 'row', alignItems: 'center', padding: 16, borderRadius: 16, marginBottom: 8, backgroundColor: colors.surface },
   rangeRowActive: { borderWidth: 1.5, borderColor: colors.primary },
   done: { marginTop: 8 },
+  loader: { marginVertical: 48 },
 });

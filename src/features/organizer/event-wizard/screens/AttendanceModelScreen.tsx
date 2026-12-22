@@ -7,7 +7,8 @@ import { colors } from '@/theme';
 import { WizardHeading } from '../../shared/WizardHeading';
 import { useDraftSave } from '../useDraftSave';
 
-const LOREM = 'It is a long established fact that a reader will be distracted by the readable';
+const TICKETED_DESC = 'Sell paid or free tickets. Guests get a QR ticket that you scan at the door.';
+const RSVP_DESC = 'Guests reserve a free spot. You approve and track the guest list.';
 
 /** Attendance Model — Ticketed vs RSVP. */
 export function AttendanceModelScreen() {
@@ -26,14 +27,14 @@ export function AttendanceModelScreen() {
       <WizardHeading title="Attendance Model" subtitle="Choose Ticketed or RSVP" />
       <OptionCard
         title="Ticketed Event"
-        description={LOREM}
+        description={TICKETED_DESC}
         icon={<MCIcon name="ticket-confirmation" size={34} color={colors.primary} />}
         selected={attendance === 'ticketed'}
         onPress={() => setDraft({ attendance: 'ticketed' })}
       />
       <OptionCard
         title="RSVP Event"
-        description={LOREM}
+        description={RSVP_DESC}
         icon={<MCIcon name="calendar-heart" size={34} color={colors.primary} />}
         selected={attendance === 'rsvp'}
         onPress={() => setDraft({ attendance: 'rsvp' })}

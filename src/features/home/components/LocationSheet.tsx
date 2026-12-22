@@ -1,11 +1,14 @@
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
+import { API_ENABLED } from '@/api/config';
 import { AppText, BottomSheet, Icon, useToast } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
 import { isLocationError, locate, openLocationSettings } from '@/lib/location';
 import { useAuthStore } from '@/store';
 import { colors, radius } from '@/theme';
+
+import { CitySearch } from './CitySearch';
 
 const CITIES = [
   'Indio, California, USA',
@@ -57,10 +60,20 @@ export function LocationSheet({ visible, onClose }: Props) {
         </View>
         <Icon name="chevron-forward" size={18} color={colors.textMuted} />
       </Pressable>
-      <AppText variant="caption" muted style={styles.label}>
-        Popular cities
-      </AppText>
-      {CITIES.map((city) => {
+      {API_ENABLED ? (
+        // API mode: a real place (geocoded → coords for distance search), saved to the profile by setLocation.
+        <CitySearch
+          onPick={(label, coords) => {
+            setLocation(label, coords);
+            onClose();
+          }}
+        />
+      ) : (
+        <AppText variant="caption" muted style={styles.label}>
+          Popular cities
+        </AppText>
+      )}
+      {(API_ENABLED ? [] : CITIES).map((city) => {
         const active = city === current;
         return (
           <Pressable

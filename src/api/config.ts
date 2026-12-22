@@ -1,4 +1,5 @@
 import Constants from 'expo-constants';
+import * as Device from 'expo-device';
 import { Platform } from 'react-native';
 
 /**
@@ -22,6 +23,14 @@ export const API_ENABLED = RAW_URL.length > 0;
 
 export const CLIENT_PLATFORM: 'ios' | 'android' | 'web' = Platform.OS === 'ios' ? 'ios' : Platform.OS === 'android' ? 'android' : 'web';
 export const CLIENT_VERSION = Constants.expoConfig?.version ?? '1.0.0';
+/** X16: sent as `X-Device-Name` so Settings → Sessions can say "iPhone 17 Pro" instead of a user agent. */
+export const DEVICE_NAME = (Device.deviceName || Device.modelName || (Platform.OS === 'ios' ? 'iPhone' : 'Android phone')).slice(0, 80);
 
 /** Request timeout. The backend targets < 1 s (FS §5.1); give slow mobile networks room. */
 export const REQUEST_TIMEOUT_MS = 20_000;
+
+/**
+ * Form validation lives on the server in API mode: forms are sent as typed and the API's VALIDATION_ERROR messages
+ * are shown under the fields (`serverFieldErrors`). Mock mode has no server, so the app checks the forms itself.
+ */
+export const CLIENT_VALIDATION = !API_ENABLED;

@@ -30,9 +30,10 @@ import { TrackingLinkActions, useCopyTrackingLink } from '../components/Tracking
 import { TrackingLinkCard } from '../components/TrackingLinkCard';
 import { useRemoteSync } from '../useRemoteList';
 
-type Sort = 'recent' | 'clicks' | 'sales' | 'revenue';
+type Sort = 'recent' | 'activity' | 'clicks' | 'sales' | 'revenue';
 const SORTS: { key: Sort; label: string }[] = [
   { key: 'recent', label: 'Recent' },
+  { key: 'activity', label: 'Last activity' },
   { key: 'clicks', label: 'Most clicks' },
   { key: 'sales', label: 'Most sales' },
   { key: 'revenue', label: 'Most revenue' },
@@ -85,6 +86,8 @@ function EventTrackingLinks({ eventId }: { eventId: string }) {
       if (sort === 'clicks') return b.clicks - a.clicks;
       if (sort === 'sales') return b.sales - a.sales;
       if (sort === 'revenue') return b.revenue - a.revenue;
+      // P5: links with no click or order yet go last.
+      if (sort === 'activity') return (b.lastActivityAt ? Date.parse(b.lastActivityAt) : 0) - (a.lastActivityAt ? Date.parse(a.lastActivityAt) : 0);
       return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     });
   }, [links, query, sort, range]);

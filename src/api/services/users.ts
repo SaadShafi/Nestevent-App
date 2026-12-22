@@ -1,5 +1,5 @@
 import { api, type Query } from '../client';
-import type { DeletionDto, DisplayNameCheckDto, MeDto, PublicUserDto } from '../types';
+import type { DeletionDto, DisplayNameCheckDto, MeDto, MyTeamInviteDto, PublicUserDto, Schema } from '../types';
 
 export const usersApi = {
   me: () => api.get<MeDto>('/users/me'),
@@ -29,6 +29,13 @@ export const usersApi = {
   get: (id: string) => api.get<PublicUserDto>(`/users/${id}`),
   /** `q` needs 2+ characters (400 QUERY_TOO_SHORT); combinable with `page`/`limit`. */
   search: (q: string, page = 1, limit = 20) => api.page<PublicUserDto>('/users/search', { q, page, limit }),
+  /** S5: events a user attends. 403 ATTENDANCE_HIDDEN / PRIVATE_ACCOUNT when hidden. */
+  events: (id: string, scope: 'upcoming' | 'past' = 'upcoming', page = 1, limit = 20) =>
+    api.page<Schema<'UserEventCardDto'>>(`/users/${id}/events`, { scope, page, limit }),
+  /** O4: pending team invitations for the signed-in user (push `team_invite` carries `inviteId`). */
+  teamInvites: () => api.get<MyTeamInviteDto[]>('/users/me/team-invites'),
+  acceptTeamInvite: (inviteId: string) => api.post<Schema<'AcceptTeamInviteResultDto'>>(`/team-invites/${inviteId}/accept`),
+  declineTeamInvite: (inviteId: string) => api.post<Schema<'DeclineTeamInviteResultDto'>>(`/team-invites/${inviteId}/decline`),
   block: (id: string) => api.post(`/users/${id}/block`),
   unblock: (id: string) => api.delete(`/users/${id}/block`),
 };

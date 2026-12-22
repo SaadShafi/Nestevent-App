@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText, Icon, IconButton } from '@/components/ui';
 import type { OrgTrackingLink } from '@/api/ext/organizerBusiness';
 import type { TrackingLink } from '@/data/types';
-import { formatCurrency } from '@/lib/format';
+import { formatCurrency, timeAgo } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { colors, radius } from '@/theme';
 
@@ -46,6 +46,7 @@ export function TrackingLinkCard({ link, onCopy, onMore, onPress, onRename }: Pr
           <AppText variant="caption" secondary>
             {TRACKING_SOURCES[link.source].group}
             {(link as OrgTrackingLink).active === false ? ' · Inactive' : ''}
+            {link.lastActivityAt ? ` · Active ${timeAgo(link.lastActivityAt)}` : ''}
           </AppText>
           <View style={styles.urlRow}>
             <AppText variant="caption" secondary numberOfLines={1} style={styles.shrink}>

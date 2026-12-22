@@ -8,7 +8,8 @@ import { WAVE_H, WaveEdge } from '@/components/WaveEdge';
 import { colors, layout } from '@/theme';
 
 type Props = {
-  cover: string;
+  /** Missing / empty → a plain gradient (API mode never shows a stock photo). */
+  cover?: string;
   height?: number;
   /** Controls laid over the cover, pinned to the safe-area top (hamburger / back / bell). */
   overlay?: ReactNode;
@@ -26,7 +27,11 @@ export function ProfileHero({ cover, height = 250, overlay, children, wave }: Pr
   return (
     <View>
       <View style={{ height }}>
-        <Image source={{ uri: cover }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} cachePolicy="memory-disk" />
+        {cover ? (
+          <Image source={{ uri: cover }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} cachePolicy="memory-disk" />
+        ) : (
+          <LinearGradient colors={[colors.primarySoft, colors.surface]} style={StyleSheet.absoluteFill} />
+        )}
         <LinearGradient colors={['rgba(0,0,0,0.45)', 'transparent']} style={styles.topShade} />
         {overlay ? <View style={[styles.overlay, { top: insets.top + 8 }]}>{overlay}</View> : null}
       </View>

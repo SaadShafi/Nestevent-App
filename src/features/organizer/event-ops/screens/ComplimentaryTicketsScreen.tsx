@@ -5,6 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import { API_ENABLED } from '@/api/config';
 import { errorMessage } from '@/api/errors';
 import { isRemote, loadHostEvent, sendComplimentaryRemote } from '@/api/ext/organizerEvents';
+import { hostOrdersApi } from '@/api/services/orders';
 import { searchUsersRemote } from '@/api/sync';
 import { AppText, Avatar, Button, EmptyState, Header, Screen, SearchBar, useToast } from '@/components/ui';
 import { USERS } from '@/data/mock';
@@ -29,8 +30,9 @@ export function ComplimentaryTicketsScreen() {
   const [query, setQuery] = useState('');
   const [recipient, setRecipient] = useState<User | null>(null);
 
+  // Mock mode only: API mode never reads the local sold-ticket pool (see `serverSentIds`).
   const sentTo = useMemo(
-    () => new Set(soldTickets.filter((t) => t.eventId === id && t.complimentary).map((t) => t.holderName)),
+    () => (API_ENABLED ? new Set<string>() : new Set(soldTickets.filter((t) => t.eventId === id && t.complimentary).map((t) => t.holderName))),
     [soldTickets, id],
   );
 
@@ -41,6 +43,21 @@ export function ComplimentaryTicketsScreen() {
   useEffect(() => {
     if (isRemote(id)) loadHostEvent(id).catch(() => undefined);
   }, [id]);
+  // API mode: guests who already received complimentary tickets for this event
+  // (GET /organizations/:orgId/orders?eventId=&source=complimentary — the order's userId is the recipient).
+  const [serverSentIds, setServerSentIds] = useState<Set<string>>(() => new Set());
+  const orgId = event?.organizationId;
+  useEffect(() => {
+    if (!isRemote(id) || !orgId) return;
+    let alive = true;
+    hostOrdersApi
+      .list(orgId, { eventId: id, source: 'complimentary', limit: 100 })
+      .then((r) => alive && setServerSentIds(new Set(r.data.flatMap((o) => [o.userId, o.buyer?.id].filter((v): v is string => !!v)))))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [id, orgId]);
   useEffect(() => {
     if (!API_ENABLED) return;
     const q = query.trim();
@@ -82,7 +99,7 @@ export function ComplimentaryTicketsScreen() {
         <EmptyState icon="people-outline" title="No guests found" message="Try a different name, phone number or email." />
       ) : (
         guests.map((u) => {
-          const sent = API_ENABLED ? sentIds.includes(u.id) : sentTo.has(u.displayName);
+          const sent = API_ENABLED ? sentIds.includes(u.id) || serverSentIds.has(u.id) : sentTo.has(u.displayName);
           return (
             <View key={u.id} style={styles.row}>
               <Avatar uri={u.avatar} size={48} />

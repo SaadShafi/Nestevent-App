@@ -1,19 +1,15 @@
 import { create } from 'zustand';
 
-/** Organization types / categories the organizer typed in themselves; remembered for the session. */
+/** Organization categories the organizer typed in themselves; remembered for the session (O3: no custom types). */
 type CustomOptionsState = {
-  types: string[];
   categories: string[];
-  addType: (t: string) => void;
   addCategory: (c: string) => void;
 };
 
 const append = (list: string[], v: string) => (list.some((x) => x.toLowerCase() === v.toLowerCase()) ? list : [...list, v]);
 
 export const useOrgCustomOptions = create<CustomOptionsState>()((set) => ({
-  types: [],
   categories: [],
-  addType: (t) => set((s) => ({ types: append(s.types, t) })),
   addCategory: (c) => set((s) => ({ categories: append(s.categories, c) })),
 }));
 

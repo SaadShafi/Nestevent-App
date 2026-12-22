@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 
-import { errorMessage } from '@/api';
+import { errorMessage, CLIENT_VALIDATION } from '@/api';
 import { AppText, BottomSheet, Button, Input, Select, useToast } from '@/components/ui';
 import { formatCurrency } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
@@ -49,9 +49,11 @@ export function WithdrawSheet({ visible, onClose, remote }: Props) {
   const submit = async () => {
     const value = parseMoney(amount);
     const next: typeof errors = {};
-    if (value <= 0) next.amount = 'Enter an amount to withdraw';
-    else if (value > limit) next.amount = `Amount exceeds your balance of ${formatCurrency(limit, { decimals: 2 })}`;
-    else if (remote && value < remote.min) next.amount = `Minimum withdrawal is ${formatCurrency(remote.min, { decimals: 2 })}`;
+    // API mode: the withdrawal call checks the amount (minimum, balance) and its message shows under the field.
+    if (CLIENT_VALIDATION) {
+      if (value <= 0) next.amount = 'Enter an amount to withdraw';
+      else if (value > limit) next.amount = `Amount exceeds your balance of ${formatCurrency(limit, { decimals: 2 })}`;
+    }
     if (!remote && !bankId) next.bank = 'Select a bank account';
     setErrors(next);
     if (Object.keys(next).length) {

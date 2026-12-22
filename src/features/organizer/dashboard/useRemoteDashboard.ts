@@ -3,9 +3,10 @@ import { useCallback } from 'react';
 import { create } from 'zustand';
 
 import { API_ENABLED, errorMessage, primaryOrganization } from '@/api';
-import { dashboardRemote, syncDoorAccess, type DashboardDto } from '@/api/ext/organizerBusiness';
+import { dashboardRemote, syncDoorAccess } from '@/api/ext/organizerBusiness';
+import type { OrganizationDashboardDto } from '@/api/types';
 
-type DashboardState = { data: DashboardDto | null; loading: boolean; error?: string };
+type DashboardState = { data: OrganizationDashboardDto | null; loading: boolean; error?: string };
 /** Shared by the header tiles and the Home tabs so one focus = one request. */
 const useDashboardStore = create<DashboardState>()(() => ({ data: null, loading: false }));
 

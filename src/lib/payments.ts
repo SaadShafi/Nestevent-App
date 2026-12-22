@@ -37,7 +37,16 @@ function stripeModule(): StripeModule {
  * Shows the PaymentSheet for a PaymentIntent. Resolves `'paid'` once the card was confirmed (the order is
  * still `pending` until the webhook arrives — poll it), or `'cancelled'` if the user closed the sheet.
  */
-export async function collectPayment(opts: { clientSecret: string; publishableKey: string; label?: string; email?: string; name?: string }): Promise<PaymentOutcome> {
+export async function collectPayment(opts: {
+  clientSecret: string;
+  publishableKey: string;
+  label?: string;
+  email?: string;
+  name?: string;
+  /** K1: Stripe customer + ephemeral key from the order / deposit → PaymentSheet lists saved cards and offers "save card". */
+  customer?: string | null;
+  ephemeralKey?: string | null;
+}): Promise<PaymentOutcome> {
   const Stripe = stripeModule();
   if (initializedKey !== opts.publishableKey) {
     await Stripe.initStripe({ publishableKey: opts.publishableKey, merchantIdentifier: MERCHANT_ID || undefined, urlScheme: 'nesteventapp' });
@@ -49,6 +58,7 @@ export async function collectPayment(opts: { clientSecret: string; publishableKe
     merchantDisplayName: 'Nest',
     returnURL: 'nesteventapp://stripe-redirect',
     defaultBillingDetails: { email: opts.email, name: opts.name },
+    ...(opts.customer && opts.ephemeralKey ? { customerId: opts.customer, customerEphemeralKeySecret: opts.ephemeralKey } : {}),
     applePay: Platform.OS === 'ios' && MERCHANT_ID ? { merchantCountryCode: 'US' } : undefined,
     googlePay: Platform.OS === 'android' ? { merchantCountryCode: 'US', testEnv: testMode, currencyCode: 'USD' } : undefined,
     style: 'alwaysDark',

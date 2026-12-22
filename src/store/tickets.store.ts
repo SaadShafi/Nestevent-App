@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
+import { API_ENABLED } from '@/api/config';
 import { ORDERS, ORGANIZER_TICKETS, TICKETS } from '@/data/mock';
 import type { Order, RsvpEntry, Ticket } from '@/data/types';
 import { zustandStorage } from '@/lib/storage';
@@ -26,7 +27,6 @@ type TicketsState = {
     fees?: number;
     answers?: Order['answers'];
     termsAccepted?: boolean;
-    needsApproval?: boolean;
   }) => Order;
   scanTicket: (qrValue: string) => { ok: boolean; ticket?: Ticket; reason?: string };
   markScanned: (ticketId: string) => void;
@@ -56,11 +56,13 @@ type TicketsState = {
 export const useTicketsStore = create<TicketsState>()(
   persist(
     (set, get) => ({
-      myTickets: TICKETS,
-      orders: ORDERS,
-      soldTickets: ORGANIZER_TICKETS,
+      // API mode: GET /tickets/me + /orders/me fill these (hydrateMyTickets) — never seed mock ones.
+      myTickets: API_ENABLED ? [] : TICKETS,
+      orders: API_ENABLED ? [] : ORDERS,
+      // API mode: organizer screens load sold tickets from the server — never seed mock ones.
+      soldTickets: API_ENABLED ? [] : ORGANIZER_TICKETS,
 
-      purchase: ({ eventId, lines, holderName, holderAvatar, total, tax, subtotal, fees, answers, termsAccepted, needsApproval }) => {
+      purchase: ({ eventId, lines, holderName, holderAvatar, total, tax, subtotal, fees, answers, termsAccepted }) => {
         const orderId = uid('o');
         const now = new Date().toISOString();
         const tickets: Ticket[] = lines.map((l) => {
@@ -93,7 +95,6 @@ export const useTicketsStore = create<TicketsState>()(
           fees,
           answers,
           termsAccepted,
-          needsApproval,
           createdAt: now,
           status: 'paid',
           ticketIds: tickets.map((t) => t.id),

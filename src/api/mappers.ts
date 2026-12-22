@@ -45,6 +45,8 @@ export function mapUser(u: PublicUserDto | MeDto): User {
     following: u.stats?.following ?? 0,
     socials: { instagram: u.socials?.instagram, x: u.socials?.x, youtube: u.socials?.youtube, snapchat: u.socials?.snapchat },
     interests: u.interests ?? [],
+    mutualFriends: (u as PublicUserDto).mutualFollowers,
+    shareUrl: (u as PublicUserDto).shareUrl ?? undefined,
   };
 }
 
@@ -69,7 +71,9 @@ export function mapOrganization(o: OrganizationDto): Organization {
     city: o.location?.city,
     location: o.location?.address,
     zipcode: o.location?.zipcode,
-    ownerId: o.myRole === 'owner' ? 'me' : ownId(o.ownerId),
+    ownerId: o.myRole === 'owner' || o.myMembership?.role === 'owner' ? 'me' : ownId(o.ownerId),
+    shareUrl: o.shareUrl ?? undefined,
+    myMembership: o.myMembership ?? undefined,
   };
 }
 
@@ -149,7 +153,8 @@ export function mapEvent(e: EventDto): EventItem {
     coords: { latitude: e.location?.lat ?? 0, longitude: e.location?.lng ?? 0 },
     priceFrom: toDollars(e.priceFrom ?? (priced.length ? Math.min(...priced) : 0)),
     attendees: e.stats?.attendees ?? e.stats?.ticketsSold ?? 0,
-    attendeeAvatars: e.stats?.attendeeAvatars ?? [],
+    // C2: up to 3 `{id, name, avatar}` objects — the cards render the avatar URIs.
+    attendeeAvatars: (e.stats?.attendeeAvatars ?? []).map((a) => (typeof a === 'string' ? a : a.avatar ?? '')).filter(Boolean),
     ticketTypes: types.map(mapTicketType),
     ticketGroups: e.ticketGroups?.map((g) => ({ id: g.id, name: g.name, description: g.description, visible: g.visibility !== 'hidden', ticketTypeIds: g.ticketTypeIds })),
     doorSales: e.doorSales ? { enabled: e.doorSales.enabled, ticketTypeIds: e.doorSales.ticketTypeIds, payment: e.doorSales.tender, issuance: 'qr' } : undefined,
@@ -182,7 +187,20 @@ export function mapEvent(e: EventDto): EventItem {
       termsOfService: e.terms?.body ?? '',
     },
     boosted: e.boosted,
-    stats: e.stats ? { revenue: toDollars(e.stats.revenue), ticketsSold: e.stats.ticketsSold ?? 0, pageVisits: e.stats.pageViews ?? (e.stats.views as number | undefined) ?? 0 } : undefined,
+    stats: e.stats ? { revenue: toDollars(e.stats.revenue), ticketsSold: e.stats.ticketsSold ?? 0, pageVisits: e.stats.views ?? 0 } : undefined,
+    shareUrl: e.shareUrl ?? undefined,
+    guestListRemaining: e.guestList?.remaining,
+    waitlistEnabled: e.waitlistEnabled,
+    viewer: e.viewer
+      ? {
+          favorited: !!e.viewer.favorited,
+          hasTicket: !!e.viewer.hasTicket,
+          invited: !!e.viewer.invited,
+          rsvpOrderId: e.viewer.rsvpOrderId,
+          orderIds: e.viewer.orderIds ?? [],
+          waitlist: e.viewer.waitlist ?? undefined,
+        }
+      : undefined,
   };
 }
 
@@ -215,7 +233,7 @@ export function mapOrder(o: OrderDto, ticketIds: string[] = []): Order {
     statusLabel: ORDER_STATUS[o.status]?.label,
     source: o.source,
     refundReason: o.refund?.reason,
-    refundDetails: (o.refund?.note as string | undefined) ?? o.refund?.details,
+    refundDetails: o.refund?.note,
     refundRequestedAt: o.refund?.requestedAt,
     termsAccepted: !!o.terms?.acceptedAt,
     ticketIds,
@@ -238,4 +256,12 @@ export function mapTicket(t: TicketDto): Ticket {
     purchasedAt: t.createdAt,
     complimentary: t.complimentary,
   };
+}
+
+/**
+ * Host / door ticket lists (GET /events/:id/tickets, scan results). `holderName` is the name printed on the ticket
+ * (door / transferred tickets); `holder` is the owning account (name fallback + avatar).
+ */
+export function mapHostTicket(t: TicketDto): Ticket {
+  return { ...mapTicket(t), holderName: t.holderName || t.holder?.name || 'Guest', holderAvatar: t.holder?.avatar };
 }

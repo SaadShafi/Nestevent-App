@@ -5,14 +5,17 @@ import { StyleSheet, TextInput, View } from 'react-native';
 import { LocationPicker } from '@/components/LocationPicker';
 import { ProfilePhotoPicker } from '@/components/PhotoPicker';
 import { SocialLinksEditor, type Socials } from '@/components/SocialLinksEditor';
-import { AppText, Button, Header, Input, Screen } from '@/components/ui';
+import { API_ENABLED, CLIENT_VALIDATION, serverFieldErrors } from '@/api';
+import { AppText, Button, Header, Input, Screen, useToast } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
 import { required } from '@/lib/validation';
-import { useAuthStore } from '@/store';
+import { saveProfileRemote, useAuthStore } from '@/store';
 
 export function ProfileSetupScreen() {
   const router = useRouter();
   const { user, updateUser, setLocation } = useAuthStore();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
 
   const [avatar, setAvatar] = useState<string | null>(null);
   const [displayName, setDisplayName] = useState(user.displayName ?? '');
@@ -29,14 +32,13 @@ export function ProfileSetupScreen() {
   const cityRef = useRef<TextInput>(null);
   const zipRef = useRef<TextInput>(null);
 
-  const save = () => {
-    if (!required(displayName)) {
+  const save = async () => {
+    if (CLIENT_VALIDATION && !required(displayName)) {
       setErrors({ displayName: 'Display name is required' });
       haptic.error();
       return;
     }
-    haptic.success();
-    updateUser({
+    const data = {
       displayName: displayName.trim(),
       bio: bio.trim(),
       socials,
@@ -45,7 +47,24 @@ export function ProfileSetupScreen() {
       location: location.trim(),
       zipcode: zipcode.trim() || undefined,
       ...(avatar ? { avatar } : {}),
-    });
+    };
+    if (API_ENABLED) {
+      // Server-side validation: PATCH /users/me first, show its messages, keep the user on this screen.
+      setBusy(true);
+      try {
+        await saveProfileRemote(data);
+      } catch (e) {
+        haptic.error();
+        const { fields: f, other } = serverFieldErrors(e, {}, 'Could not save your profile', ['displayName'] as const);
+        setErrors(f);
+        if (other) toast(other, 'error');
+        return;
+      } finally {
+        setBusy(false);
+      }
+      useAuthStore.setState((st) => ({ user: { ...st.user, ...data } }));
+    } else updateUser(data);
+    haptic.success();
     if (location.trim()) setLocation(location.trim(), coords);
     router.push('/(auth)/permissions');
   };
@@ -55,7 +74,7 @@ export function ProfileSetupScreen() {
       scroll
       keyboard
       edges={['top', 'bottom']}
-      footer={<Button variant="white" title="Save & Continue" onPress={save} />}>
+      footer={<Button variant="white" title="Save & Continue" loading={busy} onPress={() => void save()} />}>
       <Header />
       <AppText variant="display" numberOfLines={1} adjustsFontSizeToFit style={styles.title}>
         Profile Setup

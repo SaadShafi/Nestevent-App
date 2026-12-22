@@ -2,6 +2,11 @@
  * DTOs of "Nest Event API (v1)" (Postman collection). Money is integer cents (USD), dates are ISO-8601 UTC,
  * ids are 24-char hex. Fields marked optional are optional in the API examples.
  */
+import type { components } from './openapi';
+
+/** Exact server schema by name (generated from Swagger — `npm run api:types`). */
+export type Schema<K extends keyof components['schemas']> = components['schemas'][K];
+
 export type Id = string;
 export type Cents = number;
 export type Iso = string;
@@ -26,7 +31,11 @@ export type PublicUserDto = {
   verified?: boolean;
   stats?: { posts: number; followers: number; following: number };
   privateAccount?: boolean;
-  relationship?: { following?: boolean; followedBy?: boolean; requested?: boolean; blocked?: boolean };
+  relationship?: { following?: boolean; followedBy?: boolean; requested?: boolean; blocked?: boolean; blockedByMe?: boolean; blockedBy?: boolean };
+  /** H2: followers of this user that the viewer also follows. */
+  mutualFollowers?: number;
+  /** E5: `null` when the server has no public web origin — hide Share then. */
+  shareUrl?: string | null;
   createdAt?: Iso;
 };
 
@@ -73,7 +82,7 @@ export type RegisterInput = {
 export type CodeSentDto = { ok: boolean; channel: 'email' | 'sms'; codeLength: number; expiresInSeconds: number; cooldownSeconds: number; devCode?: string };
 export type TermsStatusDto = { currentVersion: number | null; acceptedVersion: number | null; acceptanceRequired: boolean; acceptedAt?: Iso };
 export type DeletionDto = { status: string; requestedAt?: Iso; scheduledFor?: Iso; blockers?: string[]; graceDays?: number };
-export type SessionDto = { id: Id; createdAt: Iso; lastUsedAt: Iso; userAgent?: string; ip?: string; deviceId?: string; expiresAt: Iso; current: boolean; scope: 'user' | 'admin' };
+export type SessionDto = { id: Id; createdAt: Iso; lastUsedAt?: Iso; userAgent?: string; ip?: string; deviceId?: string; deviceName?: string; expiresAt: Iso; current: boolean; scope: 'user' | 'admin' };
 export type DisplayNameCheckDto = { name: string; available: boolean; suggestions: string[] };
 
 // ---------- Taxonomy / content / meta ----------
@@ -96,7 +105,8 @@ export type ContractDto = {
   currency: 'USD';
   enums?: Record<string, string[]>;
   /** Display text for codes: show the label, fall back to the raw code only for unknown values. */
-  labels?: { deletionBlockers?: Record<string, string>; walletTransactionTypes?: Record<string, string> };
+  labels?: { deletionBlockers?: Record<string, string>; walletTransactionTypes?: Record<string, string>; refundReasons?: Record<string, string> } & Record<string, Record<string, string> | undefined>;
+  share?: { origin: string | null; routes: Record<string, string> };
 };
 
 // ---------- Organizations ----------
@@ -122,13 +132,19 @@ export type OrganizationDto = {
   verified: boolean;
   inReview?: boolean;
   verificationStatus: VerificationStatus;
-  stats?: { followers?: number; events?: number; ticketsSold?: number; revenue?: Cents };
+  /** `revenue` only for Owner / Event Managers. */
+  stats?: { followers?: number; events?: number; ticketsSold?: number; attendees?: number; revenue?: Cents };
+  /** `null` until the first review. */
   rating?: { avg: number; count: number } | null;
   stripe?: { connected?: boolean; chargesEnabled?: boolean; payoutsEnabled?: boolean };
   myRole?: OrgRole | null;
+  /** O5: the viewer's membership (only on GET /organizations/me and for members). */
+  myMembership?: MyMembershipDto | null;
   following?: boolean;
+  shareUrl?: string | null;
   createdAt: Iso;
 };
+export type MyMembershipDto = { role: OrgRole; eventIds: Id[]; canSellAtDoor: boolean };
 export type OrganizationInput = Partial<Pick<OrganizationDto, 'name' | 'type' | 'categories' | 'genres' | 'description' | 'logo' | 'cover' | 'email' | 'phone' | 'socials' | 'location'>>;
 
 // ---------- Events ----------
@@ -156,6 +172,10 @@ export type TicketTypeDto = {
   requiresAccessCode?: boolean;
   transferable?: boolean;
   onSale: boolean;
+  /** K3: default true. When off, joining the waitlist returns 409 WAITLIST_DISABLED. */
+  waitlistEnabled?: boolean;
+  /** X8: returned to organization members only. */
+  accessCode?: string | null;
   status: 'available' | 'sold_out' | 'locked' | 'not_on_sale' | 'ended' | string;
   lockReason?: string | null;
   groupId?: Id | null;
@@ -205,6 +225,9 @@ export type EventDto = {
     eligibility: 'complete_public_profile' | 'public_profile' | 'anyone' | (string & {});
     contactCapture?: string;
     marketingConsent?: string;
+    /** E1 (detail only): `remaining: 0` = Full. */
+    registered?: number | null;
+    remaining?: number | null;
   };
   ticketTypes: TicketTypeDto[];
   ticketGroups?: TicketGroupDto[];
@@ -228,8 +251,12 @@ export type EventDto = {
   status: EventStatusDto;
   publishedAt?: Iso | null;
   boosted?: boolean;
-  stats?: { attendees?: number; ticketsSold?: number; revenue?: Cents; pageViews?: number; attendeeAvatars?: string[] } & Record<string, unknown>;
-  viewer?: { favorite?: boolean; hasTicket?: boolean; rsvped?: boolean; role?: OrgRole | null } & Record<string, unknown>;
+  /** C2: the counter is `views` (not `pageViews`); `attendeeAvatars` = up to 3 `{id, name, avatar}`. */
+  stats?: Partial<Schema<'EventStatsDto'>>;
+  /** E3 */
+  viewer?: Partial<Schema<'EventViewerDto'>> & { role?: OrgRole | null };
+  waitlistEnabled?: boolean;
+  shareUrl?: string | null;
   version: number;
   createdAt: Iso;
   updatedAt: Iso;
@@ -257,6 +284,10 @@ export type EventListQuery = {
   weekend?: boolean;
   featured?: boolean;
   sort?: 'soon' | 'popular' | 'newest' | 'price_asc' | 'price_desc' | 'featured';
+  /** H3: needs lat/lng (LOCATION_REQUIRED) and must be below radiusKm (INVALID_DISTANCE_RANGE). */
+  radiusMinKm?: number;
+  /** E4: `past` with organizationId lists an organization's public past events. */
+  scope?: 'upcoming' | 'past';
 };
 export type FeePreviewDto = {
   current: 'buyer' | 'organizer';
@@ -308,7 +339,8 @@ export type OrderDto = Omit<QuoteDto, 'quantity' | 'requiresPayment' | 'termsVer
   confirmationMessage?: string;
   terms?: { version?: number; acceptedAt?: Iso };
   status: OrderStatusDto;
-  refund?: { reason?: string; details?: string; requestedAt?: Iso; decidedAt?: Iso; escalated?: boolean } & Record<string, unknown>;
+  /** T4: the buyer's free text is `note` (not `details`). */
+  refund?: Partial<Schema<'OrderRefundInfoDto'>> | null;
   answers?: { questionId: Id; question: string; type: string; text?: string; values?: string[]; hasFile?: boolean; fileName?: string }[];
   trackingRef?: string;
   ticketCount: number;
@@ -326,7 +358,8 @@ export type CreateOrderInput = {
   trackingRef?: string;
   contact?: { email?: string; phone?: string; marketingConsent?: boolean };
 };
-export type CreateOrderResultDto = { order: OrderDto; clientSecret: string | null; publishableKey: string | null; requiresPayment: boolean; confirmationMessage?: string; alreadyRegistered?: boolean };
+/** K1: `customer` + `ephemeralKey` enable PaymentSheet saved cards (both `null` when unavailable). */
+export type CreateOrderResultDto = { order: OrderDto; clientSecret: string | null; publishableKey: string | null; customer?: string | null; ephemeralKey?: string | null; requiresPayment: boolean; confirmationMessage?: string; alreadyRegistered?: boolean };
 export type TicketDto = {
   id: Id;
   code: string;
@@ -346,12 +379,19 @@ export type TicketDto = {
   isGuestList: boolean;
   status: 'valid' | 'used' | 'refunded' | 'cancelled' | 'void';
   scannedAt?: Iso | null;
-  validity?: { display?: 'upcoming' | 'valid' | 'expired'; startAt?: Iso; endAt?: Iso };
+  /** T1: no `validUntil` = "No expiry". */
+  validity?: Partial<Schema<'TicketValidityDto'>>;
+  holder?: { id: Id; name: string; avatar?: string };
   transferable: boolean;
   createdAt: Iso;
 };
+/** T2: transfer returns the recipient, not a ticket. */
+export type TransferResultDto = Schema<'TransferResultDto'>;
 export type ScanResult = 'valid' | 'already_used' | 'invalid' | 'wrong_event' | 'not_yet_valid' | 'expired' | 'revoked' | 'refunded' | 'refund_pending' | 'not_valid';
-export type ScanResultDto = { result: ScanResult; ticket?: TicketDto; holderTickets?: TicketDto[]; holder?: { name?: string; avatar?: string }; message?: string };
+export type ScanResultDto = { result: ScanResult; ticket?: TicketDto; holderTickets?: TicketDto[]; holder?: { id?: Id; name?: string; avatar?: string }; message?: string };
+export type ScanStatsDto = Schema<'ScanStatsDto'>;
+/** X5: one past door sale (GET /events/:id/door-sales). */
+export type DoorSaleOrderDto = Schema<'DoorSaleOrderDto'>;
 export type RefundDto = {
   id: Id;
   orderId: Id;
@@ -428,9 +468,14 @@ export type BoostDto = {
   endAt?: Iso;
   status: 'pending_payment' | 'pending_review' | 'scheduled' | 'active' | 'completed' | 'rejected' | 'stopped' | 'failed' | 'cancelled';
   clientSecret?: string;
+  publishableKey?: string;
   reviewNote?: string;
+  /** P6 */
+  performance?: BoostPerformanceDto;
   createdAt: Iso;
 };
+export type BoostPerformanceDto = Schema<'BoostPerformanceDto'>;
+export type BoostSummaryDto = Schema<'BoostSummaryDto'>;
 export type BoostPackagesDto = { packages: { days: number; price: Cents }[]; minBudget: Cents; currency: 'USD' };
 export type SmsBlastDto = {
   id: Id;
@@ -466,6 +511,7 @@ export type SmsPreviewDto = {
   reviewReasons: string[];
   senderBlocked: boolean;
   topUpHint?: string;
+  topUpAmount?: Cents;
 };
 export type PromoCodeDto = {
   id: Id;
@@ -480,7 +526,7 @@ export type PromoCodeDto = {
   startsAt?: Iso;
   expiresAt?: Iso;
   status: 'active' | 'paused';
-  stats?: { uses?: number; revenue?: Cents; discounts?: Cents; conversion?: number };
+  stats?: { uses?: number; orders?: number; tickets?: number; revenue?: Cents; discounts?: Cents; conversion?: number };
   createdAt: Iso;
 };
 export type TrackingLinkDto = {
@@ -490,7 +536,11 @@ export type TrackingLinkDto = {
   label?: string;
   destination: string;
   ref: string;
-  url: string;
+  channel?: Schema<'TrackingLinkDto'>['channel'];
+  lastClickAt?: Iso | null;
+  lastOrderAt?: Iso | null;
+  lastActivityAt?: Iso | null;
+  url: string | null;
   publishable: boolean;
   deletable: boolean;
   stats: { clicks: number; uniqueClicks: number; orders: number; tickets: number; revenue: Cents; netRevenue: Cents; refunds: number; conversion: number };
@@ -513,12 +563,16 @@ export type TeamMemberDto = {
   inviteExpiresAt?: Iso;
   createdAt: Iso;
 };
+/** O4: an invitation for the signed-in user (GET /users/me/team-invites). */
+export type MyTeamInviteDto = Schema<'MyTeamInviteDto'>;
 export type TeamInvitePreviewDto = { organizationId: Id; organizationName: string; organizationLogo?: string; role: OrgRole; emailHint: string; status: 'pending' | 'expired' | 'accepted' | 'revoked'; expiresAt: Iso };
 
 // ---------- Social / messaging / notifications / reviews ----------
 export type PostDto = {
   id: Id;
   author: { id: Id; name: string; avatar?: string; verified?: boolean; kind?: 'user' | 'organization' };
+  /** S1: set on organization posts (always public). */
+  organizationId?: Id | null;
   eventId?: Id | null;
   event?: Partial<EventDto> | null;
   verifiedEvent: boolean;
@@ -529,10 +583,20 @@ export type PostDto = {
   visibility: 'public' | 'followers';
   stats?: { likes?: number; comments?: number; shares?: number; saves?: number };
   viewer?: { liked?: boolean; saved?: boolean };
+  shareUrl?: string | null;
+  /** S4 */
+  editedAt?: Iso | null;
   createdAt: Iso;
 };
 export type CommentDto = { id: Id; postId: Id; parentId?: Id | null; author: PostDto['author']; text: string; likes: number; replies: number; liked: boolean; createdAt: Iso };
-export type ConversationDto = { id: Id; participant: Partial<PublicUserDto> & { online?: boolean }; lastMessage?: Partial<MessageDto> | null; unread: number; updatedAt: Iso };
+/** M2: `lastMessage` is a preview `{text, senderId, at, attachmentKind}`. */
+export type ConversationDto = {
+  id: Id;
+  participant: Partial<PublicUserDto> & { name?: string; online?: boolean; lastSeenAt?: Iso };
+  lastMessage?: (Partial<MessageDto> & { at?: Iso; attachmentKind?: 'image' | 'video' | 'file' }) | null;
+  unread: number;
+  updatedAt: Iso;
+};
 export type MessageAttachmentDto = {
   kind: 'image' | 'video' | 'file' | (string & {});
   url: string;
@@ -557,11 +621,22 @@ export type MessageDto = {
   createdAt: Iso;
 };
 export type NotificationDto = { id: Id; type: string; title: string; body: string; data?: Record<string, string>; imageUrl?: string; read: boolean; readAt?: Iso; createdAt: Iso };
-export type ReviewDto = { id: Id; eventId: Id; organizationId: Id; rating: number; text?: string; author?: { id?: Id; name?: string; avatar?: string }; edited: boolean; hidden: boolean; createdAt: Iso; updatedAt: Iso };
+/** T5: `author` is `null` for anonymous reviews (you still see your own). */
+export type ReviewDto = { id: Id; eventId: Id; organizationId: Id; rating: number; text?: string; anonymous?: boolean; author?: { id?: Id; name?: string; avatar?: string } | null; edited: boolean; hidden: boolean; createdAt: Iso; updatedAt: Iso };
 export type ReviewSummaryDto = { avg: number | null; count: number; distribution: Record<string, number> };
 export type ReportTarget = 'post' | 'comment' | 'user' | 'event';
 export type ReportReceiptDto = { receiptId: Id; targetType: ReportTarget; targetId: Id; reason: string; status: 'open' | 'resolved'; outcome?: string; submittedAt: Iso; resolvedAt?: Iso };
-export type WaitlistEntryDto = { id: Id; eventId: Id; userId: Id; ticketTypeId?: Id; qty: number; position: number; status: string; offeredAt?: Iso; offerExpiresAt?: Iso; createdAt: Iso };
+export type NotificationPreferencesDto = Schema<'NotificationPreferencesDto'>;
+export type NotificationTypeInfoDto = Schema<'NotificationTypeInfoDto'>;
+export type ComparisonDto = Schema<'ComparisonDto'>;
+export type OrganizationAnalyticsDto = Schema<'OrganizationAnalyticsDto'>;
+export type EventAnalyticsDto = Schema<'EventAnalyticsDto'>;
+export type OrganizationDashboardDto = Schema<'OrganizationDashboardDto'>;
+export type PaymentsConfigDto = Schema<'PaymentsConfigDto'>;
+export type AttendeeDto = Schema<'AttendeeDto'>;
+export type AttendeesHiddenDto = Schema<'AttendeesHiddenDto'>;
+export type RecordRepaymentDto = Schema<'RecordRepaymentDto'>;
+export type WaitlistEntryDto = { id: Id; eventId: Id; userId: Id; ticketTypeId?: Id; qty: number; position: number; status: string; offeredAt?: Iso; offerExpiresAt?: Iso; createdAt: Iso; /** Host list only. */ user?: { id: Id; name: string; avatar?: string; email?: string } };
 
 // ---------- Media ----------
 export type MediaPurpose =
@@ -577,5 +652,6 @@ export type MediaPurpose =
   | 'chat_attachment'
   | 'checkout_upload'
   | 'verification_document'
+  | 'team_photo'
   | (string & {});
 export type PresignDto = { uploadUrl: string; headers: Record<string, string>; key: string; publicUrl: string; expiresInSeconds: number };

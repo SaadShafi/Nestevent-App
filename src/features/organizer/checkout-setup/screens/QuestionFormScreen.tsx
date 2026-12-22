@@ -2,6 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { CLIENT_VALIDATION } from '@/api/config';
 import { AppText, Button, Header, Icon, Input, Screen, Toggle, useToast, type IoniconName } from '@/components/ui';
 import type { CheckoutQuestion, CheckoutQuestionKind } from '@/data/types';
 import { uid } from '@/lib/format';
@@ -37,9 +38,11 @@ export function QuestionFormScreen() {
   const save = async () => {
     const e: typeof errors = {};
     const clean = options.map((o) => o.trim()).filter(Boolean);
-    if (!text.trim()) e.text = 'Enter the question';
-    if (isSelect && clean.length < 2) e.options = 'Add at least two options';
-    else if (isSelect && new Set(clean.map((o) => o.toLowerCase())).size !== clean.length) e.options = 'Options must be unique';
+    if (CLIENT_VALIDATION) {
+      if (!text.trim()) e.text = 'Enter the question';
+      if (isSelect && clean.length < 2) e.options = 'Add at least two options';
+      else if (isSelect && new Set(clean.map((o) => o.toLowerCase())).size !== clean.length) e.options = 'Options must be unique';
+    }
     setErrors(e);
     if (Object.keys(e).length) {
       haptic.error();

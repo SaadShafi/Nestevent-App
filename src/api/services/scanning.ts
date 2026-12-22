@@ -1,10 +1,11 @@
 import { api, newIdempotencyKey, type Query } from '../client';
-import type { DoorSaleDto, ScanResultDto, TicketDto } from '../types';
+import type { DoorSaleDto, DoorSaleOrderDto, ScanResultDto, ScanStatsDto, TicketDto } from '../types';
 
 export const scanningApi = {
   /** Send the QR content verbatim (`NEST2|…`). */
   scan: (eventId: string, code: string) => api.post<ScanResultDto>(`/events/${eventId}/scan`, { code }),
-  stats: (eventId: string) => api.get<Record<string, number>>(`/events/${eventId}/scan/stats`),
+  /** D2: `{total, scanned, remaining}`. */
+  stats: (eventId: string) => api.get<ScanStatsDto>(`/events/${eventId}/scan/stats`),
   undo: (eventId: string, ticketId: string) => api.post<TicketDto>(`/events/${eventId}/scan/undo/${ticketId}`),
   // EVT-09 offline scanning
   devices: (eventId: string) => api.get<Record<string, unknown>[]>(`/events/${eventId}/scan/devices`),
@@ -39,4 +40,7 @@ export const doorSalesApi = {
     idempotencyKey = newIdempotencyKey(),
   ) => api.post<DoorSaleDto>(`/events/${eventId}/door-sales`, body, { idempotencyKey }),
   summary: (eventId: string) => api.get<Record<string, unknown>>(`/events/${eventId}/sales-summary`),
+  /** X5: past door sales (paged; filter by tender, operator or buyer text). */
+  list: (eventId: string, q: { page?: number; limit?: number; tender?: 'cash' | 'card'; operatorId?: string; q?: string } = {}) =>
+    api.page<DoorSaleOrderDto>(`/events/${eventId}/door-sales`, q),
 };

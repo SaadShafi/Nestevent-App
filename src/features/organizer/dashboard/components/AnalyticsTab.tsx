@@ -10,7 +10,7 @@ import { useOrganizerStore } from '@/store';
 import { colors, radius } from '@/theme';
 
 import { StatIcon } from '../../components/StatsRow';
-import { useRemoteAnalytics, weekdayLabel } from '../../analytics/useRemoteAnalytics';
+import { formatChange, useRemoteAnalytics, weekdayLabel } from '../../analytics/useRemoteAnalytics';
 
 const WEEK = [
   { label: 'Mon', value: 62 },
@@ -54,6 +54,11 @@ export function AnalyticsTab() {
     : stats.pageVisits > 0
       ? `${((stats.ticketsSold / stats.pageVisits) * 100).toFixed(1)}%`
       : '0%';
+  // X6: "Revenue · +12%" vs the previous 30 days; no suffix when there is no baseline.
+  const withChange = (label: string, pct: number | null | undefined, unit?: string) => {
+    const c = formatChange(pct, unit);
+    return c ? `${label} · ${c}` : label;
+  };
   const sales = formatCurrency(r ? r.revenue : stats.revenue, { compact: true });
   const promoPerformance = formatCurrency(
     r ? r.promoRevenue : promos.filter((p) => !selected || !p.eventId || p.eventId === selected.id).reduce((n, p) => n + p.revenue, 0),
@@ -75,7 +80,7 @@ export function AnalyticsTab() {
       <View style={styles.stats}>
         <StatCard
           value={revenue}
-          label="Revenue"
+          label={withChange('Revenue', r?.change.revenue)}
           icon={
             <StatIcon>
               <Icon name="wallet-outline" size={15} color={colors.primary} />
@@ -84,7 +89,7 @@ export function AnalyticsTab() {
         />
         <StatCard
           value={views}
-          label="Views"
+          label={withChange('Views', r?.change.views)}
           icon={
             <StatIcon>
               <Icon name="eye-outline" size={15} color={colors.primary} />
@@ -93,7 +98,7 @@ export function AnalyticsTab() {
         />
         <StatCard
           value={conversion}
-          label="Conversion"
+          label={withChange('Conversion', r?.change.conversionRate, ' pts')}
           icon={
             <StatIcon>
               <Icon name="trending-up-outline" size={15} color={colors.primary} />

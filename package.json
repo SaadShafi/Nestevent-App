@@ -75,6 +75,8 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "lint": "expo lint",
+    "api:types": "node ./scripts/gen-api-types.mjs",
+    "test:api": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/api/register.mjs --test --test-concurrency=1 --test-timeout=120000 --test-force-exit \"tests/api/*.test.ts\"",
     "postinstall": "patch-package"
   },
   "private": true,

@@ -123,7 +123,7 @@ export const TICKET_PRESETS: TicketPreset[] = [
   {
     key: 'table',
     label: 'Table / Bottle service',
-    subtitle: 'One ticket per table, requires approval',
+    subtitle: 'One ticket per table',
     icon: 'wine-outline',
     values: {
       name: 'Table Service',
@@ -134,7 +134,7 @@ export const TICKET_PRESETS: TicketPreset[] = [
       accessArea: 'VIP',
       ageRestriction: '21+',
       description: 'Reserved table for up to 6 guests with bottle service.',
-      options: { groups: ['Tables'], requireApproval: true, limitQuantity: true },
+      options: { groups: ['Tables'], limitQuantity: true },
     },
   },
   {
@@ -147,7 +147,7 @@ export const TICKET_PRESETS: TicketPreset[] = [
   {
     key: 'guest_list',
     label: 'Guest list / Free RSVP',
-    subtitle: 'Free entry, approval optional',
+    subtitle: 'Free entry',
     icon: 'person-add-outline',
     values: { name: 'Guest List', price: 0, quantity: 100, maxPerOrder: 2, accessArea: 'General', options: { allowTransfers: false } },
   },
@@ -156,14 +156,14 @@ export const TICKET_PRESETS: TicketPreset[] = [
     label: 'Door price',
     subtitle: 'Sold in person at the door',
     icon: 'storefront-outline',
-    values: { name: 'Door Price', price: 40, quantity: 100, maxPerOrder: 4, accessArea: 'General', options: { availableOnline: false, availableInPerson: true } },
+    values: { name: 'Door Price', price: 40, quantity: 100, maxPerOrder: 4, accessArea: 'General', options: { availableInPerson: true } },
   },
   {
     key: 'donation',
     label: 'Donation / Supporter',
     subtitle: 'Optional extra to support the event',
     icon: 'heart-outline',
-    values: { name: 'Supporter', price: 10, quantity: 1000, maxPerOrder: 10, description: 'Pay a little extra to support the organizers.', options: { absorbFees: true } },
+    values: { name: 'Supporter', price: 10, quantity: 1000, maxPerOrder: 10, description: 'Pay a little extra to support the organizers.' },
   },
 ];
 
@@ -173,16 +173,11 @@ export function ticketStatusChips(tt: TicketType): { label: string; tone: 'muted
   const chips: { label: string; tone: 'muted' | 'danger' | 'warning' | 'info' | 'success' }[] = [];
   if (o.hidden) chips.push({ label: 'Hidden', tone: 'muted' });
   if (o.disabled) chips.push({ label: 'Disabled', tone: 'danger' });
-  if (o.markedSoldOut || tt.sold >= tt.quantity) chips.push({ label: 'Sold out', tone: 'danger' });
+  if (tt.sold >= tt.quantity) chips.push({ label: 'Sold out', tone: 'danger' });
   if (o.password) chips.push({ label: 'Password', tone: 'warning' });
-  if (o.requireApproval) chips.push({ label: 'Approval', tone: 'info' });
   if (o.link) chips.push({ label: 'Linked', tone: 'info' });
   if (o.waitlist) chips.push({ label: 'Waitlist', tone: 'muted' });
-  const online = o.availableOnline !== false;
-  const door = !!o.availableInPerson;
-  if (online && door) chips.push({ label: 'Online + Door', tone: 'success' });
-  else if (door) chips.push({ label: 'Door only', tone: 'success' });
-  else if (!online) chips.push({ label: 'Not online', tone: 'muted' });
+  if (o.availableInPerson) chips.push({ label: 'Online + Door', tone: 'success' });
   return chips;
 }
 

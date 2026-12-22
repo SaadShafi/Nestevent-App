@@ -44,7 +44,7 @@ export function SocialUploadScreen() {
       <Header title="Social Upload" />
       <AppText variant="display">Create Post</AppText>
       <AppText secondary style={styles.subtitle}>
-        reader will be distracted by the readable content
+        Share photos and videos from your night out.
       </AppText>
       <Pressable onPress={pick} style={({ pressed }) => [styles.drop, { maxHeight: height * 0.55 }, pressed && styles.pressed]}>
         <View style={styles.plus}>

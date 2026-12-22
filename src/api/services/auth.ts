@@ -2,6 +2,9 @@ import { api } from '../client';
 import { getDeviceId, saveTokens } from '../session';
 import type { AuthResultDto, CodeSentDto, MeDto, RegisterInput, SessionDto, TermsStatusDto, TokensDto } from '../types';
 
+/** X16: shown in the Sessions list (`deviceName`). */
+export const DEVICE_NAME_HEADER = 'X-Device-Name';
+
 export type PhoneOtpPurpose = 'login' | 'register' | 'password_reset' | 'link';
 /** `link` verifies the signed-in user's phone and needs the Bearer token; the others are public. */
 const otpAuth = (purpose: PhoneOtpPurpose) => (purpose === 'link' ? {} : { auth: 'none' as const });
@@ -59,6 +62,11 @@ export const authApi = {
     }
   },
   logoutAll: () => api.post('/auth/logout-all'),
+  /** X16: signs out every other session, keeps this one. */
+  logoutOthers: () => api.post<{ ok: boolean; revoked: number }>('/auth/logout-others'),
+  /** Link Google / Apple to the signed-in account (Settings → Linked accounts). */
+  linkGoogle: (idToken: string) => api.post<MeDto>('/auth/social/google/link', { idToken }),
+  linkApple: (identityToken: string, name: { firstName?: string; lastName?: string } = {}) => api.post<MeDto>('/auth/social/apple/link', { identityToken, ...name }),
   sessions: () => api.get<SessionDto[]>('/auth/sessions'),
   revokeSession: (id: string) => api.delete(`/auth/sessions/${id}`),
   cancelDeletion: async (body: { email?: string; phone?: string; password?: string; code?: string }) =>

@@ -100,6 +100,60 @@ export function useEventReviewsSync(eventId: string | undefined) {
   };
 }
 
+/**
+ * R5: an organization's reviews. API: GET /organizations/:id/reviews (paged) + summary (stored under `org:<id>`).
+ * Mock: reviews of the organization's events.
+ */
+export function useOrganizationReviews(orgId: string | undefined) {
+  const all = useReviewsStore((s) => s.reviews);
+  const events = useEventsStore((s) => s.events);
+  const summary = useReviewsStore((s) => (API_ENABLED && orgId ? s.summaries[`org:${orgId}`] : undefined));
+  const [remote, setRemote] = useState<Review[]>([]);
+  const [loading, setLoading] = useState(API_ENABLED && !!orgId);
+  const [error, setError] = useState<string | null>(null);
+  const [next, setNext] = useState<number | null>(1);
+  const load = useCallback(
+    async (page: number) => {
+      if (!API_ENABLED || !orgId) return;
+      setLoading(true);
+      try {
+        const r = await useReviewsStore.getState().loadOrganizationReviews(orgId, page);
+        setRemote((prev) => {
+          const base = page === 1 ? [] : prev;
+          const seen = new Set(base.map((x) => x.id));
+          return [...base, ...r.reviews.filter((x) => !seen.has(x.id))];
+        });
+        setNext(r.next);
+        setError(null);
+      } catch (e) {
+        setError(errorMessage(e, 'Could not load reviews'));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [orgId],
+  );
+  useEffect(() => {
+    void load(1);
+  }, [load]);
+
+  const reviews = useMemo(() => {
+    if (API_ENABLED) return remote;
+    const ids = new Set(events.filter((e) => e.organizationId === orgId).map((e) => e.id));
+    return all.filter((r) => ids.has(r.eventId)).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }, [remote, all, events, orgId]);
+
+  return {
+    reviews,
+    summary,
+    loading,
+    error,
+    hasMore: API_ENABLED && next != null,
+    loadMore: () => (next != null && !loading ? load(next) : undefined),
+    refresh: () => load(1),
+  };
+}
+
 /** API: server rating summary of an event (avg, count, per-star distribution); undefined in mock mode. */
 export function useReviewSummary(eventId: string | undefined): ReviewSummary | undefined {
   return useReviewsStore((s) => (API_ENABLED && eventId ? s.summaries[eventId] : undefined));

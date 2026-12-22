@@ -27,13 +27,13 @@ export function TransactionsScreen() {
   const transactions = useOrganizerStore((s) => s.transactions);
   const [tab, setTab] = useState<Tab>('completed');
   const [date, setDate] = useState(() => new Date());
-  // API mode: ledger + open withdrawals (useRemoteWallet → store) plus marketing deposits.
+  // API mode: wallet ledger (useRemoteWallet → store) plus marketing deposits not yet in it (approved ones are `deposit.approve` rows).
   const remote = useRemoteWallet();
   const [deposits, setDeposits] = useState<Transaction[]>([]);
   useFocusEffect(
     useCallback(() => {
       if (!API_ENABLED) return;
-      depositsRemote().then((list) => setDeposits(list.map(depositToTx)), () => setDeposits([]));
+      depositsRemote().then((list) => setDeposits(list.filter((d) => d.status !== 'approved').map(depositToTx)), () => setDeposits([]));
     }, []),
   );
 

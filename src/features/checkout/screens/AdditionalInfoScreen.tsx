@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { CLIENT_VALIDATION } from '@/api/config';
 import { AppText, Button, EmptyState, Header, Screen, useToast } from '@/components/ui';
 import { useEvent } from '@/hooks/useEvent';
 import { haptic } from '@/lib/haptics';
@@ -43,7 +44,8 @@ function AdditionalInfoBody() {
   const questions = event.checkout?.questions ?? [];
 
   const next = () => {
-    const errs = validateAnswers(questions, answers);
+    // API mode: the order call validates the answers (ANSWERS_REQUIRED / INVALID_ANSWER) and brings the buyer back here.
+    const errs = CLIENT_VALIDATION ? validateAnswers(questions, answers) : {};
     setErrors(errs);
     if (Object.keys(errs).length) {
       haptic.error();

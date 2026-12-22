@@ -3,9 +3,9 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { API_ENABLED, errorMessage, hydrateMyOrganizations, teamApi, type TeamInvitePreviewDto } from '@/api';
-import { syncDoorAccess } from '@/api/ext/organizerBusiness';
-import { AppText, Button, EmptyState, Header, Icon, NestLogo, Screen, useToast } from '@/components/ui';
+import { API_ENABLED, errorMessage, teamApi, type MyTeamInviteDto, type TeamInvitePreviewDto } from '@/api';
+import { acceptTeamInviteRemote, declineTeamInviteRemote, myTeamInvitesRemote, refreshMyMemberships } from '@/api/ext/organizerBusiness';
+import { AppText, Button, Card, EmptyState, Header, Icon, NestLogo, Screen, useToast } from '@/components/ui';
 import { tabPath } from '@/features/home/utils';
 import { useOrganization } from '@/hooks/useEvent';
 import { haptic } from '@/lib/haptics';
@@ -17,22 +17,128 @@ import { roleDescription } from '../../shared/RoleSelect';
 /**
  * Figma "Team Invitation" (opened from Notifications). Accept → Door Manager mode and the Events tab with the
  * assigned events; Decline → back to Notifications.
+ *
+ * API mode: `?token=` (emailed link) previews + accepts by token; otherwise the signed-in user's pending
+ * invitations (O4), focused on `?inviteId=` (push `team_invite`) when given.
  */
 export function TeamInvitationScreen() {
-  const { id, token } = useLocalSearchParams<{ id?: string; token?: string }>();
+  const { id, token, inviteId } = useLocalSearchParams<{ id?: string; token?: string; inviteId?: string }>();
   const localInvite = useOrganizerStore((s) => s.teamInvites.find((i) => i.id === id));
-  // API mode: invitations arrive by email / push with a single-use token (`?token=`).
-  if (API_ENABLED && !localInvite && (token || id)) return <RemoteTeamInvitation token={(token ?? id)!} />;
+  if (API_ENABLED && token) return <RemoteTeamInvitation token={token} />;
+  if (API_ENABLED && !localInvite) return <MyTeamInvitations focusId={inviteId ?? id} />;
   return <LocalTeamInvitation id={id ?? ''} />;
 }
 
 const API_ROLE: Record<TeamInvitePreviewDto['role'], 'Door Manager' | 'Event Manager'> = { owner: 'Event Manager', event_manager: 'Event Manager', door_manager: 'Door Manager' };
 
+/** After accepting: Door Managers land on their events in Door Manager mode, everyone else on the host Home. */
+function useAfterAccept() {
+  const router = useRouter();
+  const setDoorMode = useOrganizerStore((s) => s.setDoorMode);
+  return (role: string) => {
+    if (role === 'door_manager') setDoorMode(true);
+    if (router.canDismiss()) router.dismissAll();
+    router.replace((role === 'door_manager' ? tabPath('events') : '/(organizer)/(tabs)/home') as never);
+  };
+}
+
+/** O4: GET /users/me/team-invites → accept / decline by invite id. */
+function MyTeamInvitations({ focusId }: { focusId?: string }) {
+  const router = useRouter();
+  const toast = useToast();
+  const afterAccept = useAfterAccept();
+  const [invites, setInvites] = useState<MyTeamInviteDto[] | null>(null);
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState<string | null>(null);
+
+  useEffect(() => {
+    myTeamInvitesRemote().then(setInvites, (e) => setError(errorMessage(e, 'Could not load your invitations')));
+  }, []);
+
+  const respond = async (invite: MyTeamInviteDto, accept: boolean) => {
+    setBusy(invite.id);
+    try {
+      if (accept) {
+        const r = await acceptTeamInviteRemote(invite.id);
+        haptic.success();
+        toast(`You're now a ${API_ROLE[r.role]} for ${invite.organizationName}`, 'success');
+        afterAccept(r.role);
+        return;
+      }
+      await declineTeamInviteRemote(invite.id);
+      haptic.light();
+      toast('Invitation declined', 'info');
+      const rest = (invites ?? []).filter((i) => i.id !== invite.id);
+      setInvites(rest);
+      if (!rest.length || invite.id === focusId) router.back();
+    } catch (e) {
+      // 404 / 410 when the invitation was revoked, expired or already answered.
+      haptic.error();
+      toast(errorMessage(e, accept ? 'Could not accept the invitation' : 'Could not decline the invitation'), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const focused = invites?.find((i) => i.id === focusId) ?? (invites?.length === 1 ? invites[0] : undefined);
+
+  if (focused) {
+    const role = API_ROLE[focused.role];
+    return (
+      <InvitationLayout
+        body={`${focused.invitedByName ?? 'The team'} invited you to join ${focused.organizationName} as a ${role}.`}
+        role={role}
+        footer={
+          <View style={styles.actions}>
+            <Button title="Decline" variant="white" style={styles.flex} disabled={!!busy} onPress={() => void respond(focused, false)} />
+            <Button title="Accept Invite" style={styles.flex} loading={busy === focused.id} onPress={() => void respond(focused, true)} />
+          </View>
+        }
+      />
+    );
+  }
+
+  if (!invites?.length) {
+    return (
+      <Screen>
+        <Header title="Team Invitations" />
+        <EmptyState
+          icon="mail-open-outline"
+          title={error ? 'Invitations unavailable' : invites ? 'No pending invitations' : 'Loading invitations…'}
+          message={error ?? (invites && focusId ? 'This invitation was already answered, withdrawn or has expired.' : undefined)}
+        />
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen scroll>
+      <Header title="Team Invitations" />
+      {invites.map((inv) => {
+        const role = API_ROLE[inv.role];
+        return (
+          <Card key={inv.id} style={styles.card}>
+            <AppText variant="title">{inv.organizationName}</AppText>
+            <AppText variant="caption" secondary>
+              {role} · {roleDescription(role)}
+              {inv.invitedByName ? `\nInvited by ${inv.invitedByName}` : ''}
+            </AppText>
+            <View style={[styles.actions, styles.cardActions]}>
+              <Button title="Decline" variant="white" size="sm" style={styles.flex} disabled={!!busy} onPress={() => void respond(inv, false)} />
+              <Button title="Accept" size="sm" style={styles.flex} loading={busy === inv.id} disabled={!!busy && busy !== inv.id} onPress={() => void respond(inv, true)} />
+            </View>
+          </Card>
+        );
+      })}
+    </Screen>
+  );
+}
+
 /** Accept via POST /team-invites/accept (signed in; the verified email must match the invite). */
 function RemoteTeamInvitation({ token }: { token: string }) {
   const router = useRouter();
   const toast = useToast();
-  const setDoorMode = useOrganizerStore((s) => s.setDoorMode);
+  const afterAccept = useAfterAccept();
   const [preview, setPreview] = useState<TeamInvitePreviewDto | null>(null);
   const [error, setError] = useState<string>();
   const [accepting, setAccepting] = useState(false);
@@ -55,12 +161,10 @@ function RemoteTeamInvitation({ token }: { token: string }) {
     setAccepting(true);
     try {
       const r = await teamApi.acceptInvite(token);
-      await Promise.allSettled([hydrateMyOrganizations(), syncDoorAccess()]);
-      if (r.role === 'door_manager') setDoorMode(true);
+      await refreshMyMemberships();
       haptic.success();
       toast(`You're now a ${role} for ${preview.organizationName}`, 'success');
-      if (router.canDismiss()) router.dismissAll();
-      router.replace((r.role === 'door_manager' ? tabPath('events') : '/(organizer)/(tabs)/home') as never);
+      afterAccept(r.role);
     } catch (e) {
       // 410 INVITE_EXPIRED / INVITE_REVOKED, 403 when the signed-in email doesn't match.
       haptic.error();
@@ -222,4 +326,6 @@ const styles = StyleSheet.create({
   roleIcon: { width: 38, height: 38, borderRadius: 19, backgroundColor: colors.surfaceHigh, alignItems: 'center', justifyContent: 'center' },
   actions: { flexDirection: 'row', gap: 12 },
   answered: { paddingVertical: 14 },
+  card: { marginBottom: 12, gap: 4 },
+  cardActions: { marginTop: 10 },
 });

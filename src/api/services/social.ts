@@ -6,7 +6,8 @@ export const postsApi = {
   saved: (q: Query = {}) => api.page<PostDto>('/posts/saved', q),
   ofUser: (userId: string, q: Query = {}) => api.page<PostDto>(`/users/${userId}/posts`, q),
   /** Set `eventId` for a verified event post (TICKET_REQUIRED otherwise). */
-  create: (body: { media: { url: string; type: 'image' | 'video' }[]; caption?: string; location?: string; hashtags?: string[]; visibility?: 'public' | 'followers'; eventId?: string }) =>
+  /** S1: `organizationId` (Owner / Event Manager) posts as the organization — always public. */
+  create: (body: { media: { url: string; type: 'image' | 'video' }[]; caption?: string; location?: string; hashtags?: string[]; visibility?: 'public' | 'followers'; eventId?: string; organizationId?: string }) =>
     api.post<PostDto>('/posts', body),
   get: (id: string) => api.get<PostDto>(`/posts/${id}`),
   update: (id: string, body: Partial<Pick<PostDto, 'caption' | 'location' | 'visibility' | 'hashtags'>>) => api.patch<PostDto>(`/posts/${id}`, body),
@@ -50,24 +51,32 @@ export const messagingApi = {
   send: (id: string, body: { text?: string; attachments?: MessageAttachmentDto[]; clientId?: string }) => api.post<MessageDto>(`/conversations/${id}/messages`, body),
   markRead: (id: string) => api.post(`/conversations/${id}/read`),
   deleteMessage: (messageId: string) => api.delete(`/conversations/messages/${messageId}`),
-  unreadCount: () => api.get<{ count: number }>('/conversations/unread-count'),
+  /** M3 */
+  unreadCount: () => api.get<{ unread: number }>('/conversations/unread-count'),
 };
 
 export const notificationsApi = {
   list: (q: { cursor?: string; limit?: number } = {}) => api.cursor<NotificationDto>('/notifications', q),
   read: (id: string) => api.post(`/notifications/${id}/read`),
-  readAll: () => api.post('/notifications/read-all'),
-  unreadCount: () => api.get<{ count: number }>('/notifications/unread-count'),
-  preferences: () => api.get<Record<string, unknown>>('/notifications/preferences'),
-  updatePreferences: (body: Record<string, unknown>) => api.patch<Record<string, unknown>>('/notifications/preferences', body),
+  /** C8 */
+  readAll: () => api.post<{ ok: boolean; marked: number }>('/notifications/read-all'),
+  /** M3 */
+  unreadCount: () => api.get<{ unread: number }>('/notifications/unread-count'),
+  /** M5: `{pushEnabled, notificationPrefs, types}`. */
+  preferences: () => api.get<import('../types').NotificationPreferencesDto>('/notifications/preferences'),
+  /** M5: accepts only `pushEnabled` and `notificationPrefs`. */
+  updatePreferences: (body: { pushEnabled?: boolean; notificationPrefs?: Record<string, boolean> }) =>
+    api.patch<import('../types').NotificationPreferencesDto>('/notifications/preferences', body),
 };
 
 export const reviewsApi = {
   ofEvent: (eventId: string, q: Query = {}) => api.page<ReviewDto>(`/events/${eventId}/reviews`, q, { auth: 'none' }),
   summary: (eventId: string) => api.get<ReviewSummaryDto>(`/events/${eventId}/reviews/summary`, { auth: 'none' }),
-  mine: (eventId: string) => api.get<{ canReview: boolean; reason?: string; review?: ReviewDto | null }>(`/events/${eventId}/reviews/me`),
+  /** X18: `reasonCode` is `event_cancelled`, `event_not_ended` or `not_checked_in`. */
+  mine: (eventId: string) => api.get<{ canReview: boolean; reason?: string; reasonCode?: 'event_cancelled' | 'event_not_ended' | 'not_checked_in'; review?: ReviewDto | null }>(`/events/${eventId}/reviews/me`),
   /** GST-01: only after a confirmed check-in and the event's end; 1–5 stars, ≤200 chars. */
-  upsert: (eventId: string, rating: number, text?: string) => api.put<ReviewDto>(`/events/${eventId}/reviews/me`, { rating, text }),
+  /** T5: `anonymous` hides your name and photo from others. */
+  upsert: (eventId: string, rating: number, text?: string, anonymous?: boolean) => api.put<ReviewDto>(`/events/${eventId}/reviews/me`, { rating, text, anonymous }),
   ofOrganization: (orgId: string, q: Query = {}) => api.page<ReviewDto>(`/organizations/${orgId}/reviews`, q, { auth: 'none' }),
   organizationSummary: (orgId: string) => api.get<ReviewSummaryDto>(`/organizations/${orgId}/reviews/summary`, { auth: 'none' }),
 };

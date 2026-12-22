@@ -10,7 +10,7 @@ import { useAuthStore, useOrganizerStore } from '@/store';
 
 import { roleDescription } from '../../shared/RoleSelect';
 import { TeamMemberCard } from '../../shared/TeamMemberCard';
-import { emptyMemberForm, hasErrors, TeamMemberForm, validateMemberForm, type TeamMemberFormErrors, type TeamMemberFormValue } from '../../shared/TeamMemberForm';
+import { emptyMemberForm, hasErrors, TeamMemberForm, validateMemberForm, memberFieldErrors, type TeamMemberFormErrors, type TeamMemberFormValue } from '../../shared/TeamMemberForm';
 import { WizardHeading } from '../../shared/WizardHeading';
 import { isPendingInvite, teamWrites, useRemoteTeam } from '../useRemoteTeam';
 
@@ -56,7 +56,9 @@ export function TeamRolesScreen() {
       });
     } catch (e) {
       haptic.error();
-      toast(errorMessage(e, 'Could not add the team member'), 'error');
+      const { fields, other } = memberFieldErrors(e, 'Could not add the team member');
+      setErrors(fields);
+      if (other) toast(other, 'error');
       return false;
     } finally {
       setBusy(false);

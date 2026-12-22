@@ -2,7 +2,7 @@ import type { TicketType } from '@/data/types';
 
 /** A ticket a guest can see and buy on the event page (drives the "From $X" price). */
 export function isPubliclyPurchasable(t: TicketType) {
-  return t.enabled && !t.isGuestList && !t.options?.hidden && !t.options?.disabled && t.options?.availableOnline !== false;
+  return t.enabled && !t.isGuestList && !t.options?.hidden && !t.options?.disabled;
 }
 
 /** Cheapest publicly purchasable ticket; falls back to all tickets, then `fallback`. */

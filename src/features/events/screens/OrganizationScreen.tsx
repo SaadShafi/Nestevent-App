@@ -1,21 +1,23 @@
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EventCard } from '@/components/EventCard';
 import { API_ENABLED } from '@/api';
-import { AppText, Button, EmptyState, Header, Icon, IconButton, Screen, SectionHeader, useToast } from '@/components/ui';
+import { AppText, Button, EmptyState, Header, Icon, IconButton, Screen, SectionHeader } from '@/components/ui';
 import { useOrganization } from '@/hooks/useEvent';
+import { useOrganizationPosts } from '@/features/social/api';
 import { PostThumbGrid } from '@/features/social/components/PostThumbGrid';
-import { isEventPast } from '@/lib/eventStatus';
 import { formatCompact } from '@/lib/format';
+import { useRequireAuth } from '@/hooks/useRequireAuth';
 import { haptic } from '@/lib/haptics';
 import { shareContent } from '@/lib/share';
-import { useChatStore, useEventsStore, useSocialStore } from '@/store';
+import { useChatStore, useEventsStore } from '@/store';
 import { colors, layout, radius } from '@/theme';
+
+import { useOrganizationPage } from '../useOrganizationPage';
 
 const HERO_H = 240;
 const GLASS = 'rgba(0,0,0,0.45)';
@@ -25,21 +27,13 @@ export function OrganizationScreen() {
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const org = useOrganization(id);
-  const events = useEventsStore((s) => s.events);
+  const { upcoming, past } = useOrganizationPage(id);
+  const posts = useOrganizationPosts(id);
   const followed = useEventsStore((s) => s.followedOrgs.includes(id ?? ''));
   const toggleFollowOrg = useEventsStore((s) => s.toggleFollowOrg);
   const openConversationWith = useChatStore((s) => s.openConversationWith);
-  const toast = useToast();
+  const requireAuth = useRequireAuth();
 
-  const allPosts = useSocialStore((s) => s.posts);
-
-  const { upcoming, past } = useMemo(() => {
-    const mine = events.filter((e) => e.organizationId === id && e.status !== 'draft');
-    const pastEvents = mine.filter((e) => isEventPast(e));
-    return { upcoming: mine.filter((e) => !isEventPast(e)), past: pastEvents.reverse() };
-  }, [events, id]);
-  // Private posts only show to their author.
-  const orgPosts = useMemo(() => allPosts.filter((p) => p.organizationId === id && (p.isPublic || p.authorId === 'me')), [allPosts, id]);
 
   if (!org) {
     return (
@@ -50,19 +44,18 @@ export function OrganizationScreen() {
     );
   }
 
-  const onMessage = () => {
-    haptic.light();
-    // API mode: chat is 1:1 with the organization's owner (POST /conversations { participantId }).
-    if (API_ENABLED && (!org.ownerId || org.ownerId === 'me')) {
-      toast(org.ownerId === 'me' ? 'This is your organization' : "This organizer can't be messaged yet", 'info');
-      return;
-    }
-    const convId = openConversationWith(org.ownerId);
-    router.push(`/messages/${convId}`);
-  };
+  // M1: API chat is a DM with the organization's owner (POST /conversations { participantId: ownerId }); not for my own org.
+  const canMessage = !API_ENABLED || (!!org.ownerId && org.ownerId !== 'me');
+  const onMessage = () =>
+    requireAuth(() => {
+      haptic.light();
+      const convId = openConversationWith(org.ownerId);
+      router.push(`/messages/${convId}`);
+    });
 
-  const onShare = () =>
-    shareContent({ title: org.name, message: `Check out ${org.name} on Nest`, url: `https://nest.app/o/${org.id}` });
+  // E5: `shareUrl` is null when the server has no public web origin — no Share then.
+  const shareUrl = API_ENABLED ? org.shareUrl : `https://nest.app/o/${org.id}`;
+  const onShare = () => shareContent({ title: org.name, message: `Check out ${org.name} on Nest`, url: shareUrl });
 
   return (
     <View style={styles.root}>
@@ -74,7 +67,7 @@ export function OrganizationScreen() {
             <Header
           overlay
           title="Details"
-          right={<IconButton name="share-social-outline" backgroundColor={GLASS} onPress={onShare} accessibilityLabel="Share" />}
+          right={shareUrl ? <IconButton name="share-social-outline" backgroundColor={GLASS} onPress={onShare} accessibilityLabel="Share" /> : undefined}
         />
           </View>
         </View>
@@ -92,7 +85,13 @@ export function OrganizationScreen() {
               <AppText variant="caption" secondary>
                 {org.categories[0] ?? org.type} · {formatCompact(org.followers)} followers
               </AppText>
-              <View style={styles.rating}>
+              {/* R5: the rating opens the organization's reviews. */}
+              <Pressable
+                onPress={() => router.push(`/organization/${org.id}/reviews` as never)}
+                hitSlop={8}
+                style={styles.rating}
+                accessibilityRole="button"
+                accessibilityLabel="See reviews">
                 <Icon name="star" size={13} color={colors.primary} />
                 <AppText variant="captionMedium" color={colors.primary}>
                   {org.rating.toFixed(1)}
@@ -100,7 +99,8 @@ export function OrganizationScreen() {
                 <AppText variant="caption" secondary>
                   ({formatCompact(org.ratingCount)}+)
                 </AppText>
-              </View>
+                <Icon name="chevron-forward" size={12} color={colors.textSecondary} />
+              </Pressable>
             </View>
           </View>
 
@@ -116,13 +116,15 @@ export function OrganizationScreen() {
               variant={followed ? 'primary' : 'outline'}
               size="md"
               style={styles.flex}
-              onPress={() => {
-                haptic.selection();
-                toggleFollowOrg(org.id);
-              }}
+              onPress={() =>
+                requireAuth(() => {
+                  haptic.selection();
+                  toggleFollowOrg(org.id);
+                })
+              }
             />
-            <Button title="Message" size="md" style={styles.flex} onPress={onMessage} />
-            <IconButton name="share-social-outline" size={46} onPress={onShare} accessibilityLabel="Share organization" />
+            {canMessage ? <Button title="Message" size="md" style={styles.flex} onPress={onMessage} /> : null}
+            {shareUrl ? <IconButton name="share-social-outline" size={46} onPress={onShare} accessibilityLabel="Share organization" /> : null}
           </View>
 
           <SectionHeader title="Upcoming Events" />
@@ -138,8 +140,17 @@ export function OrganizationScreen() {
 
           <View style={styles.section}>
             <SectionHeader title="Posts" />
-            {orgPosts.length ? (
-              <PostThumbGrid posts={orgPosts} />
+            {posts.data.length ? (
+              <>
+                <PostThumbGrid posts={posts.data} />
+                {API_ENABLED && posts.hasMore ? (
+                  <Pressable onPress={() => void posts.loadMore()} disabled={posts.loading} style={styles.more} accessibilityRole="button">
+                    {posts.loading ? <ActivityIndicator color={colors.textSecondary} /> : <AppText variant="captionMedium">Load more</AppText>}
+                  </Pressable>
+                ) : null}
+              </>
+            ) : API_ENABLED && posts.loading ? (
+              <ActivityIndicator color={colors.primary} style={styles.more} />
             ) : (
               <EmptyState icon="images-outline" title="No posts yet" message={`${org.name} hasn't shared anything yet.`} />
             )}
@@ -176,9 +187,10 @@ const styles = StyleSheet.create({
   logo: { width: 72, height: 72, borderRadius: 36, backgroundColor: colors.surfaceHigh, borderWidth: 3, borderColor: colors.bg },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   name: { flexShrink: 1 },
-  rating: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
+  rating: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 4, marginTop: 2 },
   description: { marginTop: 16, lineHeight: 22 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 20, marginBottom: 12 },
   header: { position: 'absolute', left: layout.screenPadding, right: layout.screenPadding },
   section: { marginTop: 16 },
+  more: { alignItems: 'center', paddingVertical: 16 },
 });

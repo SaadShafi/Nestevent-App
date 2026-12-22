@@ -84,10 +84,10 @@ export function TicketScreen() {
     }
     setTransferring(true);
     try {
-      await transferTicketRemote(ticket.id, isEmail ? { email: v.toLowerCase() } : { phone: phone.startsWith('+') ? phone : `+${phone}` });
+      const res = await transferTicketRemote(ticket.id, isEmail ? { email: v.toLowerCase() } : { phone: phone.startsWith('+') ? phone : `+${phone}` });
       haptic.success();
       setTransferOpen(false);
-      toast('Ticket transferred', 'success');
+      toast(res.recipient?.name ? `Ticket sent to ${res.recipient.name}` : 'Ticket transferred', 'success');
       void refreshMyTicketsRemote().catch(() => undefined);
       if (router.canGoBack()) router.back();
     } catch (e) {
@@ -98,12 +98,18 @@ export function TicketScreen() {
     }
   };
 
-  // Ticket Validity (organizer setting): only shown/enforced while the event has it switched on.
+  // Ticket Validity. API mode (T1): the server's window and display state; type `event` = no rule (valid until
+  // the event ends), so nothing extra is shown. `validUntil` is exclusive, and absent means "No expiry".
+  // Mock mode: computed from the ticket type's rule while the event has validity switched on.
+  const sv = remote?.validity;
+  const serverRule = API_ENABLED && !!sv?.display && sv.type !== 'event';
   const tt = event.ticketTypes.find((t) => t.id === ticket.ticketTypeId);
-  const rule = event.validityEnabled ? ticketValidity(tt) : undefined;
-  const win = validityWindow(rule, ticket.purchasedAt);
-  const vState = rule ? validityState(win) : null;
-  const dateOnly = rule?.mode === 'date';
+  const rule = !API_ENABLED && event.validityEnabled ? ticketValidity(tt) : undefined;
+  const dateOnly = serverRule ? sv.type === 'date_only' : rule?.mode === 'date';
+  const win = serverRule
+    ? { from: sv.validFrom ? new Date(sv.validFrom) : undefined, until: sv.validUntil ? new Date(new Date(sv.validUntil).getTime() - (dateOnly ? 1 : 0)) : undefined }
+    : validityWindow(rule, ticket.purchasedAt);
+  const vState = serverRule ? sv.display! : rule ? validityState(win) : null;
 
   const onShare = () =>
     shareContent({
@@ -216,7 +222,7 @@ export function TicketScreen() {
           {event.venueName}, in {event.city}, {event.country === 'USA' ? 'US' : event.country}
         </AppText>
 
-        {rule ? (
+        {vState ? (
           <View style={styles.validity}>
             <View style={styles.validityHead}>
               <AppText variant="title" style={styles.flex} numberOfLines={1}>

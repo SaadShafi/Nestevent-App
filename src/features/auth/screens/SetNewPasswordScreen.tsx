@@ -2,7 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 
-import { API_ENABLED, authApi, errorMessage } from '@/api';
+import { API_ENABLED, authApi, CLIENT_VALIDATION, serverFieldErrors } from '@/api';
 import { AppText, Button, Header, Input, Screen, useToast } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
 import { isStrongPassword, required } from '@/lib/validation';
@@ -24,8 +24,11 @@ export function SetNewPasswordScreen() {
 
   const submit = async () => {
     const next: typeof errors = {};
-    if (!required(password)) next.password = 'Password is required';
-    else if (!isStrongPassword(password)) next.password = 'Password does not meet the requirements below';
+    if (CLIENT_VALIDATION) {
+      if (!required(password)) next.password = 'Password is required';
+      else if (!isStrongPassword(password)) next.password = 'Password does not meet the requirements below';
+    }
+    // The confirmation never reaches the server, so this check stays in the app.
     if (confirm !== password) next.confirm = 'Passwords do not match';
     setErrors(next);
     if (Object.keys(next).length) {
@@ -43,7 +46,8 @@ export function SetNewPasswordScreen() {
         await authApi.resetPassword(token, password);
       } catch (e) {
         haptic.error();
-        setErrors({ password: errorMessage(e, 'Could not update your password') });
+        const { fields, other } = serverFieldErrors(e, { newPassword: 'password' }, 'Could not update your password', ['password'] as const);
+        setErrors({ password: fields.password ?? other });
         return;
       } finally {
         setBusy(false);

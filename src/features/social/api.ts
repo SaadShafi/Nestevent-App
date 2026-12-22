@@ -4,9 +4,9 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { API_ENABLED, errorMessage, followsApi, getSelfId, isApiError, mapEvent, mapUser, postsApi, usersApi } from '@/api';
+import { API_ENABLED, errorMessage, followsApi, getSelfId, isApiError, mapEvent, mapUser, organizationsApi, postsApi, usersApi } from '@/api';
 import { mapComment, mapPost, mapPostAuthor, relationshipOf, type Relationship, fetchRelationship } from '@/api/ext/social';
-import type { CommentDto, EventDto, PostDto, PublicUserDto } from '@/api/types';
+import type { CommentDto, EventDto, PostDto, PublicUserDto, Schema } from '@/api/types';
 import { findUser } from '@/data/mock';
 import type { Comment, EventItem, Post, User } from '@/data/types';
 import { useAuthStore, useEventsStore, useSocialStore } from '@/store';
@@ -211,6 +211,7 @@ export function usePost(id: string | undefined) {
   const [loading, setLoading] = useState(API_ENABLED && !!id);
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
+  const [followersOnly, setFollowersOnly] = useState(false);
 
   const reload = useCallback(async () => {
     if (!API_ENABLED || !id) return;
@@ -219,9 +220,12 @@ export function usePost(id: string | undefined) {
       ingestPosts([await postsApi.get(id)]);
       setError(null);
       setNotFound(false);
+      setFollowersOnly(false);
     } catch (e) {
       if (isApiError(e) && (e.status === 404 || e.status === 403)) {
         setNotFound(true);
+        // X19: a followers-only post opened by a non-follower.
+        setFollowersOnly(e.code === 'FOLLOWERS_ONLY');
         useSocialStore.getState().deletePost(id);
       } else setError(errorMessage(e, 'Could not load this post'));
     } finally {
@@ -233,7 +237,7 @@ export function usePost(id: string | undefined) {
     void reload();
   }, [reload]);
 
-  return { post, loading: loading && !post, error, notFound, reload };
+  return { post, loading: loading && !post, error, notFound, followersOnly, reload };
 }
 
 // ---------- Comments ----------
@@ -339,6 +343,58 @@ export function useUserPosts(userId: string | undefined) {
     const fresh = userId === 'me' ? posts.filter((p) => p.authorId === 'me' && !ids.has(p.id) && !p.organizationId) : [];
     return [...fresh, ...loader.items.map((id) => byId.get(id)).filter((p): p is Post => !!p)];
   }, [posts, userId, loader.items]);
+  return { data, ...loader };
+}
+
+/** Posts made as an organization. API: GET /organizations/:id/posts (S2, page). Mock: posts tagged with the org. */
+export function useOrganizationPosts(orgId: string | undefined) {
+  const posts = useSocialStore((s) => s.posts);
+  const loader = usePagedLoader<string>(
+    async (page) => {
+      const r = await organizationsApi.posts(orgId!, (page as number) ?? 1, 30);
+      return { items: ingestPosts(r.data).map((p) => p.id), next: nextPage(r.pagination) };
+    },
+    [orgId],
+    API_ENABLED && !!orgId,
+  );
+  const data = useMemo(() => {
+    // Mock: private posts only show to their author.
+    if (!API_ENABLED) return posts.filter((p) => p.organizationId === orgId && (p.isPublic || p.authorId === 'me'));
+    const byId = new Map(posts.map((p) => [p.id, p]));
+    const ids = new Set(loader.items);
+    // Org posts cached but not in a loaded page yet (e.g. one I just published) go first.
+    const fresh = posts.filter((p) => p.organizationId === orgId && !ids.has(p.id));
+    return [...fresh, ...loader.items.map((id) => byId.get(id)).filter((p): p is Post => !!p)];
+  }, [posts, orgId, loader.items]);
+  return { data, ...loader };
+}
+
+/** A `UserEventCardDto` as a minimal event for `EventCard` (cards carry no ticket types). */
+function mapEventCard(c: Schema<'UserEventCardDto'>): EventItem {
+  return mapEvent({ ticketTypes: [], visibility: 'public', ...c, endAt: c.endAt ?? c.startAt, location: { city: c.city } } as never);
+}
+
+/**
+ * Events a user attends (API only): GET /users/:id/events?scope= (S5, page). The catalog copy wins when loaded.
+ * `errorCode` is ATTENDANCE_HIDDEN / PRIVATE_ACCOUNT when the user keeps attendance private.
+ */
+export function useUserEvents(userId: string | undefined, scope: 'upcoming' | 'past', enabled = true) {
+  const events = useEventsStore((s) => s.events);
+  const [cards, setCards] = useState<Record<string, EventItem>>({});
+  const loader = usePagedLoader<string>(
+    async (page) => {
+      const r = await usersApi.events(userId!, scope, (page as number) ?? 1, PAGE);
+      const mapped = r.data.map(mapEventCard);
+      setCards((c) => ({ ...c, ...Object.fromEntries(mapped.map((e) => [e.id, e])) }));
+      return { items: mapped.map((e) => e.id), next: nextPage(r.pagination) };
+    },
+    [userId, scope],
+    API_ENABLED && enabled && !!userId,
+  );
+  const data = useMemo(() => {
+    const byId = new Map(events.map((e) => [e.id, e]));
+    return loader.items.map((id) => byId.get(id) ?? cards[id]).filter((e): e is EventItem => !!e);
+  }, [events, cards, loader.items]);
   return { data, ...loader };
 }
 

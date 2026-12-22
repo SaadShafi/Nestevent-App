@@ -2,6 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { API_ENABLED, CLIENT_VALIDATION } from '@/api/config';
 import { isServerId, ticketFeePreview, type TicketFeeLine } from '@/api/ext/organizerEvents';
 import { AppText, Button, DateTimeField, Header, Input, Screen, Select, Stepper, useToast } from '@/components/ui';
 import type { TicketType, TicketTypeOptions } from '@/data/types';
@@ -74,11 +75,9 @@ export function TicketTypeFormScreen() {
   const [name, setName] = useState(base.name ?? '');
   const [description, setDescription] = useState(base.description ?? '');
   const [quantity, setQuantity] = useState(base.quantity != null ? String(base.quantity) : '');
-  const [popular, setPopular] = useState(!!o.popular);
 
   // Pricing
   const [price, setPrice] = useState(base.price != null ? String(base.price) : '');
-  const [absorbFees, setAbsorbFees] = useState(!!o.absorbFees);
 
   // Availability & limits
   const [limitSales, setLimitSales] = useState(!!(o.salesStart || o.salesEnd));
@@ -89,7 +88,6 @@ export function TicketTypeFormScreen() {
   const [limitQuantity, setLimitQuantity] = useState(o.limitQuantity ?? (initialMin !== 1 || initialMax !== DEFAULT_MAX));
   const [minPerOrder, setMinPerOrder] = useState(initialMin);
   const [maxPerOrder, setMaxPerOrder] = useState(initialMax);
-  const [markedSoldOut, setMarkedSoldOut] = useState(!!o.markedSoldOut);
   const [waitlist, setWaitlist] = useState(!!o.waitlist);
 
   // Visibility & access
@@ -97,10 +95,8 @@ export function TicketTypeFormScreen() {
   const [password, setPassword] = useState(o.password ?? '');
   const [hidden, setHidden] = useState(!!o.hidden);
   const [disabled, setDisabled] = useState(!!o.disabled);
-  const [availableOnline, setAvailableOnline] = useState(o.availableOnline !== false);
   const [availableInPerson, setAvailableInPerson] = useState(!!o.availableInPerson);
   const [allowTransfers, setAllowTransfers] = useState(o.allowTransfers !== false);
-  const [requireApproval, setRequireApproval] = useState(!!o.requireApproval);
 
   // Advanced
   const [ageRestriction, setAgeRestriction] = useState(base.ageRestriction ?? 'None');
@@ -115,39 +111,51 @@ export function TicketTypeFormScreen() {
   const sold = existing?.sold ?? 0;
   const priceNum = parseFloat(price) || 0;
 
-  // API mode: the saved ticket's real fees from GET /events/:id/fee-preview (shown while the price is unchanged).
-  const [serverFees, setServerFees] = useState<{ buyer?: TicketFeeLine; organizer?: TicketFeeLine } | null>(null);
+  // W2: the fee payer is per event — "You earn" comes from GET /events/:id/fee-preview for the event's payer
+  // (shown while the price is unchanged); offline, guests pay the fee on top.
+  const [serverFee, setServerFee] = useState<TicketFeeLine | undefined>();
+  /** API mode: the server's amount-only fee description (e.g. "Nest platform fee: $0.70 per $10 ticket"). */
+  const [feeSummary, setFeeSummary] = useState<string | undefined>();
   const feeEventId = eventId ?? draftId;
   useEffect(() => {
-    if (!remote || !existing || !isServerId(existing.id)) return;
+    if (!remote) return;
     let alive = true;
-    Promise.all([ticketFeePreview(feeEventId, 'buyer'), ticketFeePreview(feeEventId, 'organizer')])
-      .then(([b, o]) => alive && setServerFees({ buyer: b.lines.get(existing.id), organizer: o.lines.get(existing.id) }))
+    ticketFeePreview(feeEventId)
+      .then((p) => {
+        if (!alive) return;
+        setFeeSummary(p.summary || undefined);
+        if (existing && isServerId(existing.id)) setServerFee(p.lines.get(existing.id));
+      })
       .catch(() => undefined);
     return () => {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [remote, feeEventId, existing?.id]);
-  const serverLine = serverFees && existing && priceNum === existing.price ? (absorbFees ? serverFees.organizer : serverFees.buyer) : undefined;
+  const serverLine = existing && priceNum === existing.price ? serverFee : undefined;
 
   const fee = serverLine ? serverLine.fees : serviceFeeFor(priceNum);
-  const earn = serverLine ? serverLine.organizerNet : absorbFees ? Math.max(0, priceNum - fee) : priceNum;
-  const display = serverLine ? serverLine.buyerTotal : absorbFees ? priceNum : priceNum + fee;
+  const earn = serverLine ? serverLine.organizerNet : priceNum;
+  const display = serverLine ? serverLine.buyerTotal : priceNum + fee;
+  /** API mode without a server fee line (new ticket, changed price, unsaved event): no client-side fee formula. */
+  const feesAtCheckout = API_ENABLED && !serverLine && priceNum > 0;
 
   const validate = () => {
     const e: Errors = {};
-    if (!name.trim()) e.name = 'Ticket name is required';
+    // Price / quantity must be numbers to be sent at all; every other rule is the server's (API mode).
     if (!/^\d+(\.\d{1,2})?$/.test(price.trim())) e.price = 'Enter a valid price (e.g. 35 or 35.00)';
     if (!/^\d+$/.test(quantity.trim())) e.quantity = 'Enter a whole number';
-    else if (parseInt(quantity, 10) <= 0) e.quantity = 'Quantity must be greater than 0';
-    else if (parseInt(quantity, 10) < sold) e.quantity = `${sold} already sold — quantity can't go below that`;
-    if (limitQuantity && minPerOrder > maxPerOrder) e.limits = 'Minimum can’t be more than maximum';
-    if (limitSales) {
-      if (!salesStart && !salesEnd) e.sales = 'Pick a start and/or end time';
-      else if (salesStart && salesEnd && salesStart.getTime() >= salesEnd.getTime()) e.sales = 'Sales must start before they end';
+    if (CLIENT_VALIDATION) {
+      if (!name.trim()) e.name = 'Ticket name is required';
+      if (!e.quantity && parseInt(quantity, 10) <= 0) e.quantity = 'Quantity must be greater than 0';
+      else if (!e.quantity && parseInt(quantity, 10) < sold) e.quantity = `${sold} already sold — quantity can't go below that`;
+      if (limitQuantity && minPerOrder > maxPerOrder) e.limits = 'Minimum can’t be more than maximum';
+      if (limitSales) {
+        if (!salesStart && !salesEnd) e.sales = 'Pick a start and/or end time';
+        else if (salesStart && salesEnd && salesStart.getTime() >= salesEnd.getTime()) e.sales = 'Sales must start before they end';
+      }
+      if (passwordOn && !password.trim()) e.password = 'Enter a password';
     }
-    if (passwordOn && !password.trim()) e.password = 'Enter a password';
     setErrors(e);
     if (Object.keys(e).length) {
       haptic.error();
@@ -161,10 +169,9 @@ export function TicketTypeFormScreen() {
     if (!validate()) return;
     // Rules / validity are edited on their own screens — carry them over (drop a link whose target is gone).
     const link = o.link && source.some((t) => t.id === o.link!.ticketTypeId) ? o.link : undefined;
+    // K2 / W2 / W3 (PM): no approval, per-ticket absorb fees or manual sold-out / popular / online flags.
     const options: TicketTypeOptions = {
-      popular: popular || undefined,
       validity: o.validity,
-      absorbFees: absorbFees || undefined,
       salesStart: limitSales && salesStart ? salesStart.toISOString() : undefined,
       salesEnd: limitSales && salesEnd ? salesEnd.toISOString() : undefined,
       validUntil: o.validity ? undefined : o.validUntil,
@@ -173,11 +180,8 @@ export function TicketTypeFormScreen() {
       password: passwordOn ? password.trim() : undefined,
       hidden: hidden || undefined,
       disabled: disabled || undefined,
-      availableOnline,
       availableInPerson,
       allowTransfers,
-      requireApproval: requireApproval || undefined,
-      markedSoldOut: markedSoldOut || undefined,
       waitlist: waitlist || undefined,
     };
     (Object.keys(options) as (keyof TicketTypeOptions)[]).forEach((k) => options[k] === undefined && delete options[k]);
@@ -275,11 +279,23 @@ export function TicketTypeFormScreen() {
           error={errors.price}
         />
         <View style={styles.breakdown}>
-          <ValueRow label="You earn" hint={absorbFees ? 'After the service fee you absorb' : undefined} value={money(earn)} />
-          <ValueRow label="Service fee" hint={priceNum > 0 ? (serverLine ? 'Platform + processing fees' : '10% + $1.29 per ticket') : 'Free tickets have no fee'} value={money(fee)} />
-          <ValueRow label="Display price" hint="What guests see" value={priceNum > 0 ? money(display) : 'Free'} bold last />
+          {feesAtCheckout ? (
+            <>
+              <ValueRow label="Ticket price" value={money(priceNum)} />
+              <ValueRow label="Service fee" hint={feeSummary ?? 'Fees calculated at checkout'} value="At checkout" bold last />
+            </>
+          ) : (
+            <>
+              <ValueRow label="You earn" value={money(earn)} />
+              <ValueRow
+                label="Service fee"
+                hint={priceNum > 0 ? (serverLine ? 'Platform + processing fees' : '10% + $1.29 per ticket') : 'Free tickets have no fee'}
+                value={money(fee)}
+              />
+              <ValueRow label="Display price" hint="What guests see" value={priceNum > 0 ? money(display) : 'Free'} bold last />
+            </>
+          )}
         </View>
-        <ToggleRow title="Absorb fees" subtitle="Pay the service fee yourself so guests see the ticket price only" value={absorbFees} onChange={setAbsorbFees} last />
       </FormCard>
 
       {/* Availability & limits */}
@@ -314,8 +330,6 @@ export function TicketTypeFormScreen() {
             </AppText>
           ) : null}
         </ToggleRow>
-        <ToggleRow title="Popular" subtitle="Show a Popular badge on this ticket" value={popular} onChange={setPopular} />
-        <ToggleRow title="Mark as sold out" subtitle="Disable additional sales" value={markedSoldOut} onChange={setMarkedSoldOut} />
         <ToggleRow
           title="Waitlist"
           subtitle="Allow people to join a waitlist to buy this ticket type if more become available"
@@ -349,10 +363,8 @@ export function TicketTypeFormScreen() {
         </ToggleRow>
         <ToggleRow title="Hide ticket" subtitle="Hide from the event page" value={hidden} onChange={setHidden} />
         <ToggleRow title="Disable ticket" subtitle="Keep the ticket visible but stop it being purchased" value={disabled} onChange={setDisabled} />
-        <ToggleRow title="Available online" subtitle="Let guests buy this ticket on your event page" value={availableOnline} onChange={setAvailableOnline} />
         <ToggleRow title="Available in person" subtitle="Sell this ticket at the door" value={availableInPerson} onChange={setAvailableInPerson} />
-        <ToggleRow title="Allow transfers" subtitle="Attendees can transfer to another user" value={allowTransfers} onChange={setAllowTransfers} />
-        <ToggleRow title="Require approval" subtitle="Purchases require organizer approval" value={requireApproval} onChange={setRequireApproval} last />
+        <ToggleRow title="Allow transfers" subtitle="Attendees can transfer to another user" value={allowTransfers} onChange={setAllowTransfers} last />
       </FormCard>
 
       {/* Advanced */}

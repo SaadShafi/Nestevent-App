@@ -59,6 +59,8 @@ type SocialState = {
   removePost: (id: string) => Promise<void>;
   addComment: (postId: string, text: string, parentId?: string) => Promise<void>;
   toggleCommentLike: (commentId: string) => Promise<void>;
+  /** Delete a comment (mine, or any on my post). API: DELETE /comments/:id. Removes it (and its replies) locally. */
+  deleteComment: (commentId: string) => Promise<void>;
   toggleFollow: (userId: string) => Promise<void>;
   isFollowing: (userId: string) => boolean;
   removeFollower: (userId: string) => Promise<void>;
@@ -103,11 +105,12 @@ export const useSocialStore = create<SocialState>()(
       };
 
       return {
-        posts: POSTS,
-        comments: COMMENTS,
-        following: ['u_kesha', 'u_f0', 'u_f1', 'u_f2'],
-        followers: initialFollowers,
-        followRequests: ['u_f3', 'u_f4', 'u_f5', 'u_f6', 'u_talan', 'u_robert'],
+        // API mode starts empty: feeds, comments and the follow graph load from the server.
+        posts: API_ENABLED ? [] : POSTS,
+        comments: API_ENABLED ? [] : COMMENTS,
+        following: API_ENABLED ? [] : ['u_kesha', 'u_f0', 'u_f1', 'u_f2'],
+        followers: API_ENABLED ? [] : initialFollowers,
+        followRequests: API_ENABLED ? [] : ['u_f3', 'u_f4', 'u_f5', 'u_f6', 'u_talan', 'u_robert'],
         reports: [],
         users: {},
         requested: [],
@@ -169,7 +172,8 @@ export const useSocialStore = create<SocialState>()(
             location: input.location || undefined,
             visibility: input.isPublic ? 'public' : 'followers',
             eventId: input.eventId,
-            // No `organizationId` on POST /posts yet (backend gap) — posts are always by the signed-in user.
+            // S1: Owners / Event Managers post as the organization (the server forces it public).
+            organizationId: input.organizationId,
           });
           const post = mapPost(dto);
           set((s) => ({ posts: [post, ...s.posts.filter((p) => p.id !== post.id)] }));
@@ -226,6 +230,22 @@ export const useSocialStore = create<SocialState>()(
             patchComment(commentId, (c) => ({ ...c, likedByMe: before.likedByMe, likes: before.likes }));
             throw e;
           }
+        },
+
+        deleteComment: async (commentId) => {
+          const target = findComment(commentId);
+          if (!target) return;
+          if (API_ENABLED) await postsApi.deleteComment(commentId);
+          const parent = get().comments.find((c) => c.replies?.some((r) => r.id === commentId));
+          // A deleted top-level comment takes its loaded replies off the post count too (the server hides them with it).
+          const removed = parent ? 1 : 1 + (target.replies?.length ?? 0);
+          set((s) => ({
+            comments: parent
+              ? s.comments.map((c) => (c.id === parent.id ? { ...c, replies: (c.replies ?? []).filter((r) => r.id !== commentId) } : c))
+              : s.comments.filter((c) => c.id !== commentId),
+            replyCounts: parent ? { ...s.replyCounts, [parent.id]: Math.max(0, (s.replyCounts[parent.id] ?? 1) - 1) } : s.replyCounts,
+            posts: s.posts.map((p) => (p.id === target.postId ? { ...p, comments: Math.max(0, p.comments - (API_ENABLED ? 1 : removed)) } : p)),
+          }));
         },
 
         toggleFollow: async (userId) => {
@@ -352,11 +372,21 @@ export const useSocialStore = create<SocialState>()(
     {
       name: 'nest.social',
       storage: zustandStorage,
+      // API mode: drop mock posts / comments / follow ids persisted by an older mock build.
+      merge: (persisted, current) => {
+        const p = { ...((persisted ?? {}) as Partial<SocialState>) };
+        if (API_ENABLED) {
+          if (p.posts) p.posts = p.posts.filter((x) => isServerId(x.id));
+          if (p.comments) p.comments = p.comments.filter((x) => isServerId(x.id));
+          for (const k of ['following', 'followers', 'followRequests'] as const) if (p[k]) p[k] = p[k]!.filter(isServerId);
+        }
+        return { ...current, ...p };
+      },
       version: 1,
-      // v1: seed mock posts added since (e.g. organization posts) into existing installs.
+      // v1: seed mock posts added since (e.g. organization posts) into existing installs (mock mode only).
       migrate: (persisted, version) => {
         const s = persisted as SocialState;
-        if (version < 1 && s?.posts) {
+        if (!API_ENABLED && version < 1 && s?.posts) {
           const have = new Set(s.posts.map((p) => p.id));
           s.posts = [...s.posts, ...POSTS.filter((p) => !have.has(p.id))];
         }

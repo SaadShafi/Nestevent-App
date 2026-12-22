@@ -41,7 +41,10 @@ export function MyTicketsScreen() {
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(
     async (pull = false) => {
-      if (!API_ENABLED || !isAuthenticated) return;
+      if (!API_ENABLED || !isAuthenticated) {
+        setLoading(false);
+        return;
+      }
       if (pull) setRefreshing(true);
       try {
         await refreshMyTicketsRemote();

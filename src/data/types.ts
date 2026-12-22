@@ -25,6 +25,8 @@ export type User = {
   interests: string[];
   mutualFriends?: number;
   kind?: 'people' | 'promoter';
+  /** API: public web link; missing/empty = hide Share. */
+  shareUrl?: string;
 };
 
 export type Organization = {
@@ -48,6 +50,10 @@ export type Organization = {
   location?: string;
   zipcode?: string;
   ownerId: string;
+  /** API: public web link; missing/empty = hide Share. */
+  shareUrl?: string;
+  /** API: the signed-in user's membership (O5). */
+  myMembership?: { role: 'owner' | 'event_manager' | 'door_manager'; eventIds: string[]; canSellAtDoor: boolean };
 };
 
 export type TicketType = {
@@ -224,6 +230,14 @@ export type EventItem = {
   /** Submitted for admin review (server status `pending_review`, E2): listed with drafts, shown as "In review". */
   inReview?: boolean;
   stats?: { revenue: number; ticketsSold: number; pageVisits: number };
+  /** API: public web link; missing/empty = hide Share. */
+  shareUrl?: string;
+  /** API (E1, detail only): guest-list places left; 0 = Full. */
+  guestListRemaining?: number | null;
+  /** API (K3): event-level waitlist switch (default on). */
+  waitlistEnabled?: boolean;
+  /** API (E3): the viewer's own state on this event. */
+  viewer?: { favorited: boolean; hasTicket: boolean; invited: boolean; rsvpOrderId?: string | null; orderIds: string[]; waitlist?: { id: string; status: string; position: number; offerExpiresAt?: string } };
 };
 
 export type CartLine = { ticketTypeId: string; qty: number };
@@ -319,6 +333,8 @@ export type Post = {
   likedByMe?: boolean;
   savedByMe?: boolean;
   editedAt?: string;
+  /** API: public web link; missing/empty = hide Share. */
+  shareUrl?: string;
 };
 
 export type Review = {

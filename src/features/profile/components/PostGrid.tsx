@@ -23,7 +23,7 @@ type Props = {
   posts?: readonly Post[];
 };
 
-/** 3-column grid of post tiles with the "▶ 5k" play caption; tapping opens the post. */
+/** 3-column grid of post tiles with a "♥ 12k" likes caption; tapping opens the post. */
 export function PostGrid({ images = IMG.grid, horizontalPadding = layout.screenPadding, posts: ownPosts }: Props) {
   const router = useRouter();
   const { width } = useWindowDimensions();
@@ -44,7 +44,8 @@ export function PostGrid({ images = IMG.grid, horizontalPadding = layout.screenP
     <View style={styles.grid}>
       {tiles.map((uri, i) => {
         const post = posts.length ? posts[i % posts.length] : undefined;
-        const views = post ? post.likes : 5000;
+        // The real like count of the tile's post (placeholder tiles without a post show none).
+        const likes = post?.likes;
         return (
           <Pressable
             key={`${uri}-${i}`}
@@ -58,10 +59,12 @@ export function PostGrid({ images = IMG.grid, horizontalPadding = layout.screenP
                 <Icon name="videocam" size={14} color={colors.white} />
               </View>
             ) : null}
-            <View style={styles.caption}>
-              <Icon name="play-outline" size={12} color={colors.white} />
-              <AppText variant="captionMedium">{formatCompact(Math.min(views, 5000))}</AppText>
-            </View>
+            {likes != null ? (
+              <View style={styles.caption} accessibilityLabel={`${likes} ${likes === 1 ? 'like' : 'likes'}`}>
+                <Icon name="heart" size={12} color={colors.white} />
+                <AppText variant="captionMedium">{formatCompact(likes)}</AppText>
+              </View>
+            ) : null}
           </Pressable>
         );
       })}

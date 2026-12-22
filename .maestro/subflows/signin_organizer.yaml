@@ -1,10 +1,38 @@
+# Fresh install → Organizer → "Continue with Apple" (mock sign-in) → Create Organization → Organizer home.
+# A new organizer has no organization yet, so the app routes to Create Organization first.
 appId: com.nestevent.app
 ---
 - runFlow:
     file: start_role.yaml
     env:
       ROLE: "I'm An Organizer"
-- tapOn: "Continue with Apple"
+- tapOn: ".*Continue with Apple"
+- extendedWaitUntil:
+    visible: "Create Organization"
+    timeout: 20000
+- tapOn: "NightBloom"
+- inputText: "Maestro Nights"
+- pressKey: Enter
+- tapOn: "Select.*"
+- tapOn: "Promoter"
+- tapOn: "Enter Your Email"
+- inputText: "maestro@nest.test"
+- pressKey: Enter
+- scrollUntilVisible:
+    element: "Phone Number"
+    direction: DOWN
+- tapOn: "Phone Number"
+- inputText: "4155550123"
+- pressKey: Enter
+- tapOn: "Save & Continue"
+- extendedWaitUntil:
+    visible: "Team & Roles"
+    timeout: 10000
+- tapOn: "Skip"
+- extendedWaitUntil:
+    visible: "Go to Home"
+    timeout: 10000
+- tapOn: "Go to Home"
 - extendedWaitUntil:
     visible: "Marketing Hub"
     timeout: 20000

@@ -1,5 +1,7 @@
 import { api, putToPresignedUrl } from '../client';
-import type { ContentDto, ContentKind, ContractDto, EventDto, MediaPurpose, OrganizationDto, PresignDto, TaxonomyEntryDto, TaxonomyKind } from '../types';
+import type { ContentDto, ContentKind, ContractDto, EventDto, MediaPurpose, NotificationTypeInfoDto, OrganizationDto, PaymentsConfigDto, PresignDto, PublicUserDto, Schema, TaxonomyEntryDto, TaxonomyKind } from '../types';
+
+type SearchQuery = { q: string; page?: number; limit?: number; lat?: number; lng?: number };
 
 export const taxonomyApi = {
   /** CMS-01 lists. Send the `key` (e.g. `house`) to the API, show the `label`. */
@@ -13,10 +15,16 @@ export const contentApi = {
 
 export const metaApi = {
   contract: () => api.get<ContractDto>('/meta/contract', { auth: 'none' }),
-  paymentsConfig: () => api.get<{ publishableKey: string | null; methods?: string[] } & Record<string, unknown>>('/payments/config', { auth: 'none' }),
+  /** L3: `savedCards` says whether orders return `customer` + `ephemeralKey`; `apple_pay` is listed only with a merchant id. */
+  paymentsConfig: () => api.get<PaymentsConfigDto>('/payments/config', { auth: 'none' }),
+  /** C7: every socket event with payload and ack shape. */
+  realtime: () => api.get<Schema<'RealtimeContractDto'>>('/meta/realtime', { auth: 'none' }),
+  /** C6: every notification type with its audience and guaranteed `data` keys. */
+  notificationTypes: () => api.get<NotificationTypeInfoDto[]>('/notifications/types'),
 };
 
 export const discoveryApi = {
+  /** X15: works signed out too (popularity + location ranking); signed in it is personalised. */
   feed: (q: { cursor?: string; limit?: number; lat?: number; lng?: number; category?: string } = {}) => api.cursor<EventDto>('/discovery/feed', q),
   following: (q: { cursor?: string; limit?: number } = {}) => api.cursor<EventDto>('/discovery/following', q),
   featured: (page = 1) => api.page<EventDto>('/discovery/featured', { page }, { auth: 'none' }),
@@ -27,13 +35,16 @@ export const discoveryApi = {
     const hasLoc = q.lat != null && q.lng != null;
     return api.page<EventDto>('/discovery/tonight', { page: q.page, limit: q.limit, lat: hasLoc ? q.lat : undefined, lng: hasLoc ? q.lng : undefined }, { auth: 'none' });
   },
+  /** @deprecated H5 — use organizationsApi.top(). */
   topOrganizers: () => api.get<OrganizationDto[]>('/discovery/top-organizers', { auth: 'none' }),
   /** @deprecated Same keys as taxonomyApi.list('event_category'), without labels — use that instead. */
   categories: () => api.get<string[]>('/discovery/categories', { auth: 'none' }),
   /** @deprecated Use taxonomyApi.list('interest'). */
   interests: () => api.get<string[] | TaxonomyEntryDto[]>('/discovery/interests', { auth: 'none' }),
-  search: (q: string, type: 'events' | 'organizations' | 'users' = 'events', extra: { lat?: number; lng?: number; page?: number } = {}) =>
-    api.get<unknown>('/discovery/search', { query: { q, type, ...extra } }),
+  /** H1: typed search. Users carry `mutualFollowers`, `relationship` and `shareUrl`. */
+  searchEvents: (q: SearchQuery) => api.page<EventDto>('/discovery/search/events', q),
+  searchOrganizations: (q: SearchQuery) => api.page<OrganizationDto>('/discovery/search/organizations', q),
+  searchUsers: (q: SearchQuery) => api.page<PublicUserDto>('/discovery/search/users', q),
 };
 
 export const mediaApi = {

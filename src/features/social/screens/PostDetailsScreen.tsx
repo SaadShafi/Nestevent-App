@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
-import { API_ENABLED, errorMessage } from '@/api';
+import { errorMessage } from '@/api';
 import { pickMedia } from '@/components/PhotoPicker';
 import { Button, Header, Icon, Screen, useToast } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
@@ -29,18 +29,14 @@ export function PostDetailsScreen() {
   const original = useSocialStore((s) => (draft.editingId ? s.posts.find((p) => p.id === draft.editingId) : undefined));
   const editing = !!draft.editingId;
   const [busy, setBusy] = useState(false);
-  // API: PATCH /posts/:id can't change media, so the carousel is read-only while editing.
-  const mediaLocked = API_ENABLED && editing;
 
   const addMore = async () => {
-    if (mediaLocked) return toast("Photos and videos can't be changed after posting", 'info');
     haptic.light();
     const picked = await pickMedia({ multiple: true, videos: true });
     if (picked.length) draft.addMedia(picked);
   };
 
   const remove = (uri: string) => {
-    if (mediaLocked) return toast("Photos and videos can't be changed after posting", 'info');
     if (draft.media.length <= 1) return toast('A post needs at least one photo or video', 'info');
     haptic.medium();
     draft.removeMedia(uri);
@@ -106,21 +102,30 @@ export function PostDetailsScreen() {
         decelerationRate="fast"
         snapToInterval={CARD_W + 16}
         contentContainerStyle={styles.carousel}>
-        {draft.media.map((uri) => (
-          <Pressable
-            key={uri}
-            onLongPress={() => remove(uri)}
-            delayLongPress={400}
-            style={({ pressed }) => [styles.card, pressed && styles.pressed]}
-            accessibilityHint="Long press to remove">
-            <MediaThumb uri={uri} kind={draft.kinds[uri]} badgeSize={48} />
-          </Pressable>
-        ))}
-        <View style={styles.addWrap}>
-          <Pressable onPress={addMore} style={({ pressed }) => [styles.add, pressed && styles.pressed]} accessibilityLabel="Add media">
-            <Icon name="add" size={26} color={colors.white} />
-          </Pressable>
-        </View>
+        {/* S3: editing is captions only — media is read-only once posted. */}
+        {draft.media.map((uri) =>
+          editing ? (
+            <View key={uri} style={styles.card}>
+              <MediaThumb uri={uri} kind={draft.kinds[uri]} badgeSize={48} />
+            </View>
+          ) : (
+            <Pressable
+              key={uri}
+              onLongPress={() => remove(uri)}
+              delayLongPress={400}
+              style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+              accessibilityHint="Long press to remove">
+              <MediaThumb uri={uri} kind={draft.kinds[uri]} badgeSize={48} />
+            </Pressable>
+          ),
+        )}
+        {editing ? null : (
+          <View style={styles.addWrap}>
+            <Pressable onPress={addMore} style={({ pressed }) => [styles.add, pressed && styles.pressed]} accessibilityLabel="Add media">
+              <Icon name="add" size={26} color={colors.white} />
+            </Pressable>
+          </View>
+        )}
       </ScrollView>
     </Screen>
   );

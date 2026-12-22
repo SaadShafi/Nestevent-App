@@ -5,7 +5,8 @@
  *    and kept in secure storage), download the encrypted roster and decrypt it on the device.
  *    Key = HKDF-SHA256(deviceKey, salt = eventId, info = "nest-roster-v1", 32 bytes); cipher AES-256-GCM.
  * 2. `scanOffline(eventId, code)`: check a QR code against the roster with no network, mark it used locally and
- *    queue the admission.
+ *    queue the admission. NEST2 signatures are verified with the per-event key inside the roster (C11), and the
+ *    ticket code must match the roster's `codeHash` (sha256 hex — the plain code is never in the roster).
  * 3. `syncOffline(eventId)`: upload queued admissions in order (POST /scan/sync). The first scan the server
  *    accepts wins; duplicates come back as conflicts.
  *
@@ -15,23 +16,25 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { gcm } from '@noble/ciphers/aes.js';
 import { bytesToUtf8 } from '@noble/ciphers/utils.js';
 import { hkdf } from '@noble/hashes/hkdf.js';
+import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
-import { hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
+import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 
-import { uid } from '@/lib/format';
-
+import { newIdempotencyKey } from './client';
 import { scanningApi } from './services/scanning';
 import { getDeviceId } from './session';
+import type { Schema } from './types';
 
-export type RosterTicket = {
-  id: string;
-  code?: string;
-  status?: string;
-  holderName?: string;
-  ticketTypeName?: string;
-  [k: string]: unknown;
+/** D1: one roster entry (decrypted `OfflineRosterDto.tickets[]`). */
+export type RosterTicket = Schema<'OfflineRosterTicketDto'>;
+export type OfflineRoster = {
+  eventId: string;
+  generatedAt: string;
+  authorizedUntil?: string;
+  /** Per-event QR verification key (base64) — verifies NEST2 signatures offline. */
+  qrKey?: string;
+  tickets: RosterTicket[];
 };
-export type OfflineRoster = { eventId: string; generatedAt: string; tickets: RosterTicket[]; raw: unknown };
 export type OfflineScanResult = { result: 'valid' | 'already_used' | 'invalid' | 'not_valid'; ticket?: RosterTicket; message: string };
 type QueuedScan = { scanId: string; code: string; scannedAt: string; sequence: number };
 
@@ -102,15 +105,27 @@ export function decryptRoster(enc: EncryptedRoster, deviceKey: string, eventId: 
   throw new Error('Could not decrypt the roster with this device key');
 }
 
-/** The roster's plaintext shape isn't documented; accept `{ tickets: [...] }`, `{ entries: [...] }` or a bare array. */
-function normalizeTickets(plain: unknown): RosterTicket[] {
-  const p = plain as Record<string, unknown> | unknown[];
-  const list = Array.isArray(p) ? p : ((p.tickets ?? p.entries ?? p.roster ?? []) as unknown[]);
-  return list
-    .map((t) => t as Record<string, unknown>)
-    .map((t) => ({ ...t, id: String(t.id ?? t.ticketId ?? t._id ?? ''), code: (t.code ?? t.ticketCode) as string | undefined }))
-    .filter((t) => t.id);
+function b64UrlNoPad(bytes: Uint8Array) {
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return globalThis.btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
+
+/** C11: sig = first 22 chars of base64url(HMAC-SHA256(eventKey, "ticketId|eventId|code")). */
+export function qrSignature(qrKey: string, ticketId: string, eventId: string, code: string) {
+  return b64UrlNoPad(hmac(sha256, b64ToBytes(qrKey), utf8ToBytes(`${ticketId}|${eventId}|${code}`))).slice(0, 22);
+}
+
+/** `NEST2|ticketId|eventId|code|sig`, legacy `NEST|ticketId|eventId|code`, or a typed `NEST-XXXXXXXXXX` code. */
+function parseQr(input: string): { code: string; ticketId?: string; eventId?: string; sig?: string } {
+  const raw = input.trim();
+  if (!raw.includes('|')) return { code: raw.toUpperCase() };
+  const parts = raw.split('|');
+  if (parts[0] === 'NEST2' && parts.length === 5) return { ticketId: parts[1], eventId: parts[2], code: parts[3], sig: parts[4] };
+  return { ticketId: parts[1], eventId: parts[2], code: parts[parts.length - 1] };
+}
+
+const codeHash = (code: string) => bytesToHex(sha256(utf8ToBytes(code)));
 
 // ---------- public API ----------
 /** Register this device (if needed) and download + decrypt the roster. Call while online, before doors open. */
@@ -134,8 +149,14 @@ export async function prepareOffline(eventId: string, deviceName = 'Door scanner
     await secureSet(KEY_PREFIX + eventId, deviceKey);
     enc = (await scanningApi.roster(eventId)) as unknown as EncryptedRoster;
   }
-  const plain = decryptRoster(enc, deviceKey, eventId);
-  const roster: OfflineRoster = { eventId, generatedAt: enc.generatedAt ?? new Date().toISOString(), tickets: normalizeTickets(plain), raw: plain };
+  const plain = decryptRoster(enc, deviceKey, eventId) as Schema<'OfflineRosterDto'>;
+  const roster: OfflineRoster = {
+    eventId,
+    generatedAt: plain.syncAt ?? enc.generatedAt ?? new Date().toISOString(),
+    authorizedUntil: plain.authorizedUntil,
+    qrKey: plain.qr?.key,
+    tickets: plain.tickets ?? [],
+  };
   await AsyncStorage.setItem(ROSTER_PREFIX + eventId, JSON.stringify(roster));
   return roster;
 }
@@ -144,23 +165,38 @@ export async function loadOfflineRoster(eventId: string): Promise<OfflineRoster 
   return readJson<OfflineRoster | null>(ROSTER_PREFIX + eventId, null);
 }
 
-/** QR payloads look like `NEST2|…|<ticketId>|…|<code>`; match any `|` part against roster ids / codes. */
-function findTicket(roster: OfflineRoster, code: string) {
-  const parts = new Set([code.trim(), ...code.split('|').map((x) => x.trim())]);
-  return roster.tickets.find((t) => parts.has(t.id) || (t.code != null && parts.has(t.code)));
+/** Checks a scanned code against the roster the way the server does, without the network. */
+export function checkOffline(roster: OfflineRoster, input: string, now = Date.now()): OfflineScanResult {
+  const qr = parseQr(input);
+  if (qr.eventId && qr.eventId !== roster.eventId) return { result: 'invalid', message: 'This ticket is for another event' };
+  if (qr.sig != null) {
+    if (!roster.qrKey) return { result: 'invalid', message: 'Download the guest list again to verify tickets offline' };
+    if (qrSignature(roster.qrKey, qr.ticketId!, qr.eventId!, qr.code) !== qr.sig) return { result: 'invalid', message: 'Invalid ticket (signature check failed)' };
+  }
+  const hash = codeHash(qr.code);
+  const ticket = roster.tickets.find((t) => (qr.ticketId ? t.id === qr.ticketId : true) && t.codeHash === hash);
+  if (!ticket) return { result: 'invalid', message: 'Ticket not found on this guest list' };
+  if (ticket.revoked || ticket.refunded || ['refunded', 'cancelled', 'void'].includes(ticket.status)) {
+    return { result: 'not_valid', ticket, message: ticket.refunded || ticket.status === 'refunded' ? 'Ticket was refunded' : 'Ticket is no longer valid' };
+  }
+  if (ticket.refundPending) return { result: 'not_valid', ticket, message: 'A refund is pending for this ticket' };
+  if (ticket.validFrom && now < Date.parse(ticket.validFrom)) return { result: 'not_valid', ticket, message: 'Ticket is not valid yet' };
+  if (ticket.validUntil && now > Date.parse(ticket.validUntil)) return { result: 'not_valid', ticket, message: 'Ticket has expired' };
+  if (ticket.checkedIn || ticket.status === 'used') return { result: 'already_used', ticket, message: 'Already scanned' };
+  return { result: 'valid', ticket, message: 'Valid ticket (offline)' };
 }
 
 export async function scanOffline(eventId: string, code: string): Promise<OfflineScanResult> {
   const roster = await loadOfflineRoster(eventId);
   if (!roster) return { result: 'invalid', message: 'Download the guest list before scanning offline' };
-  const ticket = findTicket(roster, code);
-  if (!ticket) return { result: 'invalid', message: 'Ticket not found on this guest list' };
-  const status = String(ticket.status ?? 'valid');
-  if (['refunded', 'cancelled', 'void', 'revoked'].includes(status)) return { result: 'not_valid', ticket, message: `Ticket is ${status}` };
+  const check = checkOffline(roster, code);
+  if (check.result !== 'valid' || !check.ticket) return check;
+  const ticket = check.ticket;
   const used = await readJson<string[]>(USED_PREFIX + eventId, []);
-  if (status === 'used' || used.includes(ticket.id)) return { result: 'already_used', ticket, message: 'Already scanned' };
+  if (used.includes(ticket.id)) return { result: 'already_used', ticket, message: 'Already scanned' };
   const queue = await readJson<QueuedScan[]>(QUEUE_PREFIX + eventId, []);
-  queue.push({ scanId: uid('scan'), code, scannedAt: new Date().toISOString(), sequence: queue.length + 1 });
+  // The server requires a UUID scanId (it de-duplicates retried uploads by it).
+  queue.push({ scanId: newIdempotencyKey(), code, scannedAt: new Date().toISOString(), sequence: queue.length + 1 });
   await AsyncStorage.multiSet([
     [QUEUE_PREFIX + eventId, JSON.stringify(queue)],
     [USED_PREFIX + eventId, JSON.stringify([...used, ticket.id])],

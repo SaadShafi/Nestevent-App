@@ -1,6 +1,8 @@
 import { StyleSheet, View } from 'react-native';
 
 import { ProfilePhotoPicker } from '@/components/PhotoPicker';
+import { CLIENT_VALIDATION } from '@/api/config';
+import { serverFieldErrors } from '@/api/errors';
 import { Button, Input, PhoneInput, Select } from '@/components/ui';
 import { isEmail, isPhone, required } from '@/lib/validation';
 
@@ -31,6 +33,8 @@ export const emptyMemberForm = (): TeamMemberFormValue => ({
 /** Field-level validation. Returns an empty object when the form is valid. */
 export function validateMemberForm(v: TeamMemberFormValue): TeamMemberFormErrors {
   const e: TeamMemberFormErrors = {};
+  // API mode: the invite / member calls validate (VALIDATION_ERROR → `memberFieldErrors`).
+  if (!CLIENT_VALIDATION) return e;
   if (!required(v.name)) e.name = 'Enter the point of contact name';
   if (!required(v.email)) e.email = 'Email address is required';
   else if (!isEmail(v.email)) e.email = 'Enter a valid email address';
@@ -96,3 +100,8 @@ export function TeamMemberForm({ value, onChange, errors = {}, events, submitLab
 const styles = StyleSheet.create({
   add: { marginBottom: 20 },
 });
+
+/** Server validation messages of a team invite / member call, mapped onto the form (rest → `other` for a toast). */
+export function memberFieldErrors(err: unknown, fallback: string) {
+  return serverFieldErrors(err, {}, fallback, ['name', 'email', 'phone', 'role'] as const);
+}

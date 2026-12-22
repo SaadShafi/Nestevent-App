@@ -4,13 +4,30 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { API_ENABLED, errorMessage, isApiError, loadOfflineRoster, NETWORK_ERROR, pendingOfflineScans, prepareOffline, scanningApi, scanOffline, syncOffline, TIMEOUT, type ScanResult } from '@/api';
+import {
+  API_ENABLED,
+  errorMessage,
+  isApiError,
+  loadOfflineRoster,
+  mapHostTicket,
+  NETWORK_ERROR,
+  pendingOfflineScans,
+  prepareOffline,
+  scanningApi,
+  scanOffline,
+  syncOffline,
+  TIMEOUT,
+  type ScanResult,
+} from '@/api';
+import type { ScanResultDto } from '@/api/types';
 import { AppText, BottomSheet, Button, Icon, IconButton, Input, Screen, useToast } from '@/components/ui';
+import type { Ticket } from '@/data/types';
 import { haptic } from '@/lib/haptics';
 import { useTicketsStore } from '@/store';
 import { colors, layout, radius } from '@/theme';
 
 import { HolderTicketsSheet } from '../components/HolderTicketsSheet';
+import { useScanStats } from '../useScanStats';
 import { ticketsForHolder } from '../utils';
 
 const FRAME = 260;
@@ -18,6 +35,13 @@ const GLASS = 'rgba(0,0,0,0.45)';
 const GLASS_BORDER = 'rgba(255,255,255,0.25)';
 
 type Holder = { name: string; avatar?: string };
+
+/** API mode: the scanned ticket + the holder's other tickets for this event (`holderTickets` excludes the scanned one). */
+function remoteHolderTickets(r: ScanResultDto): Ticket[] {
+  const all = [...(r.ticket ? [r.ticket] : []), ...(r.holderTickets ?? [])];
+  const seen = new Set<string>();
+  return all.filter((t) => !seen.has(t.id) && !!seen.add(t.id)).map(mapHostTicket);
+}
 
 /** Scan Ticket — full-screen QR scanner with torch, manual entry and a post-scan holder sheet. */
 export function ScanTicketScreen() {
@@ -39,6 +63,9 @@ export function ScanTicketScreen() {
   /** EVT-09: roster downloaded for offline scanning, and admissions waiting to upload. */
   const [offlineReady, setOfflineReady] = useState(false);
   const [pending, setPending] = useState(0);
+  const scanStats = useScanStats(id);
+  /** API mode: holder tickets from the last scan result (never the local mock pool). */
+  const [remoteTickets, setRemoteTickets] = useState<Ticket[]>([]);
 
   const syncPending = useCallback(async () => {
     if (!API_ENABLED || !id) return;
@@ -65,8 +92,8 @@ export function ScanTicketScreen() {
   }, [id, syncPending]);
 
   const holderTickets = useMemo(
-    () => (holder && id ? ticketsForHolder(holder.name, id, soldTickets, myTickets) : []),
-    [holder, id, soldTickets, myTickets],
+    () => (API_ENABLED ? (holder ? remoteTickets : []) : holder && id ? ticketsForHolder(holder.name, id, soldTickets, myTickets) : []),
+    [holder, id, soldTickets, myTickets, remoteTickets],
   );
 
   const handleScan = useCallback(
@@ -101,7 +128,9 @@ export function ScanTicketScreen() {
   const scanRemote = async (eventId: string, qr: string) => {
     try {
       const r = await scanningApi.scan(eventId, qr);
-      const holderInfo = r.holder?.name ? { name: r.holder.name, avatar: r.holder.avatar } : r.ticket ? { name: r.ticket.holderName } : null;
+      scanStats.refresh();
+      const holderInfo = r.holder?.name ? { name: r.holder.name, avatar: r.holder.avatar } : r.ticket ? { name: r.ticket.holderName || r.ticket.holder?.name || 'Guest' } : null;
+      setRemoteTickets(remoteHolderTickets(r));
       if (r.result === 'valid') {
         haptic.success();
         if (r.ticket) useTicketsStore.getState().markScanned(r.ticket.id);
@@ -124,7 +153,25 @@ export function ScanTicketScreen() {
           toast(r.message, 'error');
         }
         if (r.ticket?.holderName) {
-          setHolder({ name: r.ticket.holderName });
+          const rt = r.ticket;
+          const admitted = r.result === 'valid' || r.result === 'already_used';
+          setRemoteTickets([
+            {
+              id: rt.id,
+              orderId: '',
+              eventId,
+              ticketTypeId: rt.ticketTypeId,
+              ticketTypeName: rt.ticketTypeName,
+              holderName: rt.holderName ?? '',
+              qty: 1,
+              cost: 0,
+              qrValue: '',
+              scanned: admitted,
+              scannedAt: admitted ? new Date().toISOString() : undefined,
+              purchasedAt: new Date().toISOString(),
+            },
+          ]);
+          setHolder({ name: rt.holderName ?? '' });
           return;
         }
       } else {
@@ -137,8 +184,18 @@ export function ScanTicketScreen() {
     }, 1500);
   };
 
+  /** Per-ticket Scan inside the holder sheet (API mode): refresh counts and the holder's tickets. */
+  const onSheetScan = (r: ScanResultDto) => {
+    scanStats.refresh();
+    if (r.ticket) {
+      const updated = mapHostTicket(r.ticket);
+      setRemoteTickets((list) => list.map((t) => (t.id === updated.id ? updated : t)));
+    }
+  };
+
   const closeResult = () => {
     setHolder(null);
+    setRemoteTickets([]);
     lockedRef.current = false;
   };
 
@@ -191,9 +248,17 @@ export function ScanTicketScreen() {
             }}
             style={styles.permCta}
           />
-          <Button title="Test scan" variant="surface" onPress={testScan} />
+          {API_ENABLED ? null : <Button title="Test scan" variant="surface" onPress={testScan} />}
         </View>
-        <HolderTicketsSheet visible={!!holder} onClose={closeResult} holderName={holder?.name ?? ''} holderAvatar={holder?.avatar} tickets={holderTickets} />
+        <HolderTicketsSheet
+          visible={!!holder}
+          onClose={closeResult}
+          holderName={holder?.name ?? ''}
+          holderAvatar={holder?.avatar}
+          tickets={holderTickets}
+          eventId={API_ENABLED ? id : undefined}
+          onRemoteScan={onSheetScan}
+        />
       </Screen>
     );
   }
@@ -238,6 +303,11 @@ export function ScanTicketScreen() {
       </View>
 
       <View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
+        {scanStats.stats ? (
+          <AppText variant="label" center style={styles.caption}>
+            {scanStats.stats.scanned} / {scanStats.stats.total} checked in · {scanStats.stats.remaining} to go
+          </AppText>
+        ) : null}
         <Pressable onPress={() => setManualOpen(true)} hitSlop={8} style={styles.manual}>
           <Icon name="keypad-outline" size={16} color={colors.white} />
           <AppText variant="label">Enter code manually</AppText>
@@ -269,7 +339,15 @@ export function ScanTicketScreen() {
         <Button title="Check ticket" variant="white" onPress={checkManual} />
       </BottomSheet>
 
-      <HolderTicketsSheet visible={!!holder} onClose={closeResult} holderName={holder?.name ?? ''} holderAvatar={holder?.avatar} tickets={holderTickets} />
+      <HolderTicketsSheet
+          visible={!!holder}
+          onClose={closeResult}
+          holderName={holder?.name ?? ''}
+          holderAvatar={holder?.avatar}
+          tickets={holderTickets}
+          eventId={API_ENABLED ? id : undefined}
+          onRemoteScan={onSheetScan}
+        />
     </View>
   );
 }

@@ -96,6 +96,8 @@ type OrganizerState = {
   teamInvites: TeamInvite[];
   /** Door Manager mode: Home / Events show only the events this user scans tickets for. */
   doorMode: boolean;
+  /** API (O5): only Door Manager roles — no host dashboard, so Door Manager mode can't be left. */
+  doorOnly: boolean;
   respondToInvite: (id: string, accept: boolean) => void;
   setDoorMode: (on: boolean) => void;
 
@@ -141,12 +143,13 @@ export const useOrganizerStore = create<OrganizerState>()(
       draft: emptyDraft(),
       teamInvites: API_ENABLED ? [] : TEAM_INVITES,
       doorMode: false,
+      doorOnly: false,
       respondToInvite: (id, accept) =>
         set((s) => ({
           teamInvites: s.teamInvites.map((i) => (i.id === id ? { ...i, status: accept ? 'accepted' : 'declined' } : i)),
           doorMode: accept ? true : s.doorMode,
         })),
-      setDoorMode: (on) => set({ doorMode: on }),
+      setDoorMode: (on) => set((s) => ({ doorMode: on || s.doorOnly })),
 
       setDraft: (patch) => set((s) => ({ draft: { ...s.draft, ...patch } })),
       resetDraft: () => set({ draft: emptyDraft() }),

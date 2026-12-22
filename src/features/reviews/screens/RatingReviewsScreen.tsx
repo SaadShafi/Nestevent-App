@@ -7,6 +7,7 @@ import { AppText, Avatar, Button, EmptyState, Header, Icon, Screen } from '@/com
 import { useUser } from '@/features/social/api';
 import type { Review } from '@/data/types';
 import { useEvent } from '@/hooks/useEvent';
+import { useRequireAuth } from '@/hooks/useRequireAuth';
 import { timeAgo } from '@/lib/format';
 import { colors, fonts, radius } from '@/theme';
 
@@ -15,7 +16,8 @@ import { RATING_LABELS, averageRating, useCanReview, useEventReviews, useEventRe
 
 const AVATAR = 36;
 
-function ReviewCard({ review }: { review: Review }) {
+/** One review (anonymous authors show as "Anonymous User"). `context` is an optional line under the stars (e.g. the event). */
+export function ReviewCard({ review, context }: { review: Review; context?: string }) {
   const user = useUser(review.authorId || undefined);
   const author = review.anonymous || !review.authorId ? null : user;
   return (
@@ -43,6 +45,11 @@ function ReviewCard({ review }: { review: Review }) {
               {review.rating.toFixed(1)}
             </AppText>
           </View>
+          {context ? (
+            <AppText variant="caption" secondary numberOfLines={1}>
+              {context}
+            </AppText>
+          ) : null}
         </View>
       </View>
       {review.text ? (
@@ -57,6 +64,7 @@ function ReviewCard({ review }: { review: Review }) {
 /** "Rating & Reviews" — overall score, per-star breakdown and the review list for one event (guest + organizer). */
 export function RatingReviewsScreen() {
   const router = useRouter();
+  const requireAuth = useRequireAuth();
   const { id } = useLocalSearchParams<{ id: string }>();
   const event = useEvent(id);
   const reviews = useEventReviews(id);
@@ -79,7 +87,7 @@ export function RatingReviewsScreen() {
   const avg = summary ? summary.avg : averageRating(reviews);
   const total = summary ? summary.count : reviews.length;
   const counts = RATING_LABELS.map((l) => (summary ? (summary.distribution[l.stars] ?? 0) : reviews.filter((r) => Math.round(r.rating) === l.stars).length));
-  const writeReview = () => router.push({ pathname: '/event/[id]/review', params: { id: event.id } });
+  const writeReview = () => requireAuth(() => router.push({ pathname: '/event/[id]/review', params: { id: event.id } }));
 
   return (
     <Screen

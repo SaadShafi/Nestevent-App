@@ -1,4 +1,4 @@
-import { API_BASE_URL, API_ENABLED, CLIENT_PLATFORM, CLIENT_VERSION, REQUEST_TIMEOUT_MS } from './config';
+import { API_BASE_URL, API_ENABLED, CLIENT_PLATFORM, CLIENT_VERSION, DEVICE_NAME, REQUEST_TIMEOUT_MS } from './config';
 import { ApiError, NETWORK_ERROR, TIMEOUT } from './errors';
 import { currentTokens, getDeviceId, loadTokens, saveTokens, type Tokens } from './session';
 
@@ -84,6 +84,7 @@ async function raw<T>(method: string, path: string, opts: RequestOptions = {}, r
     'X-Client-Platform': CLIENT_PLATFORM,
     'X-Client-Version': CLIENT_VERSION,
     'X-Device-Id': await getDeviceId(),
+    'X-Device-Name': DEVICE_NAME,
     ...opts.headers,
   };
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
@@ -165,6 +166,31 @@ export const api = {
   cursor: async <T>(path: string, query?: Query, opts?: RequestOptions): Promise<Cursored<T>> => {
     const r = await raw<T[]>('GET', path, { ...opts, query });
     return { data: r.data, pagination: (r.pagination as CursorPagination) ?? { nextCursor: null, limit: r.data.length } };
+  },
+  /** Non-JSON downloads (e.g. `analytics/export.csv`). Errors still arrive as the JSON envelope. */
+  text: async (path: string, query?: Query): Promise<string> => {
+    if (!API_ENABLED) throw new ApiError({ code: 'API_DISABLED', message: 'The Nest API is not configured', status: 0 });
+    const send = async () => {
+      const tokens = currentTokens() ?? (await loadTokens());
+      return fetch(buildUrl(path, query), {
+        headers: {
+          Accept: 'text/csv, application/json',
+          'X-Client-Platform': CLIENT_PLATFORM,
+          'X-Client-Version': CLIENT_VERSION,
+          'X-Device-Id': await getDeviceId(),
+          ...(tokens?.accessToken ? { Authorization: `Bearer ${tokens.accessToken}` } : {}),
+        },
+      });
+    };
+    let res = await send();
+    if (res.status === 401 && (await refreshTokens())) res = await send();
+    const body = await res.text();
+    if (res.ok) return body;
+    let err: { code?: string; message?: string; details?: unknown } = {};
+    try {
+      err = (JSON.parse(body) as { error?: typeof err }).error ?? {};
+    } catch {}
+    throw new ApiError({ code: err.code ?? 'INTERNAL_ERROR', message: err.message ?? `HTTP ${res.status}`, status: res.status, details: err.details });
   },
 };
 

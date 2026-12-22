@@ -5,6 +5,8 @@ export type Coords = { latitude: number; longitude: number };
 
 export const DEFAULT_COORDS: Coords = { latitude: 33.7206, longitude: -116.2156 }; // Indio, CA
 export const DEFAULT_LOCATION_LABEL = 'Indio, California, USA';
+/** Header text for "Your location": API mode starts empty until the profile / device provides one. */
+export const locationText = (label: string) => label || 'Set location';
 
 export type LocationResult = { coords: Coords; label: string };
 /** Why `locate()` failed: permission denied (offer "Open Settings") or the fix could not be obtained. */
@@ -15,6 +17,15 @@ export const isLocationError = (r: LocationResult | LocationError): r is Locatio
 export async function requestLocationPermission() {
   const { status } = await Location.requestForegroundPermissionsAsync();
   return status === 'granted';
+}
+
+/** True when foreground location is already granted (never prompts). */
+export async function hasLocationPermission() {
+  try {
+    return (await Location.getForegroundPermissionsAsync()).status === 'granted';
+  } catch {
+    return false;
+  }
 }
 
 /** Opens the OS settings page for this app so the user can grant location access. */

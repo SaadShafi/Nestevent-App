@@ -1,8 +1,10 @@
 import { useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
-import { AppText, Avatar, EmptyState, Header, Screen, SegmentTabs } from '@/components/ui';
+import { API_ENABLED } from '@/api/config';
+import { isRemote, loadHostEvent } from '@/api/ext/organizerEvents';
+import { AppText, Avatar, Button, EmptyState, Header, Screen, SegmentTabs } from '@/components/ui';
 import type { Order, Ticket } from '@/data/types';
 import { useEvent } from '@/hooks/useEvent';
 import { formatCurrency, formatEventDate } from '@/lib/format';
@@ -13,6 +15,7 @@ import { colors } from '@/theme';
 import { HolderTicketsSheet } from '../components/HolderTicketsSheet';
 import { StatusPill } from '../components/StatusPill';
 import { orderNumber } from '../../shared/utils';
+import { useRemoteOrders } from '../useRemoteOrders';
 import { latestScan, orderQty, scanStamp, ticketsForOrder } from '../utils';
 
 type Tab = 'all' | 'guest' | 'scanned';
@@ -22,7 +25,7 @@ const TABS: { key: Tab; label: string }[] = [
   { key: 'scanned', label: 'Scanned' },
 ];
 
-type Row = { order: Order; tickets: Ticket[]; scannedAt: string | null; guestList: boolean };
+type Row = { order: Order; tickets: Ticket[]; scannedAt: string | null; guestList: boolean; scannedCount?: number };
 
 /** Orders — every ticket order for this event, with Guest List and Scanned filters. */
 export function OrdersScreen() {
@@ -33,8 +36,40 @@ export function OrdersScreen() {
   const [tab, setTab] = useState<Tab>('all');
   const [selected, setSelected] = useState<Order | null>(null);
 
+  const guestTypeIds = useMemo(() => new Set((event?.ticketTypes ?? []).filter((t) => t.isGuestList).map((t) => t.id)), [event]);
+  // API mode: the event's real orders + tickets from the server (never the local mock store).
+  useEffect(() => {
+    if (isRemote(id) && !event) loadHostEvent(id).catch(() => undefined);
+  }, [id, event]);
+  const remote = useRemoteOrders(id, event?.organizationId, guestTypeIds);
+  const [remoteSelectedTickets, setRemoteSelectedTickets] = useState<Ticket[]>([]);
+  const [selectedLoading, setSelectedLoading] = useState(false);
+  const { orderTickets } = remote;
+  useEffect(() => {
+    if (!API_ENABLED || !selected) {
+      setRemoteSelectedTickets([]);
+      return;
+    }
+    let alive = true;
+    setSelectedLoading(true);
+    orderTickets(selected.id)
+      .then((t) => alive && setRemoteSelectedTickets(t))
+      .finally(() => alive && setSelectedLoading(false));
+    return () => {
+      alive = false;
+    };
+  }, [selected, orderTickets]);
+
   const rows = useMemo<Row[]>(() => {
-    const guestIds = new Set((event?.ticketTypes ?? []).filter((t) => t.isGuestList).map((t) => t.id));
+    if (API_ENABLED) {
+      return remote.rows
+        .map(({ order, scannedCount, guestList }) => {
+          const tickets = remote.tickets.filter((t) => t.orderId === order.id);
+          return { order, tickets, scannedAt: latestScan(tickets), guestList, scannedCount };
+        })
+        .filter((r) => (tab === 'guest' ? r.guestList : tab === 'scanned' ? !!r.scannedAt || (r.scannedCount ?? 0) > 0 : true));
+    }
+    const guestIds = guestTypeIds;
     return orders
       .filter((o) => o.eventId === id)
       .map((o) => {
@@ -43,23 +78,33 @@ export function OrdersScreen() {
         return { order: o, tickets, scannedAt: latestScan(tickets), guestList };
       })
       .filter((r) => (tab === 'guest' ? r.guestList : tab === 'scanned' ? !!r.scannedAt : true));
-  }, [orders, soldTickets, id, tab, event]);
+  }, [orders, soldTickets, id, tab, guestTypeIds, remote.rows, remote.tickets]);
 
-  const selectedTickets = useMemo(() => (selected ? ticketsForOrder(selected, soldTickets) : []), [selected, soldTickets]);
+  const selectedTickets = useMemo(
+    () => (API_ENABLED ? remoteSelectedTickets : selected ? ticketsForOrder(selected, soldTickets) : []),
+    [selected, soldTickets, remoteSelectedTickets],
+  );
 
   return (
     <Screen scroll>
       <Header title="Orders" />
       <SegmentTabs items={TABS} value={tab} onChange={setTab} style={styles.tabs} />
 
-      {rows.length === 0 ? (
+      {API_ENABLED && remote.loading && rows.length === 0 ? (
+        <ActivityIndicator color={colors.primary} style={styles.loader} />
+      ) : API_ENABLED && remote.error && rows.length === 0 ? (
+        <View>
+          <EmptyState icon="cloud-offline-outline" title="Couldn't load orders" message={remote.error} />
+          <Button title="Try again" variant="surface" onPress={() => void remote.reload()} />
+        </View>
+      ) : rows.length === 0 ? (
         <EmptyState
           icon="receipt-outline"
           title={tab === 'scanned' ? 'No scanned tickets yet' : tab === 'guest' ? 'No guest list orders' : 'No orders yet'}
           message="Orders will show up here as soon as tickets are sold."
         />
       ) : (
-        rows.map(({ order, scannedAt }) => (
+        rows.map(({ order, scannedAt, scannedCount }) => (
           <Pressable
             key={order.id}
             onPress={() => {
@@ -98,6 +143,8 @@ export function OrdersScreen() {
                   </AppText>
                   <StatusPill label="Scanned" tone="success" icon="checkmark" />
                 </View>
+              ) : scannedCount ? (
+                <StatusPill label="Scanned" tone="success" icon="checkmark" />
               ) : order.status === 'refunded' ? (
                 <StatusPill label={order.statusLabel ?? 'Refunded'} tone="success" />
               ) : order.status === 'declined' ? (
@@ -112,12 +159,25 @@ export function OrdersScreen() {
         ))
       )}
 
+      {API_ENABLED && remote.hasMore ? (
+        <Button
+          title={remote.loadingMore ? 'Loading…' : 'Load more'}
+          variant="surface"
+          loading={remote.loadingMore}
+          onPress={() => void remote.loadMore()}
+          style={styles.more}
+        />
+      ) : null}
+
       <HolderTicketsSheet
         visible={!!selected}
         onClose={() => setSelected(null)}
         holderName={selected?.buyerName ?? ''}
         holderAvatar={selected?.buyerAvatar}
         tickets={selectedTickets}
+        eventId={API_ENABLED ? id : undefined}
+        loading={API_ENABLED && selectedLoading}
+        onRemoteScan={() => void remote.reload()}
       />
     </Screen>
   );
@@ -141,4 +201,6 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
   },
   scanCol: { alignItems: 'flex-end', gap: 6 },
+  loader: { marginTop: 48 },
+  more: { marginTop: 4, marginBottom: 12 },
 });

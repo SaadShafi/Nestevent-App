@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { API_ENABLED, errorMessage } from '@/api';
-import { boostStatusLabel, cancelBoostRemote, syncBoosts, type OrgBoost, type OrgBoostStatus } from '@/api/ext/organizerBusiness';
+import { boostStatusLabel, cancelBoostRemote, syncBoosts, type BoostReach, type OrgBoost, type OrgBoostStatus } from '@/api/ext/organizerBusiness';
 import { EventCard } from '@/components/EventCard';
 import { AppText, Button, ConfirmDialog, EmptyState, Header, Screen, SearchBar, SegmentTabs, useToast } from '@/components/ui';
 import { formatCurrency, formatShortDate } from '@/lib/format';
@@ -33,6 +33,7 @@ export function BoostEventsScreen() {
   const toast = useToast();
   const remote = useRemoteSync(syncBoosts, [], 'Could not load boosts');
   const [cancelling, setCancelling] = useState<OrgBoost | null>(null);
+  const summary = remote.result;
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -65,11 +66,11 @@ export function BoostEventsScreen() {
                 { value: formatNumber(stats.pending), label: 'Pending' },
               ]
             : [
-                // API: counts per tab + total spent on boosts that ran.
-                { value: formatNumber(boosts.filter((b) => b.status === 'pending').length), label: 'In review' },
-                { value: formatNumber(boosts.filter((b) => b.status === 'active').length), label: 'Active' },
-                { value: formatNumber(boosts.filter((b) => b.status === 'boosted').length), label: 'Completed' },
-                { value: formatCurrency(boosts.filter((b) => b.status !== 'rejected').reduce((n, b) => n + b.budget, 0), { compact: true }), label: 'Spent' },
+                // API (P6): org-wide reach + total spent from GET /organizations/:orgId/boosts/summary.
+                { value: formatNumber(summary?.reach.impressions ?? 0), label: 'Impressions' },
+                { value: formatNumber(summary?.reach.clicks ?? 0), label: 'Clicks' },
+                { value: formatCurrency(summary?.reach.revenue ?? 0, { compact: true }), label: 'Revenue' },
+                { value: formatCurrency(summary?.spent ?? 0, { compact: true }), label: 'Spent' },
               ]
         }
       />
@@ -92,6 +93,7 @@ export function BoostEventsScreen() {
                   <AppText variant="caption" secondary style={styles.flex}>
                     {boostStatusLabel(boost.remote.rawStatus)} · {boost.duration} · {formatCurrency(boost.budget, { decimals: 2 })}
                     {boost.remote.startAt ? ` · from ${formatShortDate(new Date(boost.remote.startAt))}` : ''}
+                    {boost.remote.performance ? `\n${reachLine(boost.remote.performance)}` : ''}
                     {boost.remote.reviewNote ? `\n${boost.remote.reviewNote}` : ''}
                   </AppText>
                   {boost.remote.cancellable ? (
@@ -127,6 +129,9 @@ export function BoostEventsScreen() {
     </Screen>
   );
 }
+
+const reachLine = (p: BoostReach) =>
+  `${formatNumber(p.impressions)} impressions · ${formatNumber(p.clicks)} clicks · ${formatNumber(p.orders)} orders · ${formatCurrency(p.revenue, { decimals: 2 })} revenue`;
 
 const styles = StyleSheet.create({
   stats: { marginBottom: 16 },

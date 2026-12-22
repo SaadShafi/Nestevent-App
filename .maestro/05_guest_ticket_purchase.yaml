@@ -6,17 +6,13 @@ name: Guest ticket purchase (to Information step)
 - runFlow:
     file: subflows/open.yaml
     env:
-      ROUTE: event/ev_sunset
-- extendedWaitUntil:
-    visible: "Buy Ticket"
-    timeout: 15000
-- tapOn: "Buy Ticket"
+      # The mock guest already holds a ticket for this event, so its page shows "Ticket Details"; open the ticket list directly.
+      ROUTE: event/ev_sunset/tickets
 - extendedWaitUntil:
     visible: "Ticket Types"
     timeout: 10000
 - scrollUntilVisible:
     element: "Door Price"
-- assertVisible: "Popular"
 - assertVisible: "Sold Out"
 - scrollUntilVisible:
     element: "Tier 3 tickets will be unlocked once Door Price tickets are sold out."

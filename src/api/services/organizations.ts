@@ -2,9 +2,14 @@ import { api, newIdempotencyKey, type Query } from '../client';
 import type {
   BoostDto,
   BoostPackagesDto,
+  BoostSummaryDto,
   DepositDto,
   LedgerEntryDto,
+  OrganizationAnalyticsDto,
+  OrganizationDashboardDto,
   OrganizationDto,
+  PostDto,
+  Schema,
   OrganizationInput,
   PromoCodeDto,
   SmsBlastDto,
@@ -27,8 +32,15 @@ export const organizationsApi = {
   create: (body: OrganizationInput & { name: string; type: string }) => api.post<OrganizationDto>('/organizations', body),
   update: (id: string, body: OrganizationInput) => api.patch<OrganizationDto>(`/organizations/${id}`, body),
   remove: (id: string) => api.delete(`/organizations/${id}`),
-  dashboard: (id: string) => api.get<Record<string, unknown>>(`/organizations/${id}/dashboard`),
-  analytics: (id: string, q: Query = {}) => api.get<Record<string, unknown>>(`/organizations/${id}/analytics`, { query: q }),
+  /** O1 / X6: money in cents, conversion 0–100; `previous30Days` + `change` compare with the 30 days before. */
+  dashboard: (id: string) => api.get<OrganizationDashboardDto>(`/organizations/${id}/dashboard`),
+  /** X6: `comparison {previousRange, previous, change}` against the previous equal-length period. */
+  analytics: (id: string, q: Query = {}) => api.get<OrganizationAnalyticsDto>(`/organizations/${id}/analytics`, { query: q }),
+  /** Daily (or monthly) stats as CSV text (not the JSON envelope). */
+  analyticsCsv: (id: string, q: { from?: string; to?: string; granularity?: 'day' | 'month'; eventId?: string } = {}) =>
+    api.text(`/organizations/${id}/analytics/export.csv`, q),
+  /** S2: posts made as this organization (public, paged). */
+  posts: (id: string, page = 1, limit = 20) => api.page<PostDto>(`/organizations/${id}/posts`, { page, limit }),
   follow: (id: string) => api.post<{ state: string; followers: number }>(`/organizations/${id}/follow`),
   unfollow: (id: string) => api.delete<{ state: string; followers: number }>(`/organizations/${id}/follow`),
   followers: (id: string, q: Query = {}) => api.page<Record<string, unknown>>(`/organizations/${id}/followers`, q),
@@ -43,6 +55,9 @@ export const organizationsApi = {
     ),
   stripeOnboardingLink: (id: string) => api.post<{ url: string; expiresAt: string }>(`/organizations/${id}/stripe/onboarding-link`),
   stripeDashboardLink: (id: string) => api.post<{ url: string }>(`/organizations/${id}/stripe/dashboard-link`),
+  /** L2: the connected account's Stripe balance (the wallet endpoint stays the main source). */
+  stripeBalance: (id: string) => api.get<Schema<'StripeBalanceDto'>>(`/organizations/${id}/stripe/balance`),
+  stripePayouts: (id: string, q: { limit?: number; startingAfter?: string } = {}) => api.get<Schema<'StripePayoutListDto'>>(`/organizations/${id}/stripe/payouts`, { query: q }),
 };
 
 export const teamApi = {
@@ -70,7 +85,7 @@ export const walletApi = {
   deposits: (orgId: string, q: Query = {}) => api.page<DepositDto>(`/organizations/${orgId}/deposits`, q),
   /** Marketing top-up by card (boosts + SMS only, never withdrawable). Credited after Finance review. */
   deposit: (orgId: string, amount: number, idempotencyKey = newIdempotencyKey()) =>
-    api.post<{ deposit: DepositDto; clientSecret: string | null; publishableKey: string | null }>(`/organizations/${orgId}/deposits`, { amount }, { idempotencyKey }),
+    api.post<{ deposit: DepositDto; clientSecret: string | null; publishableKey: string | null; customer: string | null; ephemeralKey: string | null }>(`/organizations/${orgId}/deposits`, { amount }, { idempotencyKey }),
   depositDetail: (id: string) => api.get<DepositDto>(`/deposits/${id}`),
 };
 
@@ -85,14 +100,16 @@ export const marketingApi = {
   resumePromo: (id: string) => api.post<PromoCodeDto>(`/promo-codes/${id}/resume`),
 
   trackingLinks: (orgId: string, q: Query = {}) => api.page<TrackingLinkDto>(`/organizations/${orgId}/tracking-links`, q),
-  createTrackingLink: (orgId: string, body: { eventId: string; campaign: string; label?: string; destination?: string }) =>
+  createTrackingLink: (orgId: string, body: { eventId: string; campaign: string; label?: string; destination?: string; channel?: TrackingLinkDto['channel'] }) =>
     api.post<TrackingLinkDto>(`/organizations/${orgId}/tracking-links`, body),
   trackingLink: (id: string, period: '7d' | '30d' | '90d' | 'all' = '30d') => api.get<TrackingLinkDto & Record<string, unknown>>(`/tracking-links/${id}`, { query: { period } }),
   /** MKT-03: 409 TRACKING_LINK_HAS_SALES — deactivate instead. */
   deleteTrackingLink: (id: string) => api.delete(`/tracking-links/${id}`),
+  /** P3: rename / change channel or label of a link. */
+  updateTrackingLink: (id: string, body: Schema<'UpdateTrackingLinkDto'>) => api.patch<TrackingLinkDto>(`/tracking-links/${id}`, body),
   activateTrackingLink: (id: string) => api.post<TrackingLinkDto>(`/tracking-links/${id}/activate`),
   deactivateTrackingLink: (id: string) => api.post<TrackingLinkDto>(`/tracking-links/${id}/deactivate`),
-  recordClick: (eventSlug: string, ref?: string) => api.post<{ eventId: string; ref: string | null; attributed: boolean }>('/tracking/clicks', { eventSlug, ref }, { auth: 'none' }),
+  recordClick: (eventSlug: string, ref?: string) => api.post<{ eventId: string | null; ref: string | null; attributed: boolean }>('/tracking/clicks', { eventSlug, ref }, { auth: 'none' }),
 
   smsBlasts: (orgId: string, q: { view?: 'pending' | 'active' | 'completed' | 'rejected'; page?: number } = {}) => api.page<SmsBlastDto>(`/organizations/${orgId}/sms-blasts`, q),
   smsPreview: (orgId: string, body: { scope: 'event' | 'all'; audience: 'current' | 'past' | 'both'; eventId?: string; message?: string }) =>
@@ -108,6 +125,8 @@ export const marketingApi = {
   boostPackages: () => api.get<BoostPackagesDto>('/boosts/packages'),
   boostQuote: (durationDays: number) => api.get<{ durationDays: number; amount: number; currency: 'USD'; availableDurations: number[] }>('/boosts/quote', { query: { durationDays } }),
   boosts: (orgId: string, q: Query = {}) => api.page<BoostDto>(`/organizations/${orgId}/boosts`, q),
+  /** P6: org-wide boost totals and reach. */
+  boostsSummary: (orgId: string) => api.get<BoostSummaryDto>(`/organizations/${orgId}/boosts/summary`),
   /** Payment alone never makes a boost visible — every boost waits for admin review (ADM-10). */
   createBoost: (
     orgId: string,

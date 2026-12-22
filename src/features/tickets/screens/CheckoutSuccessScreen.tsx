@@ -22,9 +22,8 @@ const DEFAULT_CONFIRMATION = 'Your order has been submitted. Your tickets are wa
 export function CheckoutSuccessScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { id, approval } = useLocalSearchParams<{ id: string; approval?: string }>();
+  const { id } = useLocalSearchParams<{ id: string }>();
   const event = useEvent(id);
-  const needsApproval = approval === '1';
   const message = event?.checkout?.confirmationMessage?.trim() || DEFAULT_CONFIRMATION;
   const myTickets = useTicketsStore((s) => s.myTickets);
 
@@ -75,14 +74,9 @@ export function CheckoutSuccessScreen() {
       <Animated.View style={[styles.center, { opacity, transform: [{ scale }] }]}>
         <NestLogo size={80} style={styles.logo} />
         <AppText variant="h1" center style={styles.title}>
-          {needsApproval ? 'Request\nSubmitted' : 'Checkout\nSuccessfully'}
+          {'Checkout\nSuccessfully'}
         </AppText>
-        {needsApproval ? (
-          <AppText center variant="bodyMedium" style={styles.copy}>
-            The organizer will review your request. You'll be notified once it's approved.
-          </AppText>
-        ) : null}
-        <AppText center secondary style={[styles.copy, needsApproval && styles.copyGap]}>
+        <AppText center secondary style={styles.copy}>
           {message}
         </AppText>
       </Animated.View>
@@ -104,7 +98,6 @@ const styles = StyleSheet.create({
   logo: { marginBottom: 28 },
   title: { fontSize: 32, lineHeight: 38, marginBottom: 14 },
   copy: { maxWidth: 280 },
-  copyGap: { marginTop: 12 },
   footer: { flexDirection: 'row', gap: 12, paddingHorizontal: layout.screenPadding },
   btn: { flex: 1 },
 });

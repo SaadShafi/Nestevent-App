@@ -9,12 +9,13 @@ import { unregisterPushDevice } from '@/api/push';
 import { currentTokens } from '@/api/session';
 import { ME } from '@/data/mock';
 import type { Role, User } from '@/data/types';
+import { DEFAULT_LOCATION_LABEL } from '@/lib/location';
 import { zustandStorage } from '@/lib/storage';
 
 import { useEventsStore } from './events.store';
 import { useTicketsStore } from './tickets.store';
 
-type Permissions = { contacts: boolean; bluetooth: boolean; notifications: boolean; location: boolean };
+type Permissions = { bluetooth: boolean; notifications: boolean; location: boolean };
 
 type AuthState = {
   hasSeenWalkthrough: boolean;
@@ -56,8 +57,56 @@ type AuthState = {
   deleteAccount: () => void;
 };
 
-/** Push profile edits to PATCH /users/me. Avatars go through media upload, not this call (see API_GAPS.md). */
-function syncProfile(data: Partial<User>) {
+/** API mode: the signed-out / not-yet-loaded account — no mock person. applyMe() fills it from GET /users/me. */
+export const BLANK_USER: User = {
+  id: 'me',
+  firstName: '',
+  lastName: '',
+  displayName: '',
+  email: '',
+  phone: '',
+  avatar: '',
+  bio: '',
+  location: '',
+  role: 'guest',
+  posts: 0,
+  followers: 0,
+  following: 0,
+  socials: {},
+  interests: [],
+};
+const INITIAL_USER = API_ENABLED ? BLANK_USER : ME;
+/** API mode starts with no location ("Set location") until the profile or the device provides one. */
+const INITIAL_LOCATION = API_ENABLED ? '' : DEFAULT_LOCATION_LABEL;
+
+/** "City, Region, Country" → PATCH /users/me location (city = first part, country = last part). */
+function syncLocation(label: string, coords: { latitude: number; longitude: number } | null) {
+  const parts = label.split(',').map((p) => p.trim()).filter(Boolean);
+  const city = parts[0];
+  const country = parts.length > 1 ? parts[parts.length - 1] : undefined;
+  // PATCH replaces the whole location object — keep the saved street address / zipcode.
+  return usersApi
+    .me()
+    .then((me) =>
+      usersApi.updateMe({
+        location: {
+          address: me.location?.address,
+          zipcode: me.location?.zipcode,
+          city,
+          country,
+          lat: coords?.latitude,
+          lng: coords?.longitude,
+        },
+      }),
+    )
+    .catch(() => undefined);
+}
+
+/**
+ * PATCH /users/me with the profile fields in `data`; throws the API error (VALIDATION_ERROR → show it under the fields).
+ * Avatars go through media upload, not this call.
+ */
+export function saveProfileRemote(data: Partial<User>) {
   const body: Parameters<typeof usersApi.updateMe>[0] = {};
   if (data.firstName !== undefined) body.firstName = data.firstName;
   if (data.lastName !== undefined) body.lastName = data.lastName;
@@ -68,7 +117,11 @@ function syncProfile(data: Partial<User>) {
   if (data.city !== undefined || data.country !== undefined || data.zipcode !== undefined || data.location !== undefined)
     body.location = { city: data.city, country: data.country, zipcode: data.zipcode, address: data.location };
   if (!Object.keys(body).length) return Promise.resolve();
-  return usersApi.updateMe(body).catch(() => undefined);
+  return usersApi.updateMe(body).then(() => undefined);
+}
+/** Fire-and-forget variant for background syncs. */
+function syncProfile(data: Partial<User>) {
+  return saveProfileRemote(data).catch(() => undefined);
 }
 
 export const useAuthStore = create<AuthState>()(
@@ -79,12 +132,12 @@ export const useAuthStore = create<AuthState>()(
       isAuthenticated: false,
       interestsDone: false,
       profileDone: false,
-      user: ME,
-      permissions: { contacts: false, bluetooth: false, notifications: false, location: false },
+      user: INITIAL_USER,
+      permissions: { bluetooth: false, notifications: false, location: false },
       pendingEmail: null,
       organizationDone: false,
       pushEnabled: true,
-      locationLabel: 'Indio, California, USA',
+      locationLabel: INITIAL_LOCATION,
       coords: null,
       browseMode: false,
 
@@ -113,8 +166,20 @@ export const useAuthStore = create<AuthState>()(
       },
       setOrganizationDone: (v) => set({ organizationDone: v }),
       setPushEnabled: (v) => set({ pushEnabled: v }),
-      setLocation: (label, coords) => set({ locationLabel: label, coords }),
-      becomeOrganizer: () => set((s) => ({ role: 'organizer', organizationDone: true, user: { ...s.user, role: 'organizer' } })),
+      setLocation: (label, coords) => {
+        if (API_ENABLED && currentTokens() && label) {
+          void syncLocation(label, coords);
+          // The profile location is the same record server-side — keep the profile's pin row in step.
+          const parts = label.split(',').map((p) => p.trim()).filter(Boolean);
+          set((s) => ({ user: { ...s.user, location: label, city: parts[0], country: parts.length > 1 ? parts[parts.length - 1] : undefined } }));
+        }
+        set({ locationLabel: label, coords });
+      },
+      becomeOrganizer: () => {
+        // Same as setRole: the server's preferred mode must follow, or the next GET /users/me flips back to guest.
+        if (API_ENABLED && currentTokens()) void usersApi.setMode('host').catch(() => undefined);
+        set((s) => ({ role: 'organizer', organizationDone: true, user: { ...s.user, role: 'organizer' } }));
+      },
       signOut: () => {
         if (API_ENABLED) {
           // Revoke the refresh token server-side (best effort) and drop the previous account's tickets/orders.
@@ -124,6 +189,8 @@ export const useAuthStore = create<AuthState>()(
           useTicketsStore.setState({ myTickets: [], orders: [], soldTickets: [] });
           setSelfId(null);
           void import('@/lib/socialAuth').then((m) => m.signOutGoogle());
+          // Don't keep the previous account's name / avatar / location around for the next sign-in.
+          set({ user: BLANK_USER, locationLabel: INITIAL_LOCATION, coords: null });
         }
         set({ isAuthenticated: false, browseMode: false, role: null, interestsDone: false, profileDone: false, pendingEmail: null });
       },
@@ -137,11 +204,24 @@ export const useAuthStore = create<AuthState>()(
           interestsDone: false,
           profileDone: false,
           organizationDone: false,
-          user: ME,
+          user: INITIAL_USER,
           pendingEmail: null,
+          ...(API_ENABLED ? { locationLabel: INITIAL_LOCATION, coords: null } : null),
         });
       },
     }),
-    { name: 'nest.auth', storage: zustandStorage },
+    {
+      name: 'nest.auth',
+      storage: zustandStorage,
+      // API mode: drop the mock account / demo city persisted by an older mock build (mock mode merges as before).
+      merge: (persisted, current) => {
+        const p = { ...((persisted ?? {}) as Partial<AuthState>) };
+        if (API_ENABLED) {
+          if (p.user && (p.user.email === ME.email || p.user.displayName === ME.displayName)) p.user = BLANK_USER;
+          if (p.locationLabel === DEFAULT_LOCATION_LABEL && !p.coords) p.locationLabel = '';
+        }
+        return { ...current, ...p };
+      },
+    },
   ),
 );

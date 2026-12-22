@@ -18,7 +18,6 @@ import { MissingEvent } from '../../checkout-setup/screens/CustomFeesScreen';
 export const DEFAULT_DOOR_SALES: DoorSalesSettings = { enabled: false, ticketTypeIds: [], payment: 'both', issuance: 'qr' };
 
 const PAYMENT_LABEL: Record<DoorPayment, string> = { cash: 'Cash only', card: 'Card only', both: 'Cash, Card, or Both' };
-const ISSUANCE_LABEL: Record<DoorSalesSettings['issuance'], string> = { qr: 'QR Code (Recommended)', printed: 'Printed ticket' };
 
 /** Settings row: icon tile + title + value + chevron (Figma "Settings" list). */
 function SettingRow({ icon, title, value, onPress, disabled }: { icon: ReactNode; title: string; value: string; onPress: () => void; disabled?: boolean }) {
@@ -39,7 +38,7 @@ function SettingRow({ icon, title, value, onPress, disabled }: { icon: ReactNode
   );
 }
 
-/** Figma "Door Sales (In-Person)" — enable switch + which tickets, payment methods and ticket issuance. */
+/** Figma "Door Sales (In-Person)" — enable switch + which tickets and payment methods. D4: door tickets are always QR. */
 export function DoorSalesScreen() {
   const router = useRouter();
   const toast = useToast();
@@ -47,7 +46,7 @@ export function DoorSalesScreen() {
   const event = useEvent(id);
   const upsertEvent = useEventsStore((s) => s.upsertEvent);
   const [settings, setSettings] = useState<DoorSalesSettings>(event?.doorSales ?? DEFAULT_DOOR_SALES);
-  const [sheet, setSheet] = useState<'tickets' | 'payment' | 'issuance' | null>(null);
+  const [sheet, setSheet] = useState<'tickets' | 'payment' | null>(null);
   const [saving, setSaving] = useState(false);
 
   if (!event) return <MissingEvent title="Door Sales (In-Person)" />;
@@ -59,12 +58,12 @@ export function DoorSalesScreen() {
 
   const save = async () => {
     if (API_ENABLED) {
-      // PATCH /events/:id { doorSales: { enabled, ticketTypeIds, tender } } (issuance is always QR on the server).
+      // PATCH /events/:id { doorSales: { enabled, ticketTypeIds, tender } }.
       setSaving(true);
       try {
         const dto = await saveDoorSalesSettings(event.id, { enabled: settings.enabled, ticketTypeIds: settings.ticketTypeIds, tender: settings.payment });
         const saved = mapEvent(dto).doorSales;
-        upsertEvent({ ...event, doorSales: saved ? { ...saved, issuance: settings.issuance } : settings });
+        upsertEvent({ ...event, doorSales: saved ?? settings });
       } catch (e) {
         haptic.error();
         toast(errorMessage(e, 'Could not save door sales settings'), 'error');
@@ -113,13 +112,6 @@ export function DoorSalesScreen() {
         onPress={() => setSheet('payment')}
         disabled={!settings.enabled}
       />
-      <SettingRow
-        icon={<MaterialCommunityIcons name="qrcode" size={24} color={colors.primary} />}
-        title="Ticket Issuance"
-        value={ISSUANCE_LABEL[settings.issuance]}
-        onPress={() => setSheet('issuance')}
-        disabled={!settings.enabled}
-      />
 
       {event.doorSales?.enabled ? (
         <Button
@@ -163,11 +155,6 @@ export function DoorSalesScreen() {
         ))}
       </BottomSheet>
 
-      <BottomSheet visible={sheet === 'issuance'} onClose={() => setSheet(null)} title="Ticket Issuance">
-        {(['qr', 'printed'] as const).map((k) => (
-          <RadioTile key={k} label={ISSUANCE_LABEL[k]} selected={settings.issuance === k} onPress={() => (set({ issuance: k }), setSheet(null))} style={styles.sheetTile} />
-        ))}
-      </BottomSheet>
     </Screen>
   );
 }

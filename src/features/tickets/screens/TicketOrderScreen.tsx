@@ -15,7 +15,7 @@ import { useTicketsStore } from '@/store';
 import { myOrderIdForEvent, REFUND_STATUS, refundState } from '../refund';
 import { colors, radius } from '@/theme';
 
-type Group = { name: string; qty: number; price: number; first: Ticket; pendingApproval: boolean };
+type Group = { name: string; qty: number; price: number; first: Ticket };
 
 /** Modal route: own SafeAreaProvider so the top inset is right both as an iOS sheet and full-screen (see CartScreen). */
 export function TicketOrderScreen() {
@@ -48,7 +48,7 @@ function TicketOrderBody() {
         const price = tt?.price ?? (t.qty ? t.cost / t.qty : 0);
         const g = map.get(t.ticketTypeName);
         if (g) g.qty += t.qty;
-        else map.set(t.ticketTypeName, { name: t.ticketTypeName, qty: t.qty, price, first: t, pendingApproval: !!tt?.options?.requireApproval && !t.scanned });
+        else map.set(t.ticketTypeName, { name: t.ticketTypeName, qty: t.qty, price, first: t });
       });
     return [...map.values()];
   }, [myTickets, id, event]);
@@ -78,11 +78,6 @@ function TicketOrderBody() {
                 <AppText variant="caption" secondary style={styles.meta}>
                   {g.price > 0 ? formatCurrency(g.price) : 'Free'} · {event ? formatEventDate(event.startDate) : ''}
                 </AppText>
-                {g.pendingApproval ? (
-                  <AppText variant="captionMedium" color={colors.info} style={styles.meta}>
-                    Awaiting organizer approval
-                  </AppText>
-                ) : null}
               </View>
               <View style={styles.pill}>
                 <AppText variant="captionMedium">{g.qty} Tickets</AppText>

@@ -2,6 +2,8 @@ import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
+import { API_ENABLED } from '@/api/config';
+import { pickMedia } from '@/components/PhotoPicker';
 import { AppText, Button, Header, Icon, Screen, useToast } from '@/components/ui';
 import { IMG } from '@/data/images';
 import { haptic } from '@/lib/haptics';
@@ -11,6 +13,8 @@ import { MediaThumb } from '../components/PostVideo';
 import { useCreatePostStore } from '../store/createPost.store';
 
 const CAMERA = '__camera__';
+/** API mode: opens the device library (the grid only ever shows the user's own media). */
+const LIBRARY = '__library__';
 const GAP = 8;
 
 /** Step 2 of Create Post: preview + 3-column gallery grid with single / multiple selection. */
@@ -21,16 +25,27 @@ export function GalleryPickerScreen() {
   const draftMedia = useCreatePostStore((s) => s.media);
   const kinds = useCreatePostStore((s) => s.kinds);
   const setDraft = useCreatePostStore((s) => s.set);
+  const addMedia = useCreatePostStore((s) => s.addMedia);
   const [selected, setSelected] = useState<string[]>(draftMedia);
   const [multi, setMulti] = useState(draftMedia.length > 1);
 
   const items = useMemo(() => {
+    // API mode: only what the user picked / shot — never stock photos.
+    if (API_ENABLED) return [CAMERA, LIBRARY, ...draftMedia];
     const merged = [...draftMedia, ...IMG.gallery.filter((g) => !draftMedia.includes(g))];
     return [CAMERA, ...merged];
   }, [draftMedia]);
 
   const tile = (width - layout.screenPadding * 2 - GAP * 2) / 3;
-  const preview = selected[0] ?? draftMedia[0] ?? IMG.gallery[0];
+  const preview: string | undefined = selected[0] ?? draftMedia[0] ?? (API_ENABLED ? undefined : IMG.gallery[0]);
+
+  const pickMore = async () => {
+    haptic.light();
+    const picked = await pickMedia({ multiple: true, videos: true });
+    if (!picked.length) return;
+    addMedia(picked);
+    setSelected((cur) => (multi ? [...cur, ...picked.map((m) => m.uri).filter((u) => !cur.includes(u))] : [picked[0]!.uri]));
+  };
 
   const toggle = (uri: string) => {
     haptic.selection();
@@ -41,7 +56,7 @@ export function GalleryPickerScreen() {
   };
 
   const next = () => {
-    const media = selected.length > 0 ? selected : [preview];
+    const media = selected.length > 0 ? selected : preview ? [preview] : [];
     if (media.length === 0) return toast('Select at least one photo or video', 'error');
     setDraft({ media });
     router.push('/create-post/details');
@@ -64,7 +79,14 @@ export function GalleryPickerScreen() {
         ListHeaderComponent={
           <>
             <View style={styles.preview}>
-              <MediaThumb key={preview} uri={preview} kind={kinds[preview]} badgeSize={56} />
+              {preview ? (
+                <MediaThumb key={preview} uri={preview} kind={kinds[preview]} badgeSize={56} />
+              ) : (
+                <Pressable onPress={() => void pickMore()} style={styles.emptyPreview} accessibilityRole="button">
+                  <Icon name="images-outline" size={32} color={colors.textSecondary} />
+                  <AppText secondary>Choose photos or videos</AppText>
+                </Pressable>
+              )}
             </View>
             <View style={styles.galleryRow}>
               <AppText variant="h2" muted>
@@ -96,6 +118,19 @@ export function GalleryPickerScreen() {
                 <Icon name="camera" size={28} color={colors.text} />
                 <AppText variant="caption" secondary>
                   Camera
+                </AppText>
+              </Pressable>
+            );
+          }
+          if (item === LIBRARY) {
+            return (
+              <Pressable
+                onPress={() => void pickMore()}
+                style={[styles.tile, styles.cameraTile, { width: tile, height: tile }]}
+                accessibilityLabel="Choose from library">
+                <Icon name="images" size={28} color={colors.text} />
+                <AppText variant="caption" secondary>
+                  Library
                 </AppText>
               </Pressable>
             );
@@ -134,6 +169,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
   },
   multiOff: { backgroundColor: colors.surfaceHigh },
+  emptyPreview: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 },
   tile: { borderRadius: radius.md, overflow: 'hidden', backgroundColor: colors.surface },
   cameraTile: { alignItems: 'center', justifyContent: 'center', gap: 4, borderWidth: 1, borderColor: colors.border },
   check: {

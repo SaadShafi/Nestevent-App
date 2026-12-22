@@ -1,10 +1,11 @@
 import { api, newIdempotencyKey, type Query } from '../client';
 import { eventAccessHeaders } from './events';
-import type { CreateOrderInput, CreateOrderResultDto, OrderDto, QuoteDto, RefundDto, TicketDto } from '../types';
+import type { CreateOrderInput, CreateOrderResultDto, OrderDto, QuoteDto, RefundDto, TicketDto, TransferResultDto } from '../types';
 
 type Access = Parameters<typeof eventAccessHeaders>[0];
 
-export type RefundReason = 'cannot_attend' | 'scheduling_conflict' | 'found_better_option' | 'personal_emergency' | 'other';
+/** T3: send the code (labels are rejected); display text is `GET /meta/contract → labels.refundReasons`. */
+export type RefundReason = NonNullable<import('../types').Schema<'RefundRequestDto'>['reason']>;
 
 export const ordersApi = {
   quote: (body: Pick<CreateOrderInput, 'eventId' | 'lines' | 'promoCode'>, access?: Access) =>
@@ -15,8 +16,8 @@ export const ordersApi = {
    */
   create: (body: CreateOrderInput, idempotencyKey = newIdempotencyKey(), access?: Access) =>
     api.post<CreateOrderResultDto>('/orders', { paymentMethod: 'card', ...body }, { idempotencyKey, headers: eventAccessHeaders(access) }),
-  rsvp: (eventId: string, contact?: CreateOrderInput['contact'], access?: Access) =>
-    api.post<CreateOrderResultDto>('/orders/rsvp', { eventId, contact }, { headers: eventAccessHeaders(access) }),
+  rsvp: (eventId: string, contact?: CreateOrderInput['contact'], access?: Access, trackingRef?: string) =>
+    api.post<CreateOrderResultDto>('/orders/rsvp', { eventId, contact, trackingRef }, { headers: eventAccessHeaders(access) }),
   get: (id: string) => api.get<OrderDto>(`/orders/${id}`),
   /** The Stripe webhook marks orders paid — poll until `status === 'paid'` (≈1–2 s, up to ~60 s). */
   waitUntilPaid: async (id: string, { intervalMs = 1500, timeoutMs = 60_000 } = {}) => {
@@ -37,7 +38,8 @@ export const ordersApi = {
 export const ticketsApi = {
   mine: (q: { scope?: 'upcoming' | 'past' | 'all'; page?: number; limit?: number } = {}) => api.page<TicketDto>('/tickets/me', { limit: 100, ...q }),
   get: (id: string) => api.get<TicketDto>(`/tickets/${id}`),
-  transfer: (id: string, body: { userId?: string; email?: string }) => api.post<TicketDto>(`/tickets/${id}/transfer`, body),
+  /** T2: returns `{ok, recipient, ticketId, transferredAt}` — not a ticket. */
+  transfer: (id: string, body: { userId?: string; email?: string; phone?: string }) => api.post<TransferResultDto>(`/tickets/${id}/transfer`, body),
 };
 
 /** Host / organizer side of orders (Owner + Event Manager). */

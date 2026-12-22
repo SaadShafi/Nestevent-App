@@ -130,7 +130,7 @@ export const isFeeEnabled = (f: CustomFee) => f.enabled !== false;
 
 /** "$5.00 (Fixed)" / "3% (Percentage)" — Custom Checkout Fees list. */
 export function feeSummary(f: CustomFee) {
-  return f.type === 'percentage' ? `${f.amount}% (Percentage)` : `${formatCurrency(f.amount, { decimals: 2 })} (Fixed)`;
+  return f.type === 'percentage' ? `${f.amount}% (Percentage)` : `${formatCurrency(f.amount, { decimals: 2 })} per ticket (Fixed)`;
 }
 
 /** "Facility Fee (Fixed)" / "Event Service Fee (3%)" — checkout fee breakdown. */

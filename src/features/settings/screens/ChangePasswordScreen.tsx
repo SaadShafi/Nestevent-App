@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 
-import { API_ENABLED, authApi, errorMessage, isApiError } from '@/api';
+import { API_ENABLED, authApi, errorMessage, isApiError, CLIENT_VALIDATION, serverFieldErrors } from '@/api';
 import { AppText, Button, Header, Input, Screen, useToast } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
 import { isStrongPassword, PASSWORD_RULE_MESSAGE, required } from '@/lib/validation';
@@ -32,10 +32,13 @@ export function ChangePasswordScreen() {
 
   const submit = async () => {
     const e: Errors = {};
-    if (!required(current)) e.current = 'Enter your current password';
-    if (!required(next)) e.next = 'Enter a new password';
-    else if (!isStrongPassword(next)) e.next = PASSWORD_RULE_MESSAGE;
-    else if (next === current) e.next = 'New password must differ from the current one';
+    if (CLIENT_VALIDATION) {
+      if (!required(current)) e.current = 'Enter your current password';
+      if (!required(next)) e.next = 'Enter a new password';
+      else if (!isStrongPassword(next)) e.next = PASSWORD_RULE_MESSAGE;
+      else if (next === current) e.next = 'New password must differ from the current one';
+    }
+    // The confirmation never reaches the server, so this check stays in the app.
     if (confirm !== next) e.confirm = 'Passwords do not match';
     setErrors(e);
     if (Object.keys(e).length) {
@@ -49,7 +52,10 @@ export function ChangePasswordScreen() {
       } catch (err) {
         haptic.error();
         const msg = errorMessage(err, 'Could not change your password');
-        setErrors(isApiError(err) && err.code === 'WEAK_PASSWORD' ? { next: msg } : { current: msg });
+        if (isApiError(err) && (err.code === 'VALIDATION_ERROR' || err.code === 'WEAK_PASSWORD')) {
+          const { fields, other } = serverFieldErrors(err, { currentPassword: 'current', newPassword: 'next', password: 'next' }, msg, ['current', 'next'] as const);
+          setErrors(other ? { ...fields, current: fields.current ?? other } : fields);
+        } else setErrors({ current: msg });
         return;
       } finally {
         setBusy(false);

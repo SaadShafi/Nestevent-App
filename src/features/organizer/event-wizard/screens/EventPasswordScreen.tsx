@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 
+import { CLIENT_VALIDATION } from '@/api/config';
 import { AppText, Button, Header, Input, MCIcon, Screen, useToast } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
 import { useOrganizerStore } from '@/store';
@@ -25,9 +26,11 @@ export function EventPasswordScreen() {
 
   const save = () => {
     const next: typeof errors = {};
-    if (!password.trim()) next.password = 'Password is required';
-    else if (password.trim().length < 4) next.password = 'Use at least 4 characters';
-    else if (password.trim().length > 64) next.password = 'Use at most 64 characters';
+    // API mode: the length rules are checked by the server when the draft is saved.
+    if (CLIENT_VALIDATION && !password.trim()) next.password = 'Password is required';
+    else if (CLIENT_VALIDATION && password.trim().length < 4) next.password = 'Use at least 4 characters';
+    else if (CLIENT_VALIDATION && password.trim().length > 64) next.password = 'Use at most 64 characters';
+    // The confirmation never reaches the server.
     if (confirm !== password) next.confirm = 'Passwords do not match';
     setErrors(next);
     if (Object.keys(next).length) {

@@ -3,7 +3,6 @@ import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
-import { EventCard } from '@/components/EventCard';
 import { API_ENABLED, errorMessage } from '@/api';
 import { AppText, Avatar, BottomSheet, ConfirmDialog, EmptyState, Header, Icon, IconButton, Screen, useToast } from '@/components/ui';
 import { IMG } from '@/data/images';
@@ -11,11 +10,13 @@ import { USER_ATTENDING } from '@/data/mock';
 import { useProfile } from '@/features/social/api';
 import { ReportSheet } from '@/features/social/components/ReportSheet';
 import { isEventPast } from '@/lib/eventStatus';
+import { useRequireAuth } from '@/hooks/useRequireAuth';
 import { haptic } from '@/lib/haptics';
 import { shareContent } from '@/lib/share';
 import { useAuthStore, useChatStore, useEventsStore, useSocialStore } from '@/store';
 import { colors, fonts, radius } from '@/theme';
 
+import { JoinedEventsList, RemoteJoinedEvents } from '../components/JoinedEvents';
 import { PostGrid } from '../components/PostGrid';
 import { ProfileHero } from '../components/ProfileHero';
 import { RemotePostGrid } from '../components/RemotePostGrid';
@@ -98,6 +99,7 @@ export function UserDetailsScreen() {
   const toggleFollow = useSocialStore((s) => s.toggleFollow);
   const block = useSocialStore((s) => s.block);
   const unblock = useSocialStore((s) => s.unblock);
+  const requireAuth = useRequireAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [confirmBlock, setConfirmBlock] = useState(false);
@@ -115,10 +117,9 @@ export function UserDetailsScreen() {
     [posts, userId],
   );
 
-  // Events the user is attending: upcoming soonest first, then past (most recent first).
+  // Mock: events the user is attending, upcoming soonest first, then past (most recent first). API: RemoteJoinedEvents.
   const { upcoming, past } = useMemo(() => {
-    // API: there is no "events a user attends" endpoint yet — the tab stays empty.
-    const ids = API_ENABLED ? [] : (USER_ATTENDING[userId] ?? []);
+    const ids = USER_ATTENDING[userId] ?? [];
     const joined = events.filter((e) => ids.includes(e.id));
     const byDate = (a: { startDate: string }, b: { startDate: string }) =>
       new Date(a.startDate).getTime() - new Date(b.startDate).getTime();
@@ -157,10 +158,11 @@ export function UserDetailsScreen() {
     );
   }
 
-  const onFollow = () => {
-    isFollowing || isRequested ? haptic.selection() : haptic.success();
-    toggleFollow(user.id).catch((e) => toast(errorMessage(e), 'error'));
-  };
+  const onFollow = () =>
+    requireAuth(() => {
+      isFollowing || isRequested ? haptic.selection() : haptic.success();
+      toggleFollow(user.id).catch((e) => toast(errorMessage(e), 'error'));
+    });
 
   const onBlock = async () => {
     try {
@@ -179,18 +181,17 @@ export function UserDetailsScreen() {
     }
   };
 
-  const onMessage = () => {
-    const convId = openConversationWith(user.id);
-    router.push(`/messages/${convId}` as never);
-  };
+  const onMessage = () =>
+    requireAuth(() => {
+      const convId = openConversationWith(user.id);
+      router.push(`/messages/${convId}` as never);
+    });
 
+  // E5: `shareUrl` is null when the server has no public web origin — no Share then.
+  const shareUrl = API_ENABLED ? user.shareUrl : `https://nest.app/u/${user.id}`;
   const onShare = () => {
     haptic.light();
-    shareContent({
-      title: user.displayName,
-      message: `Check out ${user.displayName} on Nest Event`,
-      url: `https://nest.app/u/${user.id}`,
-    });
+    shareContent({ title: user.displayName, message: `Check out ${user.displayName} on Nest Event`, url: shareUrl });
   };
 
   const overlay = (
@@ -210,7 +211,7 @@ export function UserDetailsScreen() {
 
   return (
     <Screen padded={false} scroll edges={[]}>
-      <ProfileHero cover={user.cover ?? IMG.coverStage} height={240} overlay={overlay} wave>
+      <ProfileHero cover={user.cover ?? (API_ENABLED ? undefined : IMG.coverStage)} height={240} overlay={overlay} wave>
         <View style={styles.identity}>
           <Avatar uri={user.avatar} size={64} />
           <View style={styles.identityText}>
@@ -219,14 +220,16 @@ export function UserDetailsScreen() {
                 {user.displayName}
               </AppText>
               {user.verified ? <Icon name="checkmark-circle" size={20} color={colors.primary} /> : null}
-              <Pressable
-                onPress={onShare}
-                accessibilityRole="button"
-                accessibilityLabel="Share profile"
-                style={({ pressed }) => [styles.sharePill, pressed && styles.pressed]}>
-                <Icon name="arrow-redo-outline" size={14} color={colors.text} />
-                <AppText variant="captionMedium">Share</AppText>
-              </Pressable>
+              {shareUrl ? (
+                <Pressable
+                  onPress={onShare}
+                  accessibilityRole="button"
+                  accessibilityLabel="Share profile"
+                  style={({ pressed }) => [styles.sharePill, pressed && styles.pressed]}>
+                  <Icon name="arrow-redo-outline" size={14} color={colors.text} />
+                  <AppText variant="captionMedium">Share</AppText>
+                </Pressable>
+              ) : null}
             </View>
             {user.title ? (
               <AppText variant="caption" secondary>
@@ -268,11 +271,12 @@ export function UserDetailsScreen() {
         <HalfTabs value={tab} onChange={setTab} />
         {tab === 'posts' ? (
           API_ENABLED ? (
-            privateLocked ? (
-              <EmptyState icon="lock-closed-outline" title="This account is private" message={`Follow ${user.firstName} to see their posts.`} />
-            ) : (
-              <RemotePostGrid userId={user.id} emptyMessage={`${user.firstName} hasn't posted anything yet.`} privateMessage={`Follow ${user.firstName} to see their posts.`} />
-            )
+            // X19: a private account still lists its public posts to non-followers.
+            <RemotePostGrid
+              userId={user.id}
+              emptyTitle={privateLocked ? 'This account is private' : undefined}
+              emptyMessage={privateLocked ? `Follow ${user.firstName} to see their posts.` : `${user.firstName} hasn't posted anything yet.`}
+            />
           ) : userPosts.length ? (
             <PostGrid posts={userPosts} />
           ) : (
@@ -280,24 +284,10 @@ export function UserDetailsScreen() {
           )
         ) : (
           <View style={styles.events}>
-            {upcoming.length || past.length ? (
-              <>
-                {upcoming.map((e) => (
-                  <EventCard key={e.id} event={e} />
-                ))}
-                {past.length ? (
-                  <>
-                    <AppText variant="h3" style={[styles.pastTitle, !upcoming.length && styles.pastTitleFirst]}>
-                      Past
-                    </AppText>
-                    {past.map((e) => (
-                      <EventCard key={e.id} event={e} height={400} style={styles.pastCard} />
-                    ))}
-                  </>
-                ) : null}
-              </>
+            {API_ENABLED ? (
+              <RemoteJoinedEvents userId={user.id} name={user.firstName || user.displayName} />
             ) : (
-              <EmptyState icon="calendar-outline" title="No joined events" message={`${user.firstName} isn't attending any events yet.`} />
+              <JoinedEventsList upcoming={upcoming} past={past} name={user.firstName} />
             )}
           </View>
         )}
@@ -375,9 +365,6 @@ const styles = StyleSheet.create({
   events: { marginTop: 20 },
   spinner: { marginTop: 60 },
   menuRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14 },
-  pastTitle: { marginTop: 8, marginBottom: 12 },
-  pastTitleFirst: { marginTop: 0 },
-  pastCard: { opacity: 0.7 },
   sharePill: {
     marginLeft: 'auto',
     flexDirection: 'row',

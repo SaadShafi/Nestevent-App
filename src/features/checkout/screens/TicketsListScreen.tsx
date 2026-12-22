@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { IconBox, StatusPill } from '@/components/ticketing';
-import { AppText, EmptyState, Header, Icon, Screen } from '@/components/ui';
+import { AppText, Button, EmptyState, Header, Icon, Screen } from '@/components/ui';
 import type { TicketType } from '@/data/types';
 import { useEvent } from '@/hooks/useEvent';
 import { formatCurrency, formatTime } from '@/lib/format';
@@ -13,17 +13,24 @@ import { hiddenByGroup, isRuleActive, ruleSummary } from '@/lib/ticketing';
 import { colors, radius } from '@/theme';
 
 import { maxSelectable, minSelectable, ticketAvailability } from '../ticketRules';
+import { useServerTicketStates } from '../useServerTicketStates';
+import { useTypeWaitlist } from '../useTypeWaitlist';
 
 const eventWhen = (iso: string) => {
   const d = new Date(iso);
   return `${d.toLocaleDateString('en-US', { weekday: 'short' })},${d.getDate()} ${d.toLocaleDateString('en-US', { month: 'short' })} - ${formatTime(d)}`;
 };
 
-/** Figma "Tickets" — every ticket type with Popular / Sold Out / Locked states and the unlock rule explained. */
+/**
+ * Figma "Tickets" — every ticket type with Popular / Sold Out / Locked states and the unlock rule explained.
+ * W3: "Popular" and "Sold out" are the server's computed status (API mode); sold out offers the waitlist (K3).
+ */
 export function TicketsListScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const event = useEvent(id);
+  const serverStates = useServerTicketStates(id);
+  const waitlist = useTypeWaitlist(id);
 
   const rows = useMemo(() => {
     if (!event) return [];
@@ -32,9 +39,9 @@ export function TicketsListScreen() {
     const now = Date.now();
     return all
       .filter((t) => !hidden.has(t.id))
-      .map((tt) => ({ tt, a: ticketAvailability(tt, all, now) }))
+      .map((tt) => ({ tt, a: ticketAvailability(tt, all, now, serverStates.get(tt.id), event.waitlistEnabled) }))
       .filter((r) => r.a.visible);
-  }, [event]);
+  }, [event, serverStates]);
 
   if (!event) {
     return (
@@ -90,11 +97,13 @@ export function TicketsListScreen() {
                   ? 'Soon'
                   : null;
         const sub = a.status === 'locked' ? a.label : tt.description;
+        const canWaitlist = !buyable && a.waitlist && (a.status === 'sold_out' || a.status === 'available');
+        const onWaitlist = waitlist.waitlisted.includes(tt.id);
         return (
           <Pressable
             key={tt.id}
             onPress={() => open(tt)}
-            disabled={!buyable && !a.waitlist}
+            disabled={!buyable}
             accessibilityRole="button"
             accessibilityLabel={`${tt.name}, ${tt.price > 0 ? formatCurrency(tt.price) : 'Free'}${pill ? `, ${pill}` : ''}`}
             style={({ pressed }) => [styles.card, pressed && styles.pressed]}>
@@ -105,7 +114,7 @@ export function TicketsListScreen() {
                   <AppText variant="h3" style={[styles.name, styles.flex]} numberOfLines={1}>
                     {tt.name}
                   </AppText>
-                  {tt.options?.popular ? <StatusPill label="Popular" tone="primary" /> : null}
+                  {serverStates.get(tt.id)?.status === 'popular' ? <StatusPill label="Popular" tone="primary" /> : null}
                 </View>
                 {sub ? (
                   <AppText variant="caption" secondary style={styles.sub} numberOfLines={2}>
@@ -116,7 +125,20 @@ export function TicketsListScreen() {
                   <AppText variant="h3" style={styles.flex}>
                     {tt.price > 0 ? formatCurrency(tt.price, { decimals: 2 }) : 'Free'}
                   </AppText>
-                  {pill ? <StatusPill label={pill} /> : <Icon name="chevron-forward" size={18} color={colors.textMuted} />}
+                  {canWaitlist ? (
+                    <Button
+                      title={onWaitlist ? 'On waitlist' : 'Join waitlist'}
+                      size="sm"
+                      variant={onWaitlist ? 'surface' : 'outlinePrimary'}
+                      fullWidth={false}
+                      disabled={onWaitlist}
+                      onPress={() => waitlist.join(tt)}
+                    />
+                  ) : pill ? (
+                    <StatusPill label={pill} />
+                  ) : (
+                    <Icon name="chevron-forward" size={18} color={colors.textMuted} />
+                  )}
                 </View>
               </View>
             </View>

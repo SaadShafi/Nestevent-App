@@ -9,8 +9,8 @@ import { mapEvent, mapOrganization, ownId } from '@/api/mappers';
 import { discoveryApi, mediaApi } from '@/api/services/platform';
 import { eventsApi } from '@/api/services/events';
 import { ordersApi, ticketsApi } from '@/api/services/orders';
-import { hydrateMyTickets } from '@/api/sync';
-import type { ConversationDto, EventDto, MessageAttachmentDto, MessageDto, NotificationDto, OrderDto, OrganizationDto, TicketDto, WaitlistEntryDto } from '@/api/types';
+import { hydrateMyTickets, loadContract } from '@/api/sync';
+import type { ConversationDto, EventDto, MessageAttachmentDto, MessageDto, NotificationDto, OrderDto, OrganizationDto, Schema, TicketDto, WaitlistEntryDto } from '@/api/types';
 import type { Attachment, Conversation, EventItem, Message, Notification, Organization } from '@/data/types';
 import { useEventsStore } from '@/store/events.store';
 import { useTicketsStore } from '@/store/tickets.store';
@@ -44,9 +44,11 @@ export function mapMessage(m: MessageDto): ChatMessage {
   };
 }
 
-export function messagePreview(m: Partial<MessageDto> | null | undefined) {
+export function messagePreview(m: (Partial<MessageDto> & { attachmentKind?: string }) | null | undefined) {
   if (!m) return '';
   if (m.text) return m.text;
+  // M2: conversation previews carry only `attachmentKind`.
+  if (m.attachmentKind && !m.attachments?.length && !m.attachment) return m.attachmentKind === 'file' ? '📎 File' : m.attachmentKind === 'video' ? '🎥 Video' : '📷 Photo';
   const n = m.attachments?.length ?? (m.attachment ? 1 : 0);
   if (!n) return '';
   const first = m.attachments?.[0] ?? m.attachment;
@@ -57,14 +59,14 @@ export function messagePreview(m: Partial<MessageDto> | null | undefined) {
 
 export function mapConversation(c: ConversationDto): ChatConversation {
   const p = c.participant ?? {};
-  const name = p.displayName || [p.firstName, p.lastName].filter(Boolean).join(' ') || 'Nest user';
+  const name = p.name || p.displayName || [p.firstName, p.lastName].filter(Boolean).join(' ') || 'Nest user';
   return {
     id: c.id,
     participantId: p.id ? ownId(p.id) : '',
     lastMessage: messagePreview(c.lastMessage),
-    lastAt: c.lastMessage?.createdAt ?? c.updatedAt,
+    lastAt: c.lastMessage?.at ?? c.lastMessage?.createdAt ?? c.updatedAt,
     unread: c.unread ?? 0,
-    participant: { name, firstName: p.firstName, avatar: p.avatar ?? '', online: p.online },
+    participant: { name, firstName: p.firstName ?? name.split(' ')[0], avatar: p.avatar ?? '', online: p.online },
   };
 }
 
@@ -88,12 +90,14 @@ export function mapNotification(n: NotificationDto): AppNotification {
   return { id: n.id, title: n.title, body: n.body, at: n.createdAt, read: n.read, type: n.type, data: n.data ?? {}, imageUrl: n.imageUrl };
 }
 
-/** GET/PATCH /notifications/preferences. `types` lists every type that can be muted. */
+/** M5: GET/PATCH /notifications/preferences. `types` lists every type that can be muted. */
 export type NotificationPrefs = { pushEnabled: boolean; notificationPrefs: Record<string, boolean>; types?: string[] };
 
 export const notificationPrefsApi = {
   get: () => api.get<NotificationPrefs>('/notifications/preferences'),
-  update: (body: { pushEnabled?: boolean; notificationPrefs?: Record<string, boolean> }) => api.patch<NotificationPrefs>('/notifications/preferences', body),
+  /** PATCH accepts only these two keys (anything else is a 400 VALIDATION_ERROR); `notificationPrefs` is merged server-side. */
+  update: ({ pushEnabled, notificationPrefs }: { pushEnabled?: boolean; notificationPrefs?: Record<string, boolean> }) =>
+    api.patch<NotificationPrefs>('/notifications/preferences', { pushEnabled, notificationPrefs }),
 };
 
 /** "post_liked" → "Post liked". */
@@ -101,11 +105,13 @@ export const humanizeType = (t: string) => t.replace(/_/g, ' ').replace(/^\w/, (
 
 /**
  * Where a notification opens (deep-link ids live in `data`). Returns an expo-router href, `{ url }` for an
- * external link, or null when there is nothing to open.
+ * external link, or null when there is nothing to open. Covers every type of GET /notifications/types (C6);
+ * there is no `order_paid` — guests get `ticket_confirmed` (C5).
  */
 export function notificationTarget(n: AppNotification, role: 'guest' | 'organizer'): { pathname: string; params?: Record<string, string> } | { url: string } | null {
   const d = n.data ?? {};
   const ev = d.eventId;
+  const eventPage = ev ? { pathname: '/event/[id]', params: { id: ev } } : null;
   switch (n.type) {
     case 'message_received':
       return d.conversationId ? { pathname: '/messages/[id]', params: { id: d.conversationId } } : { pathname: '/messages' };
@@ -114,6 +120,9 @@ export function notificationTarget(n: AppNotification, role: 'guest' | 'organize
     case 'ticket_transferred':
       if (d.ticketId) return { pathname: '/ticket/[id]', params: { id: d.ticketId } };
       return ev ? { pathname: '/event/[id]/ticket-order', params: { id: ev } } : null;
+    case 'order_received':
+      // M4: host sale alert.
+      return ev && role === 'organizer' ? { pathname: '/organizer/event/[id]/orders', params: { id: ev } } : eventPage;
     case 'order_refunded':
     case 'order_expired_refunded':
     case 'refund_declined':
@@ -132,12 +141,16 @@ export function notificationTarget(n: AppNotification, role: 'guest' | 'organize
     case 'comment_replied':
       return d.postId ? { pathname: n.type === 'post_liked' ? '/post/[id]' : '/post/[id]/comments', params: { id: d.postId } } : null;
     case 'team_invite':
-      return d.inviteId || d.token ? { pathname: '/organizer/team/invitation', params: { id: d.inviteId ?? d.token! } } : null;
+      // O4: `action=invited` carries `inviteId` (never the emailed token); joined / declined go to the owner.
+      if (d.action === 'invited' || (!d.action && d.inviteId)) return { pathname: '/organizer/team/invitation', params: d.inviteId ? { inviteId: d.inviteId } : {} };
+      return d.organizationId ? { pathname: '/organizer/organization/[id]', params: { id: d.organizationId } } : null;
     case 'withdrawal_held':
     case 'withdrawal_rejected':
     case 'withdrawal_paid':
+    case 'withdrawal_failed':
     case 'deposit_approved':
     case 'deposit_rejected':
+    case 'deposit_refunded':
       return { pathname: '/organizer/wallet' };
     case 'boost_started':
     case 'boost_ended':
@@ -152,11 +165,15 @@ export function notificationTarget(n: AppNotification, role: 'guest' | 'organize
       return d.organizationId ? { pathname: '/organizer/organization/[id]', params: { id: d.organizationId } } : null;
     case 'event_approved':
     case 'event_rejected':
+    case 'event_access_changed':
     case 'sms_blast_completed':
     case 'sms_blast_reviewed':
       return ev && role === 'organizer' ? { pathname: '/organizer/event/[id]', params: { id: ev } } : null;
+    case 'account':
+      return d.organizationId && role === 'organizer' ? { pathname: '/organizer/organization/[id]', params: { id: d.organizationId } } : null;
+    // followed_org_new_event, event_reminder / updated / cancelled, event_invite, waitlist_offer → the event.
     default:
-      if (ev) return { pathname: '/event/[id]', params: { id: ev } };
+      if (eventPage) return eventPage;
       if (d.url) return { url: d.url };
       return null;
   }
@@ -164,24 +181,48 @@ export function notificationTarget(n: AppNotification, role: 'guest' | 'organize
 
 // ---------- Tickets / orders ----------
 
-/** Server reasons for POST /orders/:id/refund-request (RefundRequestDto). `other` needs a note. */
-export const REFUND_REASON_CODES = [
-  { code: 'cannot_attend', label: "I can't attend the event anymore" },
-  { code: 'scheduling_conflict', label: 'Scheduling conflict' },
-  { code: 'found_better_option', label: 'Found a better option' },
-  { code: 'personal_emergency', label: 'Personal emergency' },
-  { code: 'other', label: 'Other (please specify)' },
-] as const;
-export type RefundReasonCode = (typeof REFUND_REASON_CODES)[number]['code'];
+/**
+ * Server reasons for POST /orders/:id/refund-request (RefundRequestDto). `other` needs a note. Fallback only:
+ * T3 labels come from GET /meta/contract → `labels.refundReasons` (see `loadRefundReasons`).
+ */
+const FALLBACK_REFUND_REASONS: Record<RefundReasonCode, string> = {
+  cannot_attend: "I can't attend",
+  scheduling_conflict: 'Scheduling conflict',
+  found_better_option: 'Found a better option',
+  personal_emergency: 'Personal emergency',
+  event_changed: 'Event date or time changed',
+  event_cancelled: 'Event was cancelled',
+  purchased_by_mistake: 'Purchased by mistake',
+  other: 'Other',
+};
+export type RefundReasonCode = Schema<'RefundRequestDto'>['reason'];
+export type RefundReason = { code: RefundReasonCode; label: string };
 
-export const refundReasonLabel = (code: string | undefined) => REFUND_REASON_CODES.find((r) => r.code === code)?.label ?? code;
+let refundLabels: Record<string, string> = FALLBACK_REFUND_REASONS;
 
-/** POST /orders/:id/refund-request — body is `{ reason: <code>, note? }` (≤500 chars). */
+/** Reason codes with their labels, in server order once the contract has loaded. */
+export const refundReasons = (): RefundReason[] => Object.entries(refundLabels).map(([code, label]) => ({ code: code as RefundReasonCode, label }));
+
+/** Loads the contract's refund reason labels (best effort; the fallback list stays otherwise). */
+export async function loadRefundReasons() {
+  try {
+    const labels = (await loadContract()).labels?.refundReasons;
+    if (labels && Object.keys(labels).length) refundLabels = labels;
+  } catch {
+    // Keep the fallback labels.
+  }
+  return refundReasons();
+}
+
+export const refundReasonLabel = (code: string | undefined) => (code ? (refundLabels[code] ?? code) : undefined);
+
+/** POST /orders/:id/refund-request — T3: send the code (labels are rejected) and an optional `note` (≤500 chars). */
 export const requestRefundRemote = (orderId: string, reason: RefundReasonCode, note?: string) =>
   api.post<OrderDto>(`/orders/${orderId}/refund-request`, { reason, note: note || undefined });
 
 /** POST /tickets/:id/transfer — to an app user by id, email or phone. The QR is re-issued for the new owner. */
-export const transferTicketRemote = (ticketId: string, to: { userId?: string; email?: string; phone?: string }) => api.post<TicketDto>(`/tickets/${ticketId}/transfer`, to);
+/** T2: resolves `{ok, recipient {id, name, avatar}, ticketId, transferredAt}`. */
+export const transferTicketRemote = (ticketId: string, to: { userId?: string; email?: string; phone?: string }) => ticketsApi.transfer(ticketId, to);
 
 export const getTicketRemote = (id: string) => ticketsApi.get(id);
 export const getOrderRemote = (id: string) => ordersApi.get(id);
@@ -236,7 +277,7 @@ export const waitlistRemote = {
 };
 
 // ---------- Discovery ----------
-/** `category` = public GET /events?category= (the feed needs a session; categories work in browse mode too). */
+/** `category` = public GET /events?category=. Everything but `following` works in browse mode (X15: the feed too). */
 export type DiscoveryTab = 'foryou' | 'featured' | 'following' | 'tonight' | 'category';
 export type DiscoveryPage = { ids: string[]; next: string | number | null };
 

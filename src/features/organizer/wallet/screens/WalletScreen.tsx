@@ -1,10 +1,12 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { errorMessage, toDollars } from '@/api';
+import { API_ENABLED, errorMessage, toDollars } from '@/api';
+import { depositsRemote, depositToTx } from '@/api/ext/organizerBusiness';
 import { AppText, Button, EmptyState, Header, Icon, Screen, SectionHeader, SegmentTabs, useToast } from '@/components/ui';
+import type { Transaction } from '@/data/types';
 import { formatCurrency } from '@/lib/format';
 import { useOrganizerStore } from '@/store';
 import { colors, radius } from '@/theme';
@@ -53,7 +55,23 @@ export function WalletScreen() {
     setWithdrawOpen(true);
   };
 
-  const rows = useMemo(() => transactions.filter((t) => t.status === tab).slice(0, PREVIEW_COUNT), [transactions, tab]);
+  // R10 (API mode): marketing deposits that aren't in the wallet ledger yet (same source as Transactions History;
+  // approved ones already appear as `deposit.approve` ledger rows).
+  const [deposits, setDeposits] = useState<Transaction[]>([]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!API_ENABLED) return;
+      depositsRemote().then((list) => setDeposits(list.filter((d) => d.status !== 'approved').map(depositToTx)), () => setDeposits([]));
+    }, []),
+  );
+
+  const rows = useMemo(() => {
+    if (!API_ENABLED) return transactions.filter((t) => t.status === tab).slice(0, PREVIEW_COUNT);
+    return [...deposits, ...transactions]
+      .filter((t) => t.status === tab)
+      .sort((x, y) => new Date(y.at).getTime() - new Date(x.at).getTime())
+      .slice(0, PREVIEW_COUNT);
+  }, [transactions, deposits, tab]);
 
   return (
     <Screen scroll>
@@ -118,6 +136,11 @@ export function WalletScreen() {
                   ? 'Your Stripe payout account is ready.'
                   : 'Stripe is still verifying your details.'}
             </AppText>
+            {remote.stripeBalance ? (
+              <AppText variant="caption" secondary>
+                On Stripe: {formatCurrency(remote.stripeBalance.available, { decimals: 2 })} available · {formatCurrency(remote.stripeBalance.pending, { decimals: 2 })} on the way
+              </AppText>
+            ) : null}
           </View>
           <Button
             title={payout.onboardingRequired ? 'Connect' : 'Manage'}
@@ -136,7 +159,7 @@ export function WalletScreen() {
       {rows.length === 0 ? (
         <EmptyState
           icon="receipt-outline"
-          title={tab === 'pending' ? 'Nothing pending' : 'No transactions yet'}
+          title={remote.enabled && remote.loading ? 'Loading…' : tab === 'pending' ? 'Nothing pending' : 'No transactions yet'}
           message={tab === 'pending' ? 'Deposit and withdrawal requests will show up here.' : 'Ticket payouts and transfers will show up here.'}
         />
       ) : (

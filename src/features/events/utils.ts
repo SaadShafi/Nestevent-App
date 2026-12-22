@@ -6,11 +6,11 @@ import { shareContent } from '@/lib/share';
 
 export const eventUrl = (id: string) => `https://nest.app/e/${id}`;
 
-export function shareEvent(event: EventItem) {
+export function shareEvent(event: EventItem, url: string | undefined = eventUrl(event.id)) {
   return shareContent({
     title: event.title,
     message: `${event.title} — ${event.venueName}, ${event.city}`,
-    url: eventUrl(event.id),
+    url,
   });
 }
 

@@ -15,7 +15,7 @@ name: Guest RSVP
 - extendedWaitUntil:
     visible: "Your email and phone number will be shared with the event organizer."
     timeout: 8000
-- assertVisible: "I agree to receive marketing updates from the organizer"
+- assertVisible: ".*I agree to receive marketing updates from the organizer.*"
 - tapOn:
     text: "Confirm RSVP"
     index: 1

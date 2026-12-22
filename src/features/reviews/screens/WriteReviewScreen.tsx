@@ -117,8 +117,6 @@ export function WriteReviewScreen() {
         textAlignVertical="top"
       />
 
-      {/* API: reviews have no anonymous flag (PUT /events/:id/reviews/me takes rating + text only). */}
-      {API_ENABLED ? null : (
       <View style={styles.anonRow}>
         <View style={styles.anonText}>
           <AppText variant="bodyMedium">Post anonymously</AppText>
@@ -128,7 +126,6 @@ export function WriteReviewScreen() {
         </View>
         <Toggle value={anonymous} onValueChange={setAnonymous} accessibilityLabel="Post anonymously" />
       </View>
-      )}
     </Screen>
   );
 }

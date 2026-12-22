@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { RadioTile } from '@/components/ticketing';
+import { CLIENT_VALIDATION } from '@/api/config';
 import { AppText, Button, Chip, Header, Input, Screen, useToast } from '@/components/ui';
 import type { CustomFee } from '@/data/types';
 import { uid } from '@/lib/format';
@@ -31,10 +32,14 @@ export function CustomFeeFormScreen() {
   const save = async () => {
     const e: typeof errors = {};
     const n = parseFloat(amount);
-    if (!name.trim()) e.name = 'Give the fee a name';
-    if (!/^\d+(\.\d{1,2})?$/.test(amount.trim()) || !(n > 0)) e.amount = 'Enter an amount greater than 0';
-    else if (type === 'percentage' && n > 100) e.amount = 'Percentage can’t exceed 100%';
-    if (scope === 'specific' && selected.length === 0) e.scope = 'Select at least one ticket type';
+    // The amount must be a number to be sent; the other rules are the server's in API mode.
+    if (!/^\d+(\.\d{1,2})?$/.test(amount.trim())) e.amount = 'Enter a numeric amount';
+    if (CLIENT_VALIDATION) {
+      if (!name.trim()) e.name = 'Give the fee a name';
+      if (!e.amount && !(n > 0)) e.amount = 'Enter an amount greater than 0';
+      else if (!e.amount && type === 'percentage' && n > 100) e.amount = 'Percentage can’t exceed 100%';
+      if (scope === 'specific' && selected.length === 0) e.scope = 'Select at least one ticket type';
+    }
     setErrors(e);
     if (Object.keys(e).length) {
       haptic.error();
@@ -45,7 +50,8 @@ export function CustomFeeFormScreen() {
       name: name.trim(),
       type,
       amount: n,
-      perTicket: type === 'fixed' ? (existing?.perTicket ?? false) : false,
+      // W4: a fixed fee is charged per eligible paid ticket (never once per order).
+      perTicket: type === 'fixed',
       enabled: existing?.enabled ?? true,
       appliesTo: scope === 'specific' ? selected : undefined,
     };

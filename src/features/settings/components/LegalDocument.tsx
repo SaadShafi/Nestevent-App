@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
-import { AppText, Button, Header, Screen, useToast } from '@/components/ui';
+import { AppText, Button, EmptyState, Header, Screen, useToast } from '@/components/ui';
 import { LEGAL_SECTIONS } from '@/data/mock';
 import { haptic } from '@/lib/haptics';
 
@@ -11,6 +11,8 @@ type Props = {
   /** Display heading (e.g. "Our Terms and Conditions") */
   title: string;
   sections?: { heading: string; body: string }[];
+  /** API mode: `loading` → spinner, `unavailable` → "not published" state instead of the bundled sample text. */
+  status?: 'mock' | 'loading' | 'ready' | 'unavailable';
   /** Override the default Accept / Decline behaviour (e.g. the server terms gate). */
   onAccept?: () => void | Promise<void>;
   onDecline?: () => void | Promise<void>;
@@ -18,7 +20,8 @@ type Props = {
 };
 
 /** Shared Terms & Conditions / Privacy Policy page with Decline / Accept footer. */
-export function LegalDocument({ headerTitle, title, sections = LEGAL_SECTIONS, onAccept, onDecline, busy }: Props) {
+export function LegalDocument({ headerTitle, title, sections: given, status = 'mock', onAccept, onDecline, busy }: Props) {
+  const sections = given ?? (status === 'mock' ? LEGAL_SECTIONS : []);
   const router = useRouter();
   const toast = useToast();
 
@@ -52,11 +55,17 @@ export function LegalDocument({ headerTitle, title, sections = LEGAL_SECTIONS, o
       <AppText variant="h1" style={styles.title}>
         {title}
       </AppText>
-      {sections.map((s) => (
-        <View key={s.heading} style={styles.section}>
-          <AppText variant="h3" style={styles.heading}>
-            {s.heading}
-          </AppText>
+      {status === 'loading' && !sections.length ? <ActivityIndicator style={styles.loading} /> : null}
+      {status === 'unavailable' && !sections.length ? (
+        <EmptyState icon="document-text-outline" title="Not available right now" message="This page couldn't be loaded. Please try again later." />
+      ) : null}
+      {sections.map((s, i) => (
+        <View key={`${i}-${s.heading}`} style={styles.section}>
+          {s.heading ? (
+            <AppText variant="h3" style={styles.heading}>
+              {s.heading}
+            </AppText>
+          ) : null}
           <AppText secondary style={styles.body}>
             {s.body}
           </AppText>
@@ -68,6 +77,7 @@ export function LegalDocument({ headerTitle, title, sections = LEGAL_SECTIONS, o
 
 const styles = StyleSheet.create({
   title: { marginTop: 4, marginBottom: 16 },
+  loading: { paddingVertical: 32 },
   section: { marginBottom: 22 },
   heading: { marginBottom: 6 },
   body: { lineHeight: 22 },

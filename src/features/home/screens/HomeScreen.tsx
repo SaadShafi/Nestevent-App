@@ -15,6 +15,7 @@ import { isEventUpcoming } from '@/lib/eventStatus';
 import { haptic } from '@/lib/haptics';
 import { selectHasUnreadNotifications, useAuthStore, useChatStore, useEventsStore } from '@/store';
 import { colors, layout } from '@/theme';
+import { locationText } from '@/lib/location';
 
 import { LocationSheet } from '../components/LocationSheet';
 import { OrganizerRail } from '../components/OrganizerRail';
@@ -86,7 +87,7 @@ export function HomeScreen() {
       <HomeHeaderBar
         onLogoPress={isBrowse ? undefined : openDrawer}
         caption="You location"
-        location={isBrowse ? undefined : locationLabel}
+        location={isBrowse ? undefined : locationText(locationLabel)}
         onLocationPress={() => setLocationOpen(true)}
         right={
           <>
@@ -94,7 +95,7 @@ export function HomeScreen() {
             <HeaderGlassButton onPress={() => goSearch()} accessibilityLabel="Search">
               <FigmaIcon name="search" size={21} color={colors.white} />
             </HeaderGlassButton>
-            <HeaderGlassButton onPress={() => router.push('/notifications')} accessibilityLabel="Notifications" badge={hasUnread}>
+            <HeaderGlassButton onPress={() => router.push(isBrowse ? '/(auth)/login' : '/notifications')} accessibilityLabel="Notifications" badge={!isBrowse && hasUnread}>
               <FigmaIcon name="bell" size={20} color={colors.white} />
             </HeaderGlassButton>
           </>

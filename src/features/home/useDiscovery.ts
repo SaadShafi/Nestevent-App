@@ -35,8 +35,8 @@ export function useDiscovery(tabKey: string, enabled = API_ENABLED) {
   useEffect(() => {
     if (!enabled) return;
     let live = true;
-    // For You and Following are personal (need a session); browse mode starts on Featured.
-    const base = BASE_TABS.filter((t) => isAuthenticated || (t.source !== 'following' && t.source !== 'foryou'));
+    // Following needs a session. X15: For You works signed out too (popularity + location), so browse mode keeps it.
+    const base = BASE_TABS.filter((t) => isAuthenticated || t.source !== 'following');
     setTabs(base);
     loadTaxonomy('event_category')
       .then((list) => live && setTabs([...base, ...list.map((c) => ({ key: `cat:${c.key}`, label: c.label, source: 'category' as const, category: c.key }))]))

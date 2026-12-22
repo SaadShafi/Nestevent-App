@@ -14,6 +14,7 @@ import { usePost } from '../api';
 import { CommentsSheet } from '../components/CommentsSheet';
 import { FeedItem } from '../components/FeedItem';
 import { ReportSheet } from '../components/ReportSheet';
+import { useCanManagePost } from '../components/SelectOrganization';
 
 const GLASS = 'rgba(0,0,0,0.45)';
 
@@ -25,8 +26,9 @@ export function ViewPostScreen() {
   const focused = useIsFocused();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { height: windowHeight } = useWindowDimensions();
-  const { post, loading, error, reload } = usePost(id);
+  const { post, loading, error, followersOnly, reload } = usePost(id);
   const removePost = useSocialStore((s) => s.removePost);
+  const canManage = useCanManagePost();
   const [containerHeight, setContainerHeight] = useState(0);
   const [comments, setComments] = useState(false);
   const [report, setReport] = useState(false);
@@ -52,6 +54,8 @@ export function ViewPostScreen() {
         <Header title="View Post" />
         {error ? (
           <EmptyState icon="cloud-offline-outline" title="Couldn't load this post" message={error} />
+        ) : followersOnly ? (
+          <EmptyState icon="lock-closed-outline" title="Followers only" message="Follow this account to see this post." />
         ) : (
           <EmptyState icon="image-outline" title="Post not found" message="This post may have been removed." />
         )}
@@ -60,7 +64,7 @@ export function ViewPostScreen() {
     );
   }
 
-  const mine = post.authorId === 'me';
+  const mine = canManage(post);
 
   const onDelete = async () => {
     try {

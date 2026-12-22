@@ -16,14 +16,17 @@ import { eventsApi } from '../services/events';
 import { doorSalesApi } from '../services/scanning';
 import { marketingApi, organizationsApi, teamApi, walletApi } from '../services/organizations';
 import { mediaApi } from '../services/platform';
+import { usersApi } from '../services/users';
 import { hydrateMyOrganizations, loadTaxonomy, primaryOrganization } from '../sync';
 import type {
   BoostDto,
+  BoostPerformanceDto,
   DepositDto,
   OrganizationDto,
   OrganizationInput,
   OrgRole,
   PromoCodeDto,
+  Schema,
   SmsBlastDto,
   SmsPreviewDto,
   TaxonomyEntryDto,
@@ -34,7 +37,7 @@ import type {
 } from '../types';
 
 // ---------------------------------------------------------------------------------------------------------
-// Extra DTOs (live OpenAPI; analytics shapes from the mobile guide §21 — the OpenAPI has no schema for them)
+// Extra DTOs (live OpenAPI)
 // ---------------------------------------------------------------------------------------------------------
 
 export type VerificationDto = {
@@ -54,58 +57,10 @@ export type VerificationDto = {
   history: { status: VerificationStatus; note?: string; at: string }[];
 };
 
-export type DashboardDto = {
-  organizationId: string;
-  totals?: { events?: number; liveEvents?: number; draftEvents?: number; pastEvents?: number; ticketsSold?: number; attendees?: number; revenue?: number; followers?: number };
-  last30Days?: { views?: number; orders?: number; tickets?: number; revenue?: number; refunds?: number; conversionRate?: number };
-  upcomingEvents?: { id: string; title: string; startAt: string; ticketsSold?: number; capacity?: number; available?: number; revenue?: number; views?: number }[];
-};
+export type SeriesPointDto = Schema<'SeriesPointDto'>;
 
-export type SeriesPointDto = { date: string; views?: number; orders?: number; tickets?: number; revenue?: number; refunds?: number; checkins?: number };
-
-export type AnalyticsTotalsDto = {
-  views?: number;
-  uniqueViews?: number;
-  orders?: number;
-  tickets?: number;
-  revenue?: number;
-  refunds?: number;
-  promoRevenue?: number;
-  promoDiscounts?: number;
-  checkins?: number;
-  conversionRate?: number;
-  byTicketType?: Record<string, { tickets?: number; revenue?: number }>;
-};
-
-export type OrgAnalyticsDto = {
-  range?: { from: string; to: string; granularity: 'day' | 'month' };
-  totals?: AnalyticsTotalsDto;
-  series?: SeriesPointDto[];
-  financial?: Record<string, number>;
-  topEvents?: { eventId: string; title: string; views?: number; orders?: number; tickets?: number; revenue?: number; conversion?: number }[];
-  sources?: { source: string; views?: number; orders?: number; revenue?: number }[];
-};
-
-export type EventAnalyticsDto = {
-  eventId: string;
-  range?: { from: string; to: string; granularity: 'day' | 'month' };
-  summary?: { views?: number; ticketsSold?: number; attendees?: number; checkedIn?: number; orders?: number; revenue?: number; favorites?: number; waitlist?: number; conversionRate?: number };
-  financial?: Record<string, number>;
-  series?: SeriesPointDto[];
-  totals?: AnalyticsTotalsDto;
-  topTicketTypes?: { ticketTypeId: string; name: string; tickets?: number; revenue?: number }[];
-  sources?: { source: string; views?: number; orders?: number; revenue?: number; conversion?: number }[];
-};
-
-export type SalesBucketDto = { orders: number; tickets: number; gross: number; refunded: number };
-export type SalesSummaryDto = {
-  online: SalesBucketDto;
-  door: { cash?: SalesBucketDto; card?: SalesBucketDto } & Partial<SalesBucketDto>;
-  rsvp: SalesBucketDto;
-  complimentary: SalesBucketDto;
-  total: SalesBucketDto;
-  currency: string;
-};
+/** D5: `door {cash, card, total}`. */
+export type SalesSummaryDto = Schema<'SalesSummaryDto'>;
 
 export type TrackingPerformanceDto = TrackingLinkDto & {
   period: '7d' | '30d' | '90d' | 'all';
@@ -132,7 +87,7 @@ export type SmsUsageDto = {
 };
 
 /** Fields the server adds on SMS campaigns beyond `SmsBlastDto` in types.ts. */
-type SmsBlastFullDto = SmsBlastDto & { text?: string; editable?: boolean; sendable?: boolean; dispatchedAt?: string; completedAt?: string; lastError?: string };
+type SmsBlastFullDto = SmsBlastDto & { name?: string; text?: string; editable?: boolean; sendable?: boolean; dispatchedAt?: string; completedAt?: string; lastError?: string };
 
 // ---------------------------------------------------------------------------------------------------------
 // App models with the server-only extras (the screens render the same base types as in mock mode)
@@ -166,8 +121,19 @@ export type OrgSmsBlast = Omit<SmsBlast, 'status'> & {
 export type OrgBoostStatus = Boost['status'] | 'pending';
 export type OrgBoost = Omit<Boost, 'status'> & {
   status: OrgBoostStatus;
-  remote?: { rawStatus: BoostDto['status']; durationDays: number; funding: 'wallet' | 'card'; reviewNote?: string; startAt?: string; endAt?: string; cancellable: boolean };
+  remote?: {
+    rawStatus: BoostDto['status'];
+    durationDays: number;
+    funding: 'wallet' | 'card';
+    reviewNote?: string;
+    startAt?: string;
+    endAt?: string;
+    cancellable: boolean;
+    performance?: BoostReach;
+  };
 };
+/** P6 boost reach with `revenue` in dollars. */
+export type BoostReach = Omit<BoostPerformanceDto, 'revenue' | 'from' | 'to'> & { revenue: number };
 
 // ---------------------------------------------------------------------------------------------------------
 // Organization context
@@ -356,21 +322,45 @@ export async function resendInviteRemote(inviteId: string, orgId?: string) {
   await syncTeam(id).catch(() => undefined);
 }
 
+/** O4: invitations for the signed-in user (in-app; push `team_invite` carries `inviteId`). */
+export const myTeamInvitesRemote = () => usersApi.teamInvites();
+
+/** After joining a team: reload my organizations (bypassing the cache) and Door Manager access. */
+export async function refreshMyMemberships() {
+  await myOrganizationsRemote(true).catch(() => undefined);
+  await Promise.allSettled([hydrateMyOrganizations(), syncDoorAccess()]);
+}
+
+export async function acceptTeamInviteRemote(inviteId: string) {
+  const r = await usersApi.acceptTeamInvite(inviteId);
+  await refreshMyMemberships();
+  return r;
+}
+
+export const declineTeamInviteRemote = (inviteId: string) => usersApi.declineTeamInvite(inviteId);
+
+/** O5: the viewer's role in an organization (`myMembership` on GET /organizations/me, `myRole` as fallback). */
+export const memberRole = (o: OrganizationDto): OrgRole | null => o.myMembership?.role ?? o.myRole ?? null;
+
 /**
- * Door Manager access in API mode: organizations where `myRole === 'door_manager'` become accepted
- * "invitations" so the existing Door Manager mode (Home / Events / Settings) keeps working.
+ * Door Manager access in API mode: organizations where I'm a Door Manager become accepted "invitations" so
+ * Door Manager mode (Home / Events / Settings) lists their events. O5: an account that only has Door Manager
+ * roles cannot open the host dashboard, so it is locked into Door Manager mode (`doorOnly`).
  */
-let doorModeDefaulted = false;
 export async function syncDoorAccess() {
   const mine = await myOrganizationsRemote();
-  const doorOrgs = mine.filter((o) => o.myRole === 'door_manager');
-  const managesAny = mine.some((o) => o.myRole === 'owner' || o.myRole === 'event_manager');
+  const doorOrgs = mine.filter((o) => memberRole(o) === 'door_manager');
+  const managesAny = mine.some((o) => memberRole(o) === 'owner' || memberRole(o) === 'event_manager');
   const invites: TeamInvite[] = await Promise.all(
     doorOrgs.map(async (o) => {
-      const events = await eventsApi
-        .ofOrganization(o.id, { limit: 100 })
-        .then((p) => p.data.map((e) => e.id))
-        .catch(() => useEventsStore.getState().events.filter((e) => e.organizationId === o.id).map((e) => e.id));
+      // An empty `eventIds` scope means every event of the organization.
+      const assigned = o.myMembership?.eventIds ?? [];
+      const events = assigned.length
+        ? assigned
+        : await eventsApi
+            .ofOrganization(o.id, { limit: 100 })
+            .then((p) => p.data.map((e) => e.id))
+            .catch(() => useEventsStore.getState().events.filter((e) => e.organizationId === o.id).map((e) => e.id));
       return { id: `org_${o.id}`, inviterName: o.name, organizationId: o.id, role: 'Door Manager' as const, eventIds: events, at: o.createdAt, status: 'accepted' as const };
     }),
   );
@@ -379,10 +369,8 @@ export async function syncDoorAccess() {
     const add = doorOrgs.filter((o) => !known.has(o.id)).map(mapOrganization);
     return add.length ? { organizations: [...s.organizations, ...add] } : s;
   });
-  // Door-only accounts open in Door Manager mode once per session; after that "Exit" is respected.
-  const forceDoor = !doorModeDefaulted && invites.length > 0 && !managesAny;
-  if (invites.length) doorModeDefaulted = true;
-  useOrganizerStore.setState((s) => ({ teamInvites: invites, doorMode: forceDoor || (s.doorMode && invites.length > 0) }));
+  const doorOnly = invites.length > 0 && !managesAny;
+  useOrganizerStore.setState((s) => ({ teamInvites: invites, doorOnly, doorMode: doorOnly || (s.doorMode && invites.length > 0) }));
   return { invites, managesAny };
 }
 
@@ -487,13 +475,14 @@ export function mapTrackingLink(l: TrackingLinkDto & { deactivatedAt?: string })
   const s = l.stats ?? ({} as TrackingLinkDto['stats']);
   return {
     id: l.id,
-    // The app stores the channel in `label` (the API has no source field).
     name: l.campaign,
     campaign: l.campaign,
-    source: asSource(l.label),
+    // P4: `channel` is the source; links made before it existed are `other` and kept the source in `label`.
+    source: asSource(l.channel && l.channel !== 'other' ? l.channel : l.label),
     eventId: l.eventId,
     url: (l.url ?? '').replace(/^https?:\/\//, ''),
     createdAt: l.createdAt,
+    lastActivityAt: l.lastActivityAt ?? undefined,
     clicks: s.clicks ?? 0,
     sales: s.tickets ?? 0,
     revenue: toDollars(s.netRevenue ?? s.revenue),
@@ -517,7 +506,15 @@ export async function syncTrackingLinks(eventId: string) {
 /** Campaign names are unique per event (case-insensitive). */
 export async function createTrackingLinkRemote(eventId: string, name: string, source: TrackingSource) {
   const orgId = await orgIdForEvent(eventId);
-  const link = mapTrackingLink(await marketingApi.createTrackingLink(orgId, { eventId, campaign: name, label: source }));
+  const body = { eventId, campaign: name, channel: source } as Parameters<typeof marketingApi.createTrackingLink>[1];
+  const link = mapTrackingLink(await marketingApi.createTrackingLink(orgId, body));
+  useOrganizerStore.setState((s) => ({ trackingLinks: upsert(s.trackingLinks, link) }));
+  return link;
+}
+
+/** P3: rename and/or change the channel (409 when the name is taken on this event). */
+export async function updateTrackingLinkRemote(id: string, patch: { name?: string; source?: TrackingSource }) {
+  const link = mapTrackingLink(await marketingApi.updateTrackingLink(id, { campaign: patch.name, channel: patch.source }));
   useOrganizerStore.setState((s) => ({ trackingLinks: upsert(s.trackingLinks, link) }));
   return link;
 }
@@ -561,7 +558,7 @@ export function mapSms(b: SmsBlastFullDto): OrgSmsBlast {
   const eventTitle = b.eventId ? useEventsStore.getState().events.find((e) => e.id === b.eventId)?.title : undefined;
   return {
     id: b.id,
-    title: text.length > 42 ? `${text.slice(0, 42).trim()}…` : text,
+    title: b.name || (text.length > 42 ? `${text.slice(0, 42).trim()}…` : text),
     message: b.message,
     sentAt: b.dispatchedAt ?? b.createdAt,
     status: b.view === 'pending' ? 'pending' : b.view,
@@ -599,10 +596,11 @@ export async function smsPreview(a: SmsAudience, message?: string): Promise<SmsP
 
 export const smsUsage = async () => (await marketingApi.smsUsage(await requireOrgId())) as unknown as SmsUsageDto;
 
-/** Flagged campaigns go to `pending_review`; others reserve funds and start sending. */
-export async function createSmsRemote(a: SmsAudience, message: string) {
+/** Flagged campaigns go to `pending_review`; others reserve funds and start sending. P7: `name` is optional. */
+export async function createSmsRemote(a: SmsAudience, message: string, name?: string) {
   const orgId = await requireOrgId();
-  const blast = mapSms((await marketingApi.createSms(orgId, { ...a, message })) as SmsBlastFullDto);
+  const body = { ...a, message, ...(name ? { name } : {}) } as Parameters<typeof marketingApi.createSms>[1];
+  const blast = mapSms((await marketingApi.createSms(orgId, body)) as SmsBlastFullDto);
   useOrganizerStore.setState((s) => ({ smsBlasts: upsert(s.smsBlasts, blast) }));
   return blast;
 }
@@ -641,6 +639,15 @@ export const boostStatusLabel = (s: BoostDto['status']) =>
     cancelled: 'Cancelled',
   })[s] ?? s;
 
+const mapReach = (p: BoostPerformanceDto): BoostReach => ({
+  impressions: p.impressions,
+  clicks: p.clicks,
+  orders: p.orders,
+  tickets: p.tickets,
+  conversion: p.conversion,
+  revenue: toDollars(p.revenue),
+});
+
 export function mapBoost(b: BoostDto): OrgBoost {
   return {
     id: b.id,
@@ -658,14 +665,17 @@ export function mapBoost(b: BoostDto): OrgBoost {
       startAt: b.startAt,
       endAt: b.endAt,
       cancellable: b.status === 'pending_payment' || b.status === 'pending_review' || b.status === 'scheduled',
+      performance: b.performance ? mapReach(b.performance) : undefined,
     },
   };
 }
 
+/** Boosts into the store; returns the P6 org totals (`spent` and `revenue` in dollars), or null if that call failed. */
 export async function syncBoosts() {
   const orgId = await requireOrgId();
-  const res = await marketingApi.boosts(orgId, { limit: 100 });
+  const [res, summary] = await Promise.all([marketingApi.boosts(orgId, { limit: 100 }), marketingApi.boostsSummary(orgId).catch(() => null)]);
   useOrganizerStore.setState({ boosts: res.data.map(mapBoost) });
+  return summary ? { total: summary.total, active: summary.active, pending: summary.pending, spent: toDollars(summary.spent), reach: mapReach(summary.performance) } : null;
 }
 
 /** Fixed packages (dollars). Replaces the free budget field. */
@@ -740,6 +750,34 @@ export async function createDepositRemote(dollars: number, idempotencyKey = newI
 
 export const salesSummary = (eventId: string) => api.get<SalesSummaryDto>(`/events/${eventId}/sales-summary`);
 
+/** One past door sale (X5) with money in dollars. */
+export type DoorSaleRow = {
+  id: string;
+  orderNumber: string;
+  tender: 'cash' | 'card';
+  amount: number;
+  ticketCount: number;
+  holderName?: string;
+  operatorName?: string;
+  createdAt: string;
+};
+
+/** GET /events/:id/door-sales — newest first, paged. */
+export async function doorSalesHistory(eventId: string, page: number, limit = 20) {
+  const res = await doorSalesApi.list(eventId, { page, limit });
+  const rows: DoorSaleRow[] = res.data.map((o) => ({
+    id: o.id,
+    orderNumber: o.orderNumber,
+    tender: o.tender,
+    amount: toDollars(o.amountCollected),
+    ticketCount: o.ticketCount,
+    holderName: o.holderName,
+    operatorName: o.operator?.name,
+    createdAt: o.createdAt,
+  }));
+  return { rows, hasMore: res.pagination.page < res.pagination.totalPages };
+}
+
 /** Door sale tickets kept in memory for the "Ticket Issued" screen (they are not part of the organizer's own tickets). */
 const issuedCache = new Map<string, Ticket[]>();
 export const issuedTickets = (saleId: string) => issuedCache.get(saleId) ?? [];
@@ -781,8 +819,7 @@ export async function saveDoorSalesSettings(eventId: string, s: { enabled: boole
 // ---------------------------------------------------------------------------------------------------------
 
 export async function dashboardRemote(orgId?: string) {
-  const id = await requireOrgId(orgId);
-  return (await organizationsApi.dashboard(id)) as unknown as DashboardDto;
+  return organizationsApi.dashboard(await requireOrgId(orgId));
 }
 
 export type AnalyticsRange = { from: string; to: string; granularity?: 'day' | 'month' };
@@ -796,10 +833,15 @@ export function lastDays(days: number): AnalyticsRange {
 }
 
 export async function orgAnalyticsRemote(range: AnalyticsRange, orgId?: string) {
-  const id = await requireOrgId(orgId);
-  return (await organizationsApi.analytics(id, range)) as unknown as OrgAnalyticsDto;
+  return organizationsApi.analytics(await requireOrgId(orgId), range);
 }
 
-export const eventAnalyticsRemote = async (eventId: string, range: AnalyticsRange) => (await eventsApi.analytics(eventId, range)) as unknown as EventAnalyticsDto;
+export const eventAnalyticsRemote = (eventId: string, range: AnalyticsRange) => eventsApi.analytics(eventId, range);
+
+/** Daily stats CSV for the range (one event, or the whole organization). */
+export async function analyticsCsvRemote(range: AnalyticsRange, eventId?: string | null) {
+  const orgId = await orgIdForEvent(eventId);
+  return organizationsApi.analyticsCsv(orgId, { ...range, eventId: eventId ?? undefined });
+}
 
 export { API_ENABLED };

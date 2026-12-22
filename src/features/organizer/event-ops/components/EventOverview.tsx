@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { API_ENABLED } from '@/api/config';
 import { AttendeesSheet } from '@/components/AttendeesSheet';
 import { EventMap } from '@/components/EventMap';
 import { AppText, AvatarStack, Header, Icon, IconButton, Toggle } from '@/components/ui';
@@ -54,8 +55,10 @@ export function EventOverview({ event, org, headerTitle, headerRight, footer, on
   const [attendeesOpen, setAttendeesOpen] = useState(false);
   // Once the hero scrolls away the overlay header gets a solid background so it doesn't collide with content.
   const [scrolled, setScrolled] = useState(false);
-  const avatars = event.attendeeAvatars.length ? event.attendeeAvatars : GUEST_AVATARS;
-  const guests = event.attendees || 50;
+  // API mode: only the server's attendee count / avatars — never stock faces or a made-up "50 +".
+  const avatars = API_ENABLED ? event.attendeeAvatars : event.attendeeAvatars.length ? event.attendeeAvatars : GUEST_AVATARS;
+  const guests = API_ENABLED ? event.attendees : event.attendees || 50;
+  const guestLabel = API_ENABLED ? (guests > 0 ? `${guests} ${guests === 1 ? 'Guest' : 'Guests'}` : 'No guests yet') : `${guests} + Guests`;
   const past = isEventPast(event);
   const flyerW = width - FLYER_MARGIN * 2;
   const flyerH = flyerW / FLYER_ASPECT;
@@ -92,7 +95,7 @@ export function EventOverview({ event, org, headerTitle, headerRight, footer, on
         <View style={styles.sheet}>
           <View style={styles.categoryRow}>
             <AppText variant="caption" secondary style={styles.flex}>
-              {event.category === 'Music' ? 'Music Fest' : event.category}
+              {event.category}
             </AppText>
             {past ? (
               <View style={styles.pastBadge}>
@@ -151,9 +154,9 @@ export function EventOverview({ event, org, headerTitle, headerRight, footer, on
             style={styles.attendees}
             accessibilityRole="button"
             accessibilityLabel="View attendees">
-            <AvatarStack uris={avatars} size={34} />
+            {avatars.length ? <AvatarStack uris={avatars} size={34} /> : null}
             <AppText variant="label" secondary>
-              {guests} + Guests
+              {guestLabel}
             </AppText>
             <Icon name="chevron-forward" size={16} color={colors.textMuted} />
           </Pressable>

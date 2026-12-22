@@ -3,7 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { API_ENABLED, errorMessage } from '@/api';
+import { API_ENABLED, errorMessage, CLIENT_VALIDATION, serverFieldErrors } from '@/api';
 import { orgTaxonomy, saveOrganizationRemote } from '@/api/ext/organizerBusiness';
 import { pickImages, ProfilePhotoPicker, UploadDropzone } from '@/components/PhotoPicker';
 import { SocialLinksEditor, type Socials } from '@/components/SocialLinksEditor';
@@ -44,9 +44,7 @@ export function CreateOrganizationScreen() {
   const setRole = useAuthStore((s) => s.setRole);
   const setOrganizationDone = useAuthStore((s) => s.setOrganizationDone);
   const upsertOrganization = useEventsStore((s) => s.upsertOrganization);
-  const customTypes = useOrgCustomOptions((s) => s.types);
   const customCategories = useOrgCustomOptions((s) => s.categories);
-  const addCustomType = useOrgCustomOptions((s) => s.addType);
   const addCustomCategory = useOrgCustomOptions((s) => s.addCategory);
 
   // Fixed on mount: saving below creates the org, which must not flip the screen out of onboarding mode.
@@ -95,20 +93,13 @@ export function CreateOrganizationScreen() {
   const toggleCategory = (c: string) =>
     setCategories((cur) => (cur.includes(c) ? cur.filter((x) => x !== c) : [...cur, c]));
 
-  // Built-in lists + this session's custom entries + whatever the org being edited already uses.
-  // API mode: the server taxonomy only (value = key, label = display text).
+  // O3: types come from the `org_type` list only (no custom type). Categories: built-in + this session's custom
+  // entries + whatever the org being edited already uses. API mode: the server taxonomy (value = key, label = text).
   const typeOptions = API_ENABLED
     ? (taxonomy?.types ?? (type ? [{ key: type, label: type }] : [])).map((t) => ({ value: t.key, label: t.label }))
-    : mergeOptions(ORG_TYPES, customTypes, type ? [type] : []).map((t) => ({ value: t, label: t }));
+    : mergeOptions(ORG_TYPES, type ? [type] : []).map((t) => ({ value: t, label: t }));
   const categoryOptions = API_ENABLED ? (taxonomy?.categories.map((c) => c.key) ?? categories) : mergeOptions(ORG_CATEGORIES, customCategories, categories);
   const categoryLabel = (key: string) => taxonomy?.categories.find((c) => c.key === key)?.label ?? key;
-
-  const addType = (v: string) => {
-    const match = typeOptions.find((o) => o.value.toLowerCase() === v.toLowerCase())?.value;
-    if (!match) addCustomType(v);
-    setType(match ?? v);
-    clearError('type');
-  };
 
   const addCategory = (v: string) => {
     const match = categoryOptions.find((c) => c.toLowerCase() === v.toLowerCase());
@@ -160,7 +151,9 @@ export function CreateOrganizationScreen() {
       router.push('/organizer/team-roles');
     } catch (e) {
       haptic.error();
-      toast(errorMessage(e, 'Could not save the organization'), 'error');
+      const { fields, other } = serverFieldErrors(e, { typeKey: 'type' }, 'Could not save the organization', ['name', 'type', 'email', 'phone'] as const);
+      setErrors(fields);
+      if (other) toast(other, 'error');
     } finally {
       setSaving(false);
     }
@@ -168,12 +161,15 @@ export function CreateOrganizationScreen() {
 
   const save = () => {
     const next: typeof errors = {};
-    if (!required(name)) next.name = 'Organization name is required';
-    if (!type) next.type = 'Select an organization type';
-    if (!required(email)) next.email = 'Email address is required';
-    else if (!isEmail(email)) next.email = 'Enter a valid email';
-    if (!required(phone)) next.phone = 'Phone number is required';
-    else if (!isPhone(phone)) next.phone = 'Enter a valid phone number';
+    // API mode: POST/PATCH /organizations validates; its messages are shown under the fields.
+    if (CLIENT_VALIDATION) {
+      if (!required(name)) next.name = 'Organization name is required';
+      if (!type) next.type = 'Select an organization type';
+      if (!required(email)) next.email = 'Email address is required';
+      else if (!isEmail(email)) next.email = 'Enter a valid email';
+      if (!required(phone)) next.phone = 'Phone number is required';
+      else if (!isPhone(phone)) next.phone = 'Enter a valid phone number';
+    }
     setErrors(next);
     if (Object.keys(next).length) {
       haptic.error();
@@ -259,12 +255,6 @@ export function CreateOrganizationScreen() {
           clearError('type');
         }}
         error={errors.type ?? taxonomyError} sheetTitle="Organization Type" />
-      {/* Custom types / categories are offline-only: the API accepts taxonomy keys only. */}
-      {API_ENABLED ? null : (
-        <View style={styles.customType}>
-          <AddCustomChip label="Add custom type" placeholder="e.g. Rooftop Bar" onAdd={addType} />
-        </View>
-      )}
       <Input
         label="Description"
         placeholder="Brand Bio And Purpose"
@@ -281,6 +271,7 @@ export function CreateOrganizationScreen() {
         {categoryOptions.map((c) => (
           <Chip key={c} label={API_ENABLED ? categoryLabel(c) : c} selected={categories.includes(c)} removable onPress={() => toggleCategory(c)} />
         ))}
+        {/* Custom categories are offline-only: the API accepts taxonomy keys only. */}
         {API_ENABLED ? null : <AddCustomChip placeholder="e.g. Drag Performer" onAdd={addCategory} />}
       </View>
 
@@ -357,7 +348,6 @@ function splitPhone(phone?: string) {
 
 const styles = StyleSheet.create({
   label: { marginBottom: 10 },
-  customType: { flexDirection: 'row', marginTop: -6, marginBottom: 16 },
   coverWrap: { height: 150, borderRadius: radius.xl, overflow: 'hidden', marginBottom: 16, backgroundColor: colors.surface },
   cover: { ...StyleSheet.absoluteFill },
   remove: {

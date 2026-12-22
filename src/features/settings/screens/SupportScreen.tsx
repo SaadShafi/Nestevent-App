@@ -6,7 +6,11 @@ import { AppText, Header, ListRow, Screen, useToast } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
 import { colors, radius } from '@/theme';
 
-const SUPPORT_EMAIL = 'support@example.com';
+/**
+ * The backend exposes no support address (GET /meta/contract has none), so it comes from the build:
+ * `EXPO_PUBLIC_SUPPORT_EMAIL`. Unset → the Email Support row is hidden rather than showing a made-up address.
+ */
+const SUPPORT_EMAIL = (process.env.EXPO_PUBLIC_SUPPORT_EMAIL ?? '').trim();
 
 /** Figma email mark: filled orange envelope with the flap "V" cut out (row surface shows through). */
 function MailIcon() {
@@ -43,13 +47,9 @@ export function SupportScreen() {
       <AppText center secondary style={styles.subtitle}>
         Our dedicated team is ready to connect and support you anytime.
       </AppText>
-      <ListRow
-        title="Email Support"
-        subtitle="Support@xample.com"
-        left={<MailIcon />}
-        onPress={email}
-        style={styles.row}
-      />
+      {SUPPORT_EMAIL ? (
+        <ListRow title="Email Support" subtitle={SUPPORT_EMAIL} left={<MailIcon />} onPress={email} style={styles.row} />
+      ) : null}
     </Screen>
   );
 }

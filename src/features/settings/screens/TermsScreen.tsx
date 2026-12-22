@@ -2,10 +2,11 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 
 import { useToast } from '@/components/ui';
-import { API_ENABLED, authApi, completeAuthStep, contentApi, errorMessage, isApiError, nextAuthRoute } from '@/api';
+import { API_ENABLED, authApi, completeAuthStep, errorMessage, isApiError, nextAuthRoute } from '@/api';
 import { useAuthStore } from '@/store';
 
 import { LegalDocument } from '../components/LegalDocument';
+import { useServerContent } from '../useServerContent';
 
 /**
  * Terms & Conditions. With `?gate=1` it is the AUTH-06 acceptance gate shown after sign-in when the server
@@ -16,23 +17,16 @@ export function TermsScreen() {
   const toast = useToast();
   const { gate, version, next } = useLocalSearchParams<{ gate?: string; version?: string; next?: string }>();
   const signOut = useAuthStore((s) => s.signOut);
-  const [sections, setSections] = useState<{ heading: string; body: string }[] | undefined>();
+  const { status, sections, content } = useServerContent('terms');
   const [serverVersion, setServerVersion] = useState<number | null>(version ? Number(version) : null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (!API_ENABLED) return;
-    contentApi
-      .get('terms')
-      .then((c) => {
-        setServerVersion((v) => v ?? c.version);
-        const items = c.items?.map((i) => ({ heading: i.title ?? i.question ?? '', body: i.body ?? i.answer ?? '' }));
-        setSections(items?.length ? items : [{ heading: c.title, body: c.body ?? '' }]);
-      })
-      .catch(() => undefined);
-  }, []);
+    if (content) setServerVersion((v) => v ?? content.version);
+  }, [content]);
 
-  if (!gate || !API_ENABLED) return <LegalDocument headerTitle="Terms & Condition" title="Our Terms and Conditions" sections={sections} />;
+  const title = content?.title ?? 'Our Terms and Conditions';
+  if (!gate || !API_ENABLED) return <LegalDocument headerTitle="Terms & Condition" title={title} sections={sections} status={status} />;
 
   const accept = async () => {
     setBusy(true);
@@ -63,7 +57,7 @@ export function TermsScreen() {
   };
 
   return (
-    <LegalDocument headerTitle="Terms & Condition" title="Our Terms and Conditions" sections={sections} onAccept={accept} onDecline={decline} busy={busy} />
+    <LegalDocument headerTitle="Terms & Condition" title={title} sections={sections} status={status} onAccept={accept} onDecline={decline} busy={busy} />
   );
 }
 

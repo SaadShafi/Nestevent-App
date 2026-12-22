@@ -6,6 +6,7 @@ import { EmptyState, Header, Screen } from '@/components/ui';
 import { colors } from '@/theme';
 
 import { usePost } from '../api';
+import { useCanManagePost } from '../components/SelectOrganization';
 import { useCreatePostStore } from '../store/createPost.store';
 import { PostDetailsScreen } from './PostDetailsScreen';
 
@@ -14,6 +15,7 @@ export function EditPostScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { post, loading } = usePost(id);
   const reset = useCreatePostStore((s) => s.reset);
+  const canManage = useCanManagePost();
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -46,7 +48,7 @@ export function EditPostScreen() {
     );
   }
 
-  if (!post || post.authorId !== 'me') {
+  if (!post || !canManage(post)) {
     return (
       <Screen>
         <Header title="Edit Post" />

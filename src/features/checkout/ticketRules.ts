@@ -1,3 +1,5 @@
+import { API_ENABLED } from '@/api/config';
+import type { TicketTypeDto } from '@/api/types';
 import type { TicketType } from '@/data/types';
 import { formatShortDate, formatTime } from '@/lib/format';
 import { ruleSentence } from '@/lib/ticketing';
@@ -19,8 +21,12 @@ export type TicketAvailability = {
   waitlist: boolean;
 };
 
+/** API mode: what the shared mapper drops from TicketTypeDto (computed `status`, K3 `waitlistEnabled`). */
+export type ServerTicketState = Pick<TicketTypeDto, 'status' | 'waitlistEnabled'>;
+
 const ts = (iso?: string) => (iso ? new Date(iso).getTime() : NaN);
 
+/** W3: `markedSoldOut` is only the mapper's copy of the server's computed `sold_out` status (no manual flag). */
 export function isSoldOut(tt: TicketType) {
   return !!tt.options?.markedSoldOut || !!tt.options?.disabled || tt.sold >= tt.quantity;
 }
@@ -53,12 +59,15 @@ function linkLabel(tt: TicketType, all: TicketType[]) {
 
 const when = (iso: string) => `${formatShortDate(iso)} · ${formatTime(iso)}`;
 
-export function ticketAvailability(tt: TicketType, all: TicketType[], now = Date.now()): TicketAvailability {
+/**
+ * `server` / `eventWaitlist` (API mode): K3 — a sold-out type offers the waitlist unless the host turned it off on
+ * the event or the type (both default on).
+ */
+export function ticketAvailability(tt: TicketType, all: TicketType[], now = Date.now(), server?: ServerTicketState, eventWaitlist?: boolean): TicketAvailability {
   const o = tt.options ?? {};
   const met = linkMet(tt, all, now);
-  const visible =
-    tt.enabled !== false && !o.hidden && o.availableOnline !== false && !(o.link?.mode === 'hidden_until' && !met);
-  const waitlist = !!o.waitlist;
+  const visible = tt.enabled !== false && !o.hidden && !(o.link?.mode === 'hidden_until' && !met);
+  const waitlist = API_ENABLED ? eventWaitlist !== false && server?.waitlistEnabled !== false : !!o.waitlist;
 
   if (o.link?.mode === 'cant_buy_until' && !met) return { visible, status: 'locked', label: linkLabel(tt, all), waitlist: false };
   if (isSoldOut(tt)) return { visible, status: 'sold_out', label: 'Sold out', waitlist };

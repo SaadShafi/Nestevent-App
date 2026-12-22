@@ -13,7 +13,7 @@ import { colors, radius } from '@/theme';
 
 import { MediaViewer } from './MediaViewer';
 
-import { shortClock } from '../utils';
+import { NEUTRAL_USER_NAME, shortClock } from '../utils';
 
 type Props = {
   message: ChatMessage;
@@ -65,7 +65,11 @@ export function MessageBubble({ message, sender: senderProp, onRetry, onLongPres
       </Pressable>
     );
   }
-  const sender = senderProp ? { displayName: senderProp.name, avatar: senderProp.avatar } : findUser(message.senderId);
+  const sender = senderProp
+    ? { displayName: senderProp.name, avatar: senderProp.avatar }
+    : API_ENABLED
+      ? { displayName: NEUTRAL_USER_NAME, avatar: '' }
+      : findUser(message.senderId);
   return (
     <View style={styles.inWrap}>
       <View style={styles.inBubble}>

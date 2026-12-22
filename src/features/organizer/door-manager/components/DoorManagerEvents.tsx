@@ -20,6 +20,7 @@ export function DoorManagerEvents() {
   const router = useRouter();
   const invites = useOrganizerStore((s) => s.teamInvites);
   const setDoorMode = useOrganizerStore((s) => s.setDoorMode);
+  const doorOnly = useOrganizerStore((s) => s.doorOnly);
   const events = useEventsStore((s) => s.events);
   const organizations = useEventsStore((s) => s.organizations);
   // API mode: organizations where I'm a Door Manager (+ their events) → accepted "invites".
@@ -44,18 +45,20 @@ export function DoorManagerEvents() {
             {orgNames || 'Guest list · Scanner'}
           </AppText>
         </View>
-        <Pressable
-          onPress={() => {
-            haptic.selection();
-            setDoorMode(false);
-          }}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Exit Door Manager mode">
-          <AppText variant="captionMedium" color={colors.primary}>
-            Exit
-          </AppText>
-        </Pressable>
+        {doorOnly ? null : (
+          <Pressable
+            onPress={() => {
+              haptic.selection();
+              setDoorMode(false);
+            }}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Exit Door Manager mode">
+            <AppText variant="captionMedium" color={colors.primary}>
+              Exit
+            </AppText>
+          </Pressable>
+        )}
       </View>
 
       {rows.length === 0 ? (

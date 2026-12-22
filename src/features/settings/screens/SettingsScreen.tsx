@@ -15,6 +15,7 @@ import { notificationPrefsApi } from '@/api/ext/guest';
 import { BecomeOrganizerCard } from '../components/BecomeOrganizerCard';
 import { BlockedUsersSheet } from '../components/BlockedUsersSheet';
 import { DeleteAccountDialog } from '../components/DeleteAccountDialog';
+import { LinkedAccountsSheet } from '../components/LinkedAccountsSheet';
 import { NotificationPrefsSheet } from '../components/NotificationPrefsSheet';
 import { SessionsSheet } from '../components/SessionsSheet';
 
@@ -37,15 +38,18 @@ export function SettingsScreen() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [passwordStep, setPasswordStep] = useState(false);
   const [confirmOrganizer, setConfirmOrganizer] = useState(false);
-  // API mode extras: notification preferences, active sessions, blocked accounts.
+  // API mode extras: notification preferences, active sessions, linked sign-in providers, blocked accounts.
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [sessionsOpen, setSessionsOpen] = useState(false);
+  const [linkedOpen, setLinkedOpen] = useState(false);
   const [blockedOpen, setBlockedOpen] = useState(false);
   const signedIn = API_ENABLED && isAuthenticated;
 
   const isOrganizer = role === 'organizer';
   const doorMode = useOrganizerStore((s) => s.doorMode);
   const setDoorMode = useOrganizerStore((s) => s.setDoorMode);
+  // O5: a Door-Manager-only account is locked into Door Manager mode — nothing to toggle.
+  const doorOnly = useOrganizerStore((s) => s.doorOnly);
   const hasDoorAccess = useOrganizerStore((s) => s.teamInvites.some((i) => i.status === 'accepted'));
 
   const togglePush = async (next: boolean) => {
@@ -172,10 +176,14 @@ export function SettingsScreen() {
         onPress={() => togglePush(!pushEnabled)}
         right={<Toggle value={pushEnabled} onValueChange={togglePush} />}
       />
+      {isAuthenticated ? (
+        <ListRow title="Saved Posts" icon="bookmark-outline" iconBg="transparent" onPress={() => router.push('/profile/saved' as never)} />
+      ) : null}
       {signedIn ? (
         <>
           <ListRow title="Notification Preferences" icon="options-outline" iconBg="transparent" onPress={() => setPrefsOpen(true)} />
           <ListRow title="Devices & Sessions" icon="phone-portrait-outline" iconBg="transparent" onPress={() => setSessionsOpen(true)} />
+          <ListRow title="Linked Accounts" icon="link-outline" iconBg="transparent" onPress={() => setLinkedOpen(true)} />
           <ListRow title="Blocked Accounts" icon="ban-outline" iconBg="transparent" onPress={() => setBlockedOpen(true)} />
         </>
       ) : null}
@@ -188,7 +196,7 @@ export function SettingsScreen() {
             iconBg="transparent"
             onPress={() => router.push('/organizer/wallet/bank-accounts' as never)}
           />
-          {hasDoorAccess ? (
+          {hasDoorAccess && !doorOnly ? (
             <ListRow
               title="Door Manager Mode"
               icon="scan-outline"
@@ -218,6 +226,7 @@ export function SettingsScreen() {
         <>
           <NotificationPrefsSheet visible={prefsOpen} onClose={() => setPrefsOpen(false)} />
           <SessionsSheet visible={sessionsOpen} onClose={() => setSessionsOpen(false)} />
+          <LinkedAccountsSheet visible={linkedOpen} onClose={() => setLinkedOpen(false)} />
           <BlockedUsersSheet visible={blockedOpen} onClose={() => setBlockedOpen(false)} />
         </>
       ) : null}

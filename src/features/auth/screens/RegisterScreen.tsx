@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
-import { API_ENABLED, errorMessage, isApiError, nextAuthRoute, registerRemote } from '@/api';
+import { API_ENABLED, CLIENT_VALIDATION, errorMessage, isApiError, nextAuthRoute, registerRemote, serverFieldErrors } from '@/api';
 import { AppText, Button, Input, NestLogo, PhoneInput, Screen } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
 import { isEmail, isPhone, isStrongPassword, PASSWORD_RULE_MESSAGE, required } from '@/lib/validation';
@@ -38,15 +38,17 @@ export function RegisterScreen() {
 
   const submit = () => {
     const next: Errors = {};
-    if (!required(firstName)) next.firstName = 'Required';
-    if (!required(lastName)) next.lastName = 'Required';
-    if (!required(email)) next.email = 'Email is required';
-    else if (!isEmail(email)) next.email = 'Enter a valid email address';
-    if (!required(phone)) next.phone = 'Phone number is required';
-    else if (!isPhone(phone)) next.phone = 'Enter a valid phone number';
-    if (!required(password)) next.password = 'Password is required';
-    else if (!isStrongPassword(password))
-      next.password = PASSWORD_RULE_MESSAGE;
+    if (CLIENT_VALIDATION) {
+      if (!required(firstName)) next.firstName = 'Required';
+      if (!required(lastName)) next.lastName = 'Required';
+      if (!required(email)) next.email = 'Email is required';
+      else if (!isEmail(email)) next.email = 'Enter a valid email address';
+      if (!required(phone)) next.phone = 'Phone number is required';
+      else if (!isPhone(phone)) next.phone = 'Enter a valid phone number';
+      if (!required(password)) next.password = 'Password is required';
+      else if (!isStrongPassword(password)) next.password = PASSWORD_RULE_MESSAGE;
+    }
+    // The server never sees the confirmation field, so this one check stays in the app.
     if (confirm !== password) next.confirm = 'Passwords do not match';
     setErrors(next);
     if (Object.keys(next).length) {
@@ -83,9 +85,11 @@ export function RegisterScreen() {
       haptic.error();
       const msg = errorMessage(e, 'Could not create your account');
       const code = isApiError(e) ? e.code : '';
-      if (code === 'WEAK_PASSWORD') setErrors({ password: msg });
-      else if (code === 'PHONE_TAKEN') setErrors({ phone: 'This number is already verified on another account' });
-      else if (/PHONE/.test(code) || (code === 'VALIDATION_ERROR' && /phone/i.test(msg))) setErrors({ phone: msg });
+      if (code === 'VALIDATION_ERROR' || code === 'WEAK_PASSWORD') {
+        const { fields, other } = serverFieldErrors(e, {}, msg, ['firstName', 'lastName', 'email', 'phone', 'password'] as const);
+        setErrors(other ? { ...fields, email: fields.email ?? other } : fields);
+      } else if (code === 'PHONE_TAKEN') setErrors({ phone: 'This number is already verified on another account' });
+      else if (/PHONE/.test(code)) setErrors({ phone: msg });
       else setErrors({ email: msg });
     } finally {
       setBusy(false);

@@ -10,7 +10,8 @@ type Props = {
   post: Post;
   onLike: () => void;
   onComment: () => void;
-  onShare: () => void;
+  /** Omitted when the post has no share link. */
+  onShare?: () => void;
   onSave: () => void;
 };
 
@@ -58,7 +59,7 @@ export function ActionRail({ post, onLike, onComment, onShare, onSave }: Props) 
         label="Like"
       />
       <RailButton icon="chatbubble-ellipses" count={post.comments} onPress={onComment} label="Comments" />
-      <RailButton icon="arrow-redo" count={post.shares} onPress={onShare} label="Share" />
+      {onShare ? <RailButton icon="arrow-redo" count={post.shares} onPress={onShare} label="Share" /> : null}
       <RailButton
         icon={post.savedByMe ? 'bookmark' : 'bookmark-outline'}
         color={post.savedByMe ? colors.primary : colors.white}

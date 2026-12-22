@@ -53,7 +53,8 @@ function cacheAuthors(dtos: ReviewDto[]) {
 export const useReviewsStore = create<ReviewsState>()(
   persist(
     (set, get) => ({
-      reviews: REVIEWS,
+      // API mode: reviews load per event / organization from the server.
+      reviews: API_ENABLED ? [] : REVIEWS,
       summaries: {},
       gates: {},
       addReview: (r) => {
@@ -65,7 +66,7 @@ export const useReviewsStore = create<ReviewsState>()(
 
       submitReview: async (eventId, rating, text, anonymous) => {
         if (!API_ENABLED) return get().addReview({ eventId, rating, text, anonymous });
-        const review = mapReview(await reviewsApi.upsert(eventId, rating, text || undefined), true);
+        const review = mapReview(await reviewsApi.upsert(eventId, rating, text || undefined, anonymous), true);
         set((s) => ({ reviews: [review, ...ingest(s.reviews, []).filter((x) => x.id !== review.id && !(x.eventId === eventId && x.authorId === 'me'))] }));
         // The summary changed — refresh it in the background.
         reviewsApi.summary(eventId).then((sum) => set((s) => ({ summaries: { ...s.summaries, [eventId]: mapReviewSummary(sum) } })), () => undefined);
@@ -112,6 +113,12 @@ export const useReviewsStore = create<ReviewsState>()(
       storage: zustandStorage,
       // Gates and summaries are always re-fetched; only the reviews list is kept between launches.
       partialize: (s) => ({ reviews: s.reviews }) as unknown as ReviewsState,
+      // API mode: drop mock reviews persisted by an older mock build.
+      merge: (persisted, current) => {
+        const p = (persisted ?? {}) as Partial<ReviewsState>;
+        const reviews = API_ENABLED && p.reviews ? p.reviews.filter((r) => /^[a-f0-9]{24}$/i.test(r.id)) : p.reviews;
+        return { ...current, ...p, ...(reviews ? { reviews } : null) };
+      },
     },
   ),
 );

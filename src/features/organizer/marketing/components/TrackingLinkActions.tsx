@@ -3,13 +3,17 @@ import { useEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
 
 import { API_ENABLED, errorMessage, isApiError } from '@/api';
-import { deleteTrackingLinkRemote, setTrackingLinkActive, type OrgTrackingLink } from '@/api/ext/organizerBusiness';
-import { BottomSheet, Button, ConfirmDialog, Icon, Input, ListRow, useToast } from '@/components/ui';
-import type { TrackingLink } from '@/data/types';
+import { deleteTrackingLinkRemote, setTrackingLinkActive, updateTrackingLinkRemote, type OrgTrackingLink } from '@/api/ext/organizerBusiness';
+import { BottomSheet, Button, ConfirmDialog, Icon, Input, ListRow, Select, useToast } from '@/components/ui';
+import type { TrackingLink, TrackingSource } from '@/data/types';
 import { haptic } from '@/lib/haptics';
 import { shareContent } from '@/lib/share';
 import { useOrganizerStore } from '@/store';
 import { colors } from '@/theme';
+
+import { TRACKING_SOURCES } from './TrackingSourceLogo';
+
+const CHANNEL_OPTIONS = (Object.keys(TRACKING_SOURCES) as TrackingSource[]).map((s) => ({ value: s, label: TRACKING_SOURCES[s].label }));
 
 /** Explanation shown wherever deleting is blocked. */
 export const DELETE_RULE = 'You can only delete this link if it has not generated any sales.';
@@ -60,12 +64,15 @@ export function TrackingLinkActions({ link, initial = 'menu', onClose, onDeleted
   const [mode, setMode] = useState<Mode | null>(null);
   const [current, setCurrent] = useState<TrackingLink | null>(null);
   const [name, setName] = useState('');
+  const [source, setSource] = useState<TrackingSource>('other');
   const [error, setError] = useState<string>();
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!link) return;
     setCurrent(link);
     setName(link.name);
+    setSource(link.source);
     setError(undefined);
     setMode(initial);
   }, [link, initial]);
@@ -95,12 +102,29 @@ export function TrackingLinkActions({ link, initial = 'menu', onClose, onDeleted
     }
   };
 
-  const saveName = () => {
+  const saveName = async () => {
     if (!current) return;
     const clean = name.trim();
     if (!clean) {
       setError('Enter a link name');
       haptic.error();
+      return;
+    }
+    if (API_ENABLED) {
+      setSaving(true);
+      try {
+        await updateTrackingLinkRemote(current.id, { name: clean, source });
+      } catch (e) {
+        haptic.error();
+        if (isApiError(e) && e.status === 409) setError('A link with this name already exists for this event');
+        else toast(errorMessage(e, 'Could not update the tracking link'), 'error');
+        return;
+      } finally {
+        setSaving(false);
+      }
+      haptic.success();
+      toast('Tracking link updated', 'success');
+      close();
       return;
     }
     updateTrackingLink(current.id, { name: clean });
@@ -164,8 +188,8 @@ export function TrackingLinkActions({ link, initial = 'menu', onClose, onDeleted
             if (l) copy(l);
           }}
         />
+        <ListRow title={API_ENABLED ? 'Edit link' : 'Edit name'} icon="pencil-outline" onPress={() => then(() => setMode('rename'))} />
         {API_ENABLED ? (
-          // The API has no rename; links are activated / deactivated instead.
           <ListRow
             title={active ? 'Deactivate' : 'Activate'}
             icon={active ? 'pause-circle-outline' : 'play-circle-outline'}
@@ -174,9 +198,7 @@ export function TrackingLinkActions({ link, initial = 'menu', onClose, onDeleted
               void toggleActive();
             }}
           />
-        ) : (
-          <ListRow title="Edit name" icon="pencil-outline" onPress={() => then(() => setMode('rename'))} />
-        )}
+        ) : null}
         <ListRow
           title="Delete"
           subtitle={canDelete ? undefined : DELETE_RULE}
@@ -194,7 +216,7 @@ export function TrackingLinkActions({ link, initial = 'menu', onClose, onDeleted
         />
       </BottomSheet>
 
-      <BottomSheet visible={mode === 'rename'} onClose={close} title="Edit link name">
+      <BottomSheet visible={mode === 'rename'} onClose={close} title={API_ENABLED ? 'Edit link' : 'Edit link name'}>
         <Input
           outlined
           label="Link Name"
@@ -210,7 +232,10 @@ export function TrackingLinkActions({ link, initial = 'menu', onClose, onDeleted
           onSubmitEditing={saveName}
           error={error}
         />
-        <Button title="Save" variant="white" onPress={saveName} />
+        {API_ENABLED ? (
+          <Select outlined label="Channel" options={CHANNEL_OPTIONS} value={source} onChange={setSource} sheetTitle="Channel" />
+        ) : null}
+        <Button title="Save" variant="white" loading={saving} onPress={saveName} />
       </BottomSheet>
 
       <ConfirmDialog

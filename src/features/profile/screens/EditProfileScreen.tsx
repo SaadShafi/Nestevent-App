@@ -1,16 +1,18 @@
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
-import { API_ENABLED, applyProfile, errorMessage, isApiError, usersApi } from '@/api';
-import { isRemoteUri, uploadAvatarFromUri } from '@/api/ext/social';
+import { API_ENABLED, applyProfile, errorMessage, isApiError, usersApi, CLIENT_VALIDATION, serverFieldErrors } from '@/api';
+import { isRemoteUri, uploadAvatarFromUri, uploadCoverMedia } from '@/api/ext/social';
 import { LocationPicker } from '@/components/LocationPicker';
-import { ProfilePhotoPicker } from '@/components/PhotoPicker';
+import { pickImages, ProfilePhotoPicker } from '@/components/PhotoPicker';
 import { SocialLinksEditor, type Socials } from '@/components/SocialLinksEditor';
-import { Button, COUNTRY_CODES, Header, Input, PhoneInput, Screen, useToast } from '@/components/ui';
+import { AppText, Button, COUNTRY_CODES, Header, Icon, Input, PhoneInput, Screen, useToast } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
 import { isEmail, isPhone, isZip, required } from '@/lib/validation';
 import { useAuthStore } from '@/store';
+import { colors, radius } from '@/theme';
 
 function splitPhone(phone: string): { code: string; number: string } {
   const match = COUNTRY_CODES.map((c) => c.code)
@@ -29,6 +31,8 @@ export function EditProfileScreen() {
 
   const initialPhone = splitPhone(user.phone);
   const [avatar, setAvatar] = useState<string | null>(user.avatar || null);
+  // R3: profile cover (API: uploaded with purpose `cover` on save, then PATCH /users/me { cover }).
+  const [cover, setCover] = useState<string | null>(user.cover || null);
   const [firstName, setFirstName] = useState(user.firstName);
   const [lastName, setLastName] = useState(user.lastName);
   const [email, setEmail] = useState(user.email);
@@ -57,6 +61,8 @@ export function EditProfileScreen() {
     setBusy(true);
     try {
       if (avatar && !isRemoteUri(avatar) && avatar !== user.avatar) await uploadAvatarFromUri(avatar);
+      const coverChanged = (cover ?? '') !== (user.cover ?? '');
+      const coverUrl = coverChanged && cover ? await uploadCoverMedia(cover) : undefined;
       const me = await usersApi.updateMe({
         firstName: first,
         lastName: last,
@@ -65,6 +71,8 @@ export function EditProfileScreen() {
         socials,
         location: { address: location.trim(), city: city.trim() || undefined, country: country.trim() || undefined, zipcode: zipcode.trim() || undefined },
         ...(!avatar && user.avatar ? { avatar: '' as const } : {}),
+        // `null` clears the cover server-side (the DTO's @IsOptional lets it through; the service $sets it).
+        ...(coverChanged ? { cover: coverUrl ?? (null as unknown as string) } : {}),
       });
       applyProfile(me);
       haptic.success();
@@ -79,24 +87,40 @@ export function EditProfileScreen() {
         const suggestions = (e.details as { suggestions?: string[] } | undefined)?.suggestions ?? [];
         setErrors((x) => ({ ...x, displayName: suggestions.length ? `Taken. Try ${suggestions.slice(0, 3).join(', ')}` : 'This display name is taken' }));
       } else {
-        toast(errorMessage(e, 'Could not update your profile'), 'error');
+        const { fields, other } = serverFieldErrors(
+          e,
+          { 'location.address': 'location', 'location.city': 'city', 'location.country': 'country', 'location.zipcode': 'zipcode' },
+          'Could not update your profile',
+          ['firstName', 'lastName', 'email', 'phone', 'displayName', 'zipcode'] as const,
+        );
+        setErrors((x) => ({ ...x, ...fields }));
+        if (other) toast(other, 'error');
       }
     } finally {
       setBusy(false);
     }
   };
 
+  const pickCover = async () => {
+    haptic.light();
+    const [uri] = await pickImages();
+    if (uri) setCover(uri);
+  };
+
   const save = () => {
     if (busy) return;
     const next: typeof errors = {};
-    if (!required(firstName)) next.firstName = 'First name is required';
-    if (!required(lastName)) next.lastName = 'Last name is required';
-    if (!required(email)) next.email = 'Email is required';
-    else if (!isEmail(email)) next.email = 'Enter a valid email address';
-    if (!required(phone)) next.phone = 'Phone number is required';
-    else if (!isPhone(phone)) next.phone = 'Enter a valid phone number';
-    if (!required(displayName)) next.displayName = 'Display name is required';
-    if (zipcode.trim() && !isZip(zipcode)) next.zipcode = 'Enter a valid zipcode';
+    // API mode: PATCH /users/me validates; its messages are shown under the fields.
+    if (CLIENT_VALIDATION) {
+      if (!required(firstName)) next.firstName = 'First name is required';
+      if (!required(lastName)) next.lastName = 'Last name is required';
+      if (!required(email)) next.email = 'Email is required';
+      else if (!isEmail(email)) next.email = 'Enter a valid email address';
+      if (!required(phone)) next.phone = 'Phone number is required';
+      else if (!isPhone(phone)) next.phone = 'Enter a valid phone number';
+      if (!required(displayName)) next.displayName = 'Display name is required';
+      if (zipcode.trim() && !isZip(zipcode)) next.zipcode = 'Enter a valid zipcode';
+    }
     setErrors(next);
     if (Object.keys(next).length) {
       haptic.error();
@@ -110,6 +134,7 @@ export function EditProfileScreen() {
     const last = lastName.trim();
     updateUser({
       avatar: avatar ?? user.avatar,
+      cover: cover ?? undefined,
       firstName: first,
       lastName: last,
       displayName: displayName.trim() || `${first} ${last}`.trim(),
@@ -131,6 +156,23 @@ export function EditProfileScreen() {
   return (
     <Screen scroll keyboard edges={['top']} footer={<Button variant="white" title="Save & Continue" loading={busy} onPress={save} />}>
       <Header title="Edit Profile" />
+
+      <Pressable
+        onPress={pickCover}
+        style={styles.cover}
+        accessibilityRole="button"
+        accessibilityLabel={cover ? 'Change cover photo' : 'Add cover photo'}>
+        {cover ? <Image source={{ uri: cover }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} /> : null}
+        <View style={styles.coverLabel}>
+          <Icon name="image-outline" size={16} color={colors.white} />
+          <AppText variant="captionMedium">{cover ? 'Change Cover' : 'Add Cover Photo'}</AppText>
+        </View>
+        {cover ? (
+          <Pressable onPress={() => setCover(null)} style={styles.coverRemove} hitSlop={8} accessibilityLabel="Remove cover photo">
+            <Icon name="close" size={14} color={colors.white} />
+          </Pressable>
+        ) : null}
+      </Pressable>
 
       <ProfilePhotoPicker value={avatar} onChange={setAvatar} />
 
@@ -229,6 +271,17 @@ export function EditProfileScreen() {
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 12 },
   half: { flex: 1 },
+  cover: {
+    height: 120,
+    borderRadius: radius.lg,
+    overflow: 'hidden',
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+  },
+  coverLabel: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(0,0,0,0.45)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999 },
+  coverRemove: { position: 'absolute', top: 8, right: 8, width: 26, height: 26, borderRadius: 13, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' },
 });
 
 export default EditProfileScreen;

@@ -1,6 +1,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { Linking, Pressable, StyleSheet, View } from 'react-native';
 
+import { API_ENABLED } from '@/api';
 import { BrandIcon, Icon, useToast } from '@/components/ui';
 import type { User } from '@/data/types';
 import { haptic } from '@/lib/haptics';
@@ -34,13 +35,11 @@ export function SocialIconRow({ user }: Props) {
     }
   };
 
+  // E5: `shareUrl` is null when the server has no public web origin — no Share then.
+  const shareUrl = API_ENABLED ? user.shareUrl : `https://nest.app/u/${user.id}`;
   const share = () => {
     haptic.light();
-    shareContent({
-      title: user.displayName,
-      message: `Check out ${user.displayName} on Nest Event`,
-      url: `https://nest.app/u/${user.id}`,
-    });
+    shareContent({ title: user.displayName, message: `Check out ${user.displayName} on Nest Event`, url: shareUrl });
   };
 
   return (
@@ -68,13 +67,15 @@ export function SocialIconRow({ user }: Props) {
           </Pressable>
         );
       })}
-      <Pressable
-        onPress={share}
-        accessibilityRole="button"
-        accessibilityLabel="Share profile"
-        style={({ pressed }) => [styles.circle, styles.share, pressed && styles.pressed]}>
-        <Icon name="arrow-redo-outline" size={18} color={colors.text} />
-      </Pressable>
+      {shareUrl ? (
+        <Pressable
+          onPress={share}
+          accessibilityRole="button"
+          accessibilityLabel="Share profile"
+          style={({ pressed }) => [styles.circle, styles.share, pressed && styles.pressed]}>
+          <Icon name="arrow-redo-outline" size={18} color={colors.text} />
+        </Pressable>
+      ) : null}
     </View>
   );
 }

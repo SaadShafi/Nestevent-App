@@ -18,9 +18,15 @@ export type EventFilters = {
   priceMax: number;
   distanceMin: number;
   distanceMax: number;
+  /** API mode: coordinates of `location` (GPS fix or geocoded on Apply) — the centre of the distance band. */
+  locationCoords?: { latitude: number; longitude: number } | null;
 };
 
-export const DEFAULT_FILTERS: EventFilters = {
+/** Upper end of the Filter sliders; a max at this value means "no limit" (API mode sends nothing). */
+export const FILTER_PRICE_MAX = 500;
+export const FILTER_DISTANCE_MAX = 500;
+
+const MOCK_FILTERS: EventFilters = {
   category: 'Events',
   location: 'Celina, Delaware',
   date: null,
@@ -30,6 +36,27 @@ export const DEFAULT_FILTERS: EventFilters = {
   distanceMax: 40,
 };
 
+/** API mode: no location, price or distance limit until the user sets one (full slider ranges = unlimited). */
+const NEUTRAL_FILTERS: EventFilters = {
+  category: 'Events',
+  location: '',
+  date: null,
+  priceMin: 0,
+  priceMax: FILTER_PRICE_MAX,
+  distanceMin: 0,
+  distanceMax: FILTER_DISTANCE_MAX,
+};
+
+export const DEFAULT_FILTERS: EventFilters = API_ENABLED ? NEUTRAL_FILTERS : MOCK_FILTERS;
+
+/** API mode "Recent Search": a snapshot of the user as shown in search results, so it renders without a lookup. */
+export type RecentPerson = { id: string; name: string; avatar: string };
+
+/** Server ids are 24-char hex; anything else is bundled mock data. */
+const isServerId = (id: string) => /^[a-f0-9]{24}$/i.test(id);
+const sameFilters = (a: EventFilters, b: EventFilters) =>
+  (Object.keys(b) as (keyof EventFilters)[]).every((k) => k === 'category' || a[k] === b[k]);
+
 const MOCK_EVENTS = new Map(EVENTS.map((e) => [e.id, e]));
 const MOCK_ORGS = new Map(ORGANIZATIONS.map((o) => [o.id, o]));
 
@@ -38,18 +65,24 @@ type EventsState = {
   organizations: Organization[];
   favorites: string[];
   followedOrgs: string[];
+  /** Mock mode: ids of people looked up from Search (resolved against the mock users). */
   recentSearches: string[];
+  /** API mode: people looked up from Search, newest first. */
+  recentPeople: RecentPerson[];
   filters: EventFilters;
 
   toggleFavorite: (eventId: string) => void;
   isFavorite: (eventId: string) => boolean;
   toggleFollowOrg: (orgId: string) => void;
-  addRecentSearch: (userId: string) => void;
+  /** `person` (API mode) is stored as a snapshot in `recentPeople`. */
+  addRecentSearch: (userId: string, person?: RecentPerson) => void;
   setFilters: (f: Partial<EventFilters>) => void;
   resetFilters: () => void;
 
   // Organizer mutations
   upsertEvent: (event: EventItem) => void;
+  /** Insert or replace several events in one update. */
+  upsertEvents: (events: EventItem[]) => void;
   /** Ids of deleted mock-catalog events, so they stay deleted across reloads. */
   deletedEventIds: string[];
   deleteEvent: (id: string) => void;
@@ -68,11 +101,13 @@ type EventsState = {
 export const useEventsStore = create<EventsState>()(
   persist(
     (set, get) => ({
-      events: EVENTS,
-      organizations: ORGANIZATIONS,
+      // API mode starts empty: hydrateCatalog / search fill these from the server.
+      events: API_ENABLED ? [] : EVENTS,
+      organizations: API_ENABLED ? [] : ORGANIZATIONS,
       favorites: [],
       followedOrgs: [],
-      recentSearches: ['u_talan', 'u_kesha', 'u_robert'],
+      recentSearches: API_ENABLED ? [] : ['u_talan', 'u_kesha', 'u_robert'],
+      recentPeople: [],
       filters: DEFAULT_FILTERS,
 
       toggleFavorite: (eventId) => {
@@ -93,15 +128,27 @@ export const useEventsStore = create<EventsState>()(
             set((s) => ({ followedOrgs: was ? [...s.followedOrgs, orgId] : s.followedOrgs.filter((f) => f !== orgId) })),
           );
       },
-      addRecentSearch: (userId) =>
-        set((s) => ({ recentSearches: [userId, ...s.recentSearches.filter((r) => r !== userId)].slice(0, 8) })),
+      addRecentSearch: (userId, person) =>
+        set((s) => ({
+          recentSearches: [userId, ...s.recentSearches.filter((r) => r !== userId)].slice(0, 8),
+          recentPeople: person ? [person, ...s.recentPeople.filter((r) => r.id !== userId)].slice(0, 8) : s.recentPeople,
+        })),
       setFilters: (f) => set((s) => ({ filters: { ...s.filters, ...f } })),
       resetFilters: () => set({ filters: DEFAULT_FILTERS }),
 
-      upsertEvent: (event) =>
+      upsertEvent: (event) => get().upsertEvents([event]),
+      upsertEvents: (incoming) =>
         set((s) => {
-          const exists = s.events.some((e) => e.id === event.id);
-          return { events: exists ? s.events.map((e) => (e.id === event.id ? event : e)) : [event, ...s.events] };
+          const byId = new Map(incoming.map((e) => [e.id, e]));
+          const known = new Set(s.events.map((e) => e.id));
+          const events = [...incoming.filter((e) => !known.has(e.id)), ...s.events.map((e) => byId.get(e.id) ?? e)];
+          // E3: a freshly loaded event's `viewer.favorited` (API mode) is the source of truth for the heart.
+          const favorites = new Set(s.favorites);
+          for (const e of incoming) {
+            if (e.viewer?.favorited) favorites.add(e.id);
+            else if (e.viewer) favorites.delete(e.id);
+          }
+          return { events, favorites: favorites.size === s.favorites.length && s.favorites.every((f) => favorites.has(f)) ? s.favorites : [...favorites] };
         }),
       deletedEventIds: [],
       deleteEvent: (id) =>
@@ -109,7 +156,13 @@ export const useEventsStore = create<EventsState>()(
           events: s.events.filter((e) => e.id !== id),
           deletedEventIds: MOCK_EVENTS.has(id) ? [...s.deletedEventIds, id] : s.deletedEventIds,
         })),
-      resetCatalog: () => set({ events: EVENTS, organizations: ORGANIZATIONS, deletedEventIds: [] }),
+      resetCatalog: () =>
+        set(
+          API_ENABLED
+            ? // The public catalog reloads from the server; drop the deleted account's searches too.
+              { events: [], organizations: [], deletedEventIds: [], favorites: [], followedOrgs: [], recentSearches: [], recentPeople: [] }
+            : { events: EVENTS, organizations: ORGANIZATIONS, deletedEventIds: [] },
+        ),
       setEventStatus: (id, status) => set((s) => ({ events: s.events.map((e) => (e.id === id ? { ...e, status } : e)) })),
       upsertTicketType: (eventId, tt) =>
         set((s) => ({
@@ -156,6 +209,7 @@ export const useEventsStore = create<EventsState>()(
         favorites: s.favorites,
         followedOrgs: s.followedOrgs,
         recentSearches: s.recentSearches,
+        recentPeople: s.recentPeople,
         filters: s.filters,
         deletedEventIds: s.deletedEventIds,
         userEvents: s.events.filter((e) => MOCK_EVENTS.get(e.id) !== e),
@@ -166,6 +220,17 @@ export const useEventsStore = create<EventsState>()(
           userEvents?: EventItem[];
           userOrganizations?: Organization[];
         };
+        if (API_ENABLED) {
+          // Drop leftovers of an older mock build: demo filters, mock people ids and mock-catalog items.
+          if (rest.filters && sameFilters(rest.filters, MOCK_FILTERS)) rest.filters = NEUTRAL_FILTERS;
+          rest.recentSearches = [];
+          return {
+            ...current,
+            ...rest,
+            events: userEvents.filter((e) => isServerId(e.id)),
+            organizations: userOrganizations.filter((o) => isServerId(o.id)),
+          };
+        }
         const deleted = new Set(rest.deletedEventIds ?? []);
         const eventOverrides = new Map(userEvents.map((e) => [e.id, e]));
         const orgOverrides = new Map(userOrganizations.map((o) => [o.id, o]));

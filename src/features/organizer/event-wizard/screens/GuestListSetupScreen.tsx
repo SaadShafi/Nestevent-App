@@ -1,7 +1,8 @@
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { Button, Header, Input, Screen, Select, useToast } from '@/components/ui';
+import { Button, Header, Input, Screen, Select } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
 import { useOrganizerStore } from '@/store';
 
@@ -31,12 +32,22 @@ const CONSENT_OPTIONS = [
 
 /** Guest List Setup — capacity, eligibility, RSVP capture and marketing consent. */
 export function GuestListSetupScreen() {
-  const toast = useToast();
+  const router = useRouter();
   const guestList = useOrganizerStore((s) => s.draft.guestList);
   const setDraft = useOrganizerStore((s) => s.setDraft);
   const [capacityError, setCapacityError] = useState<string | undefined>();
   const { finish } = useSetupStep('guest-list');
   const { saving, saveThen } = useDraftSave();
+  const [opening, setOpening] = useState(false);
+
+  /** Waitlist entries live on the server event: API mode saves the draft first (so it has a server id). */
+  const openWaitlist = () => {
+    setOpening(true);
+    void saveThen(() => {
+      const draftId = useOrganizerStore.getState().draft.id;
+      router.push(`/organizer/event/${draftId}/waitlist`);
+    }).finally(() => setOpening(false));
+  };
 
   const patch = (p: Partial<typeof guestList>) => setDraft({ guestList: { ...guestList, ...p } });
 
@@ -61,7 +72,7 @@ export function GuestListSetupScreen() {
       keyboard
       footer={
         <View style={styles.footer}>
-          <Button title="Configure waitlist" variant="white" style={styles.flex} onPress={() => toast('Waitlist settings coming soon', 'info')} />
+          <Button title="Configure waitlist" variant="white" style={styles.flex} loading={opening} disabled={saving} onPress={openWaitlist} />
           <Button title="Continue to review" style={styles.flex} loading={saving} onPress={next} />
         </View>
       }>
