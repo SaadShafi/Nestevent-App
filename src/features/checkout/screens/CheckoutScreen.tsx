@@ -240,8 +240,27 @@ function CheckoutBody() {
           return;
         }
       }
-      const paid = r.order.status === 'paid' ? r.order : await ordersApi.waitUntilPaid(r.order.id);
+      // The Stripe webhook decides the final state: paid, or expired/cancelled/refunded (late payment, event cancelled).
+      const final = r.order.status === 'paid' ? r.order : await ordersApi.waitUntilPaid(r.order.id);
       orderKey.current = null;
+      if (final.status === 'pending') {
+        // Charged but the webhook has not landed yet: tickets appear in Tickets as soon as it does.
+        clearCart();
+        await hydrateMyTickets().catch(() => undefined);
+        toast('Payment received. Your tickets will appear in Tickets in a moment.', 'info');
+        router.replace('/(guest)/(tabs)/tickets');
+        return;
+      }
+      if (final.status !== 'paid') {
+        haptic.error();
+        toast(
+          final.status === 'refunded' || final.status === 'partially_refunded'
+            ? 'Your payment could not be completed and was refunded.'
+            : 'Your order could not be completed. Any charge will be refunded.',
+          'error',
+        );
+        return;
+      }
       await hydrateMyTickets().catch(() => undefined);
       clearCart();
       haptic.success();

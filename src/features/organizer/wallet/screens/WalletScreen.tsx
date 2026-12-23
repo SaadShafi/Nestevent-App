@@ -141,6 +141,11 @@ export function WalletScreen() {
                 On Stripe: {formatCurrency(remote.stripeBalance.available, { decimals: 2 })} available · {formatCurrency(remote.stripeBalance.pending, { decimals: 2 })} on the way
               </AppText>
             ) : null}
+            {remote.payoutIssue ? (
+              <AppText variant="caption" style={{ color: colors.primary }}>
+                {remote.payoutIssue}
+              </AppText>
+            ) : null}
           </View>
           <Button
             title={payout.onboardingRequired ? 'Connect' : 'Manage'}

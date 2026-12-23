@@ -63,6 +63,8 @@ export function useRemoteWallet() {
   const [orgId, setOrgId] = useState<string | undefined>(() => primaryOrganization()?.id);
   const [loading, setLoading] = useState(API_ENABLED);
   const [error, setError] = useState<string | undefined>();
+  /** Latest withdrawal problem to show on the payout card: a failed transfer, or a bank payout Stripe could not deliver. */
+  const [payoutIssue, setPayoutIssue] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
     if (!API_ENABLED) return;
@@ -98,6 +100,15 @@ export function useRemoteWallet() {
           () => setStripeBalance(null),
         );
       } else setStripeBalance(null);
+      if (owner) {
+        walletApi.withdrawals(org.id, { limit: 5 }).then(
+          (page) => {
+            const w = page.data.find((x) => x.status === 'failed' || (x.status === 'transferred' && !!x.failureReason));
+            setPayoutIssue(w ? `Withdrawal of $${toDollars(w.amount).toFixed(2)}: ${w.failureReason || 'transfer failed'}` : null);
+          },
+          () => setPayoutIssue(null),
+        );
+      } else setPayoutIssue(null);
     } catch (e) {
       setError(errorMessage(e, 'Could not load your wallet'));
     } finally {
@@ -132,5 +143,5 @@ export function useRemoteWallet() {
 
   const blockedReason = wallet?.withdrawal && !wallet.withdrawal.canWithdraw ? wallet.withdrawal.reasons.map((r) => WITHDRAW_REASON[r] ?? r).join(' ') : undefined;
 
-  return { enabled: API_ENABLED, wallet, stripeBalance, orgId, loading, error, reload, openPayoutAccount, withdraw, blockedReason };
+  return { enabled: API_ENABLED, wallet, stripeBalance, payoutIssue, orgId, loading, error, reload, openPayoutAccount, withdraw, blockedReason };
 }
