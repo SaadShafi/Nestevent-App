@@ -21,7 +21,6 @@ export function FlyerChoiceScreen() {
   // Edit flow (or coming back to this step): the draft already has a flyer, so let it through untouched.
   const keep = () => {
     setChoice('keep');
-    haptic.light();
     router.replace('/organizer/create-event/visibility');
   };
 

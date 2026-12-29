@@ -143,7 +143,7 @@ export function TicketSectionCard({ icon, title, meta, titleRight, defaultOpen =
   };
   return (
     <View style={[styles.section, selected && styles.sectionSelected]}>
-      <Pressable onPress={toggle} style={styles.sectionHead} accessibilityRole="button" accessibilityState={{ expanded: isOpen }}>
+      <Pressable onPress={toggle} style={({ pressed }) => [styles.sectionHead, pressed && styles.pressed]} accessibilityRole="button" accessibilityState={{ expanded: isOpen }}>
         <IconBox kind={icon} />
         <View style={styles.flex}>
           <View style={styles.titleRow}>
@@ -156,7 +156,9 @@ export function TicketSectionCard({ icon, title, meta, titleRight, defaultOpen =
             {meta}
           </AppText>
         </View>
-        <Icon name={isOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.text} />
+        <View style={styles.chevron}>
+          <Icon name={isOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.text} />
+        </View>
       </Pressable>
       {isOpen && children ? <View style={styles.sectionBody}>{children}</View> : null}
     </View>
@@ -295,7 +297,9 @@ const styles = StyleSheet.create({
   pillPrimary: { backgroundColor: colors.primary },
   section: { backgroundColor: colors.surface, borderRadius: radius.xl, marginBottom: 16, borderWidth: 1.5, borderColor: 'transparent' },
   sectionSelected: { borderColor: colors.primary },
-  sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 13, padding: 10, paddingRight: 16 },
+  sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 13, padding: 10, paddingRight: 20 },
+  /** Fixed box: the up/down chevron sits vertically centred, on the same right edge as the body (20pt). */
+  chevron: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center', alignSelf: 'center' },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   meta: { marginTop: 4 },
   sectionBody: { paddingHorizontal: 20, paddingBottom: 14 },

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Dimensions, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Dimensions, KeyboardAvoidingView, Platform, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { errorMessage } from '@/api';
@@ -34,17 +34,25 @@ export function CommentsSheet({ postId, visible, onClose }: Props) {
   }, [visible]);
 
   const send = (text: string) => {
-    if (!postId) return;
-    const parentId = replyTo?.id;
+    if (!postId) return Promise.resolve();
+    const target = replyTo;
     setReplyTo(null);
-    addComment(postId, text, parentId).then(
+    return addComment(postId, text, target?.id).then(
       () => haptic.success(),
       (e) => {
         haptic.error();
         toast(errorMessage(e, 'Could not post your comment'), 'error');
+        // The composer puts the text back; restore the reply target with it.
+        setReplyTo((r) => r ?? target);
+        throw e;
       },
     );
   };
+
+  const onReply = useCallback((c: Comment) => {
+    setReplyTo(c);
+    inputRef.current?.focus();
+  }, []);
 
   return (
     <BottomSheet visible={visible} onClose={onClose} maxHeight={MAX_H} contentStyle={styles.content} style={styles.sheet}>
@@ -53,23 +61,17 @@ export function CommentsSheet({ postId, visible, onClose }: Props) {
           <AppText variant="h3">Comment {post ? formatCompact(post.comments) : ''}</AppText>
           <SortTrigger value={sort} onPress={() => setSortOpen(true)} />
         </View>
-        <ScrollView
-          style={{ maxHeight: MAX_H - 190 - insets.bottom }}
-          contentContainerStyle={styles.list}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}>
-          {postId ? (
-            <CommentList
-              postId={postId}
-              sort={sort}
-              onReply={(c) => {
-                setReplyTo(c);
-                inputRef.current?.focus();
-              }}
-            />
-          ) : null}
-        </ScrollView>
-        <CommentComposer ref={inputRef} replyTo={replyTo} onCancelReply={() => setReplyTo(null)} onSend={send} />
+        {postId ? (
+          <CommentList
+            postId={postId}
+            sort={sort}
+            onReply={onReply}
+            style={{ maxHeight: MAX_H - 190 - insets.bottom }}
+            contentContainerStyle={styles.list}
+          />
+        ) : null}
+        {/* Keyed by post: a draft typed under one post never shows up under the next one. */}
+        <CommentComposer key={postId ?? 'none'} ref={inputRef} replyTo={replyTo} onCancelReply={() => setReplyTo(null)} onSend={send} />
       </KeyboardAvoidingView>
       <SortMenu visible={sortOpen} value={sort} onClose={() => setSortOpen(false)} onChange={setSort} />
     </BottomSheet>

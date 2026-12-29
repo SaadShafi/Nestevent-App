@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { LocationPicker } from '@/components/LocationPicker';
-import { AppText, Button, Chip, Header, Icon, Input, PhoneInput, Screen, useToast } from '@/components/ui';
+import { AppText, Button, Chip, CountrySelect, Header, Icon, Input, PhoneInput, Screen, StateSelect, stateAfterCountryChange, useToast } from '@/components/ui';
 import type { DeliveryAddress } from '@/data/types';
 import { uid } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
@@ -35,6 +35,7 @@ function DeliveryAddressBody() {
   const [countryCode, setCountryCode] = useState('+1');
   const [phone, setPhone] = useState(existing?.phone.replace(/^\+\d+\s?/, '') ?? '');
   const [country, setCountry] = useState(existing?.country ?? '');
+  const [region, setRegion] = useState(existing?.state ?? '');
   const [city, setCity] = useState(existing?.city ?? '');
   const [location, setLocation] = useState(existing?.location ?? '');
   const [zipcode, setZipcode] = useState(existing?.zipcode ?? '');
@@ -74,6 +75,7 @@ function DeliveryAddressBody() {
       fullName: fullName.trim(),
       phone: `${countryCode} ${phone.trim()}`,
       country: country.trim(),
+      state: region.trim() || undefined,
       city: city.trim(),
       location: location.trim(),
       zipcode: zipcode.trim(),
@@ -100,9 +102,18 @@ function DeliveryAddressBody() {
         error={errors.phone}
       />
       <View style={styles.row}>
-        <Input label="Country" placeholder="Country" value={country} onChangeText={bind('country', setCountry)} error={errors.country} containerStyle={styles.half} autoCapitalize="words" />
+        <CountrySelect
+          value={country}
+          onChange={(c) => {
+            setRegion((r) => stateAfterCountryChange(country, c, r));
+            bind('country', setCountry)(c);
+          }}
+          error={errors.country}
+          containerStyle={styles.half}
+        />
         <Input label="City" placeholder="City" value={city} onChangeText={bind('city', setCity)} error={errors.city} containerStyle={styles.half} autoCapitalize="words" />
       </View>
+      <StateSelect country={country} value={region} onChange={setRegion} />
       <LocationPicker label="Location" value={location} onChangeText={bind('location', setLocation)} error={errors.location} />
       <Input label="Zipcode" placeholder="Enter" value={zipcode} onChangeText={bind('zipcode', setZipcode)} error={errors.zipcode} keyboardType="number-pad" />
 

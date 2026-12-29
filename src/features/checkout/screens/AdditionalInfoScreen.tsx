@@ -25,7 +25,8 @@ export function AdditionalInfoScreen() {
 function AdditionalInfoBody() {
   const router = useRouter();
   const toast = useToast();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // `from=checkout`: opened from Checkout to fix answers — go back to that Checkout instead of stacking a second one.
+  const { id, from } = useLocalSearchParams<{ id: string; from?: string }>();
   const event = useEvent(id);
   const saved = useCartStore((s) => s.answers);
   const setSaved = useCartStore((s) => s.setAnswers);
@@ -54,7 +55,8 @@ function AdditionalInfoBody() {
     }
     setSaved(answers);
     haptic.medium();
-    router.push(`/event/${event.id}/checkout`);
+    if (from === 'checkout' && router.canGoBack()) router.back();
+    else router.push(`/event/${event.id}/checkout`);
   };
 
   return (

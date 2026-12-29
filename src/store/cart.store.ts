@@ -22,6 +22,20 @@ export const CARD_PAYMENT_METHODS: PaymentMethod[] = [
   { id: 'pm_google', brand: 'googlepay', label: 'Google Pay', fee: 'Choose it in the payment sheet' },
 ];
 
+/** Card is the primary checkout method: preselected, listed first and reset to after every order. */
+export const DEFAULT_PAYMENT_METHOD_ID = 'pm_card';
+
+/**
+ * Bank transfer is planned through a third-party payment service that the API does not support yet. Checkout
+ * shows it as a secondary, disabled "Coming soon" option; flip `available` only once the server has a flow.
+ */
+export const BANK_TRANSFER_OPTION = {
+  id: 'pm_bank',
+  label: 'Bank transfer',
+  note: 'Coming soon through our bank-transfer partner. Pay by card for now.',
+  available: false,
+} as const;
+
 /** Mock-mode payment rows (Figma). Organizer screens reuse them for cards. */
 export const PAYMENT_METHODS: PaymentMethod[] = [
   { id: 'pm_card', brand: 'mastercard', label: 'Debit/Credit Card', last4: '1121' },
@@ -66,7 +80,7 @@ export const useCartStore = create<CartState>()(
       promoDiscount: 0,
       addresses: [],
       selectedAddressId: null,
-      paymentMethodId: 'pm_card',
+      paymentMethodId: DEFAULT_PAYMENT_METHOD_ID,
       answers: {},
       termsAcceptedFor: null,
 
@@ -80,7 +94,8 @@ export const useCartStore = create<CartState>()(
           const others = s.lines.filter((l) => l.ticketTypeId !== ticketTypeId);
           return { lines: qty > 0 ? [...others, { ticketTypeId, qty }] : others };
         }),
-      clear: () => set({ eventId: null, lines: [], promoCode: null, promoDiscount: 0, answers: {}, termsAcceptedFor: null }),
+      clear: () =>
+        set({ eventId: null, lines: [], promoCode: null, promoDiscount: 0, answers: {}, termsAcceptedFor: null, paymentMethodId: DEFAULT_PAYMENT_METHOD_ID }),
       applyPromo: (code) => {
         const c = code.trim().toUpperCase();
         if (c === 'NEST10') {

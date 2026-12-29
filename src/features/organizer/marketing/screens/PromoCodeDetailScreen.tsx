@@ -66,7 +66,6 @@ export function PromoCodeDetailScreen() {
           <IconButton
             name="share-social-outline"
             onPress={() => {
-              haptic.light();
               shareContent({
                 title: `Promo code ${promo.code}`,
                 message: `Use code ${promo.code} for ${promoDiscountLabel(promo)} on Nest tickets!`,

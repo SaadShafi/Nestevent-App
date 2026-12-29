@@ -98,7 +98,6 @@ export function OrganizerEventScreen() {
 
   const edit = () => router.push(`/organizer/event/${event.id}/edit`);
   const share = () => {
-    haptic.light();
     shareContent({
       title: event.title,
       message: `${event.title} · ${formatEventDate(event.startDate)} · ${event.venueName || event.city}. Get your tickets on Nest!`,

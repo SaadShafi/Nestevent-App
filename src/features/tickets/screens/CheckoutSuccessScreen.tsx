@@ -2,7 +2,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef } from 'react';
-import { Animated, StyleSheet, View } from 'react-native';
+import { Animated, BackHandler, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText, Button, NestLogo } from '@/components/ui';
@@ -36,21 +36,47 @@ export function CheckoutSuccessScreen() {
     ]).start();
   }, [opacity, scale]);
 
+  // The cart / checkout modals of the finished order are still on the stack under this screen. Every exit pops
+  // them first, so neither Back nor the back gesture can return into a checkout that was already paid.
+  const leaving = useRef(false);
+
   const goHome = () => {
+    if (leaving.current) return;
+    leaving.current = true;
     haptic.light();
-    router.dismissAll();
-    router.replace(tabPath('home') as never);
+    // One action (the old dismissAll() + replace() pair raced while the modals were still animating out).
+    router.dismissTo(tabPath('home') as never);
+  };
+
+  const backToEvent = () => {
+    if (leaving.current) return;
+    leaving.current = true;
+    router.dismissTo({ pathname: '/event/[id]', params: { id } });
   };
 
   const viewTicket = () => {
+    if (leaving.current) return;
+    leaving.current = true;
     haptic.light();
     // Newest ticket for this event; fall back to the order list if none resolved.
     const ticket = [...myTickets]
       .filter((t) => t.eventId === id)
       .sort((a, b) => new Date(b.purchasedAt).getTime() - new Date(a.purchasedAt).getTime())[0];
-    if (ticket) router.replace(`/ticket/${ticket.id}`);
-    else router.replace(`/event/${id}/ticket-order`);
+    // Pop back to the event page, then open the ticket on top of it: Back from the ticket lands on the event.
+    router.dismissTo({ pathname: '/event/[id]', params: { id } });
+    if (ticket) router.push(`/ticket/${ticket.id}`);
+    else router.push(`/event/${id}/ticket-order`);
   };
+
+  // Android back: same as leaving to the event page (never back into Cart / Checkout).
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      backToEvent();
+      return true;
+    });
+    return () => sub.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
 
   return (
     <View style={styles.root}>

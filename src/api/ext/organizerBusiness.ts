@@ -202,7 +202,7 @@ export type OrgFormInput = {
   email: string;
   phone: string;
   socials: { instagram?: string; x?: string; youtube?: string; snapchat?: string };
-  location: { address?: string; city?: string; country?: string; zipcode?: string };
+  location: { address?: string; city?: string; state?: string; country?: string; zipcode?: string };
   logoUri?: string | null;
   coverUri?: string | null;
 };

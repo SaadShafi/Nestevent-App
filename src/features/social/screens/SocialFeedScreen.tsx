@@ -9,6 +9,7 @@ import { inboxPath } from '@/features/chat/utils';
 import { API_ENABLED } from '@/api';
 import { AppText, EmptyState, IconButton, SegmentTabs } from '@/components/ui';
 import type { Post } from '@/data/types';
+import { useRequireAuth } from '@/hooks/useRequireAuth';
 import { useAuthStore } from '@/store';
 import { colors, layout } from '@/theme';
 
@@ -31,7 +32,7 @@ export function SocialFeedScreen() {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const { openDrawer, drawer } = useAppDrawer();
-  const isOrganizer = useAuthStore((s) => s.role === 'organizer');
+  const requireAuth = useRequireAuth();
   const focused = useIsFocused();
   const [visibleId, setVisibleId] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('forYou');
@@ -64,6 +65,9 @@ export function SocialFeedScreen() {
     const role = useAuthStore.getState().role;
     router.push(role === 'organizer' ? '/(organizer)/(tabs)/search' : '/(guest)/(tabs)/search');
   };
+
+  /** The Create sheet (Post / Verified event post / Create Event); browsing without an account goes to login first. */
+  const createPost = () => requireAuth(() => router.push('/create-post'));
 
   const renderItem = useCallback(
     ({ item }: { item: Post }) => (
@@ -135,15 +139,14 @@ export function SocialFeedScreen() {
           onMenu={openDrawer}
           right={
             <>
-              {isOrganizer ? (
-                <IconButton
-                  name="add"
-                  backgroundColor={colors.primary}
-                  borderColor="rgba(255,255,255,0.2)"
-                  onPress={() => router.push('/create-post')}
-                  accessibilityLabel="Create post"
-                />
-              ) : null}
+              {/* Create Post entry on the Social screen for everyone (guests used to only have the tab bar's +). */}
+              <IconButton
+                name="add"
+                backgroundColor={colors.primary}
+                borderColor="rgba(255,255,255,0.2)"
+                onPress={createPost}
+                accessibilityLabel="Create post"
+              />
               <IconButton name="search-outline" backgroundColor={GLASS} borderColor="rgba(255,255,255,0.2)" onPress={openSearch} accessibilityLabel="Search" />
               <IconButton
                 name="chatbubble-ellipses-outline"

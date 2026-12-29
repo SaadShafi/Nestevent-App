@@ -26,7 +26,7 @@ export type PublicUserDto = {
   bio?: string;
   title?: string;
   interests?: string[];
-  location?: { city?: string; country?: string; address?: string; zipcode?: string; lat?: number; lng?: number; label?: string };
+  location?: { city?: string; state?: string; country?: string; address?: string; zipcode?: string; lat?: number; lng?: number; label?: string };
   socials?: { instagram?: string; x?: string; youtube?: string; snapchat?: string; tiktok?: string };
   verified?: boolean;
   stats?: { posts: number; followers: number; following: number };
@@ -125,7 +125,7 @@ export type OrganizationDto = {
   email?: string;
   phone?: string;
   socials?: PublicUserDto['socials'];
-  location?: { address?: string; city?: string; country?: string; zipcode?: string; lat?: number; lng?: number };
+  location?: { address?: string; city?: string; state?: string; country?: string; zipcode?: string; lat?: number; lng?: number };
   sellingRegions?: string[];
   ownerId: Id;
   status: 'active' | 'suspended';
@@ -190,7 +190,7 @@ export type TicketRuleDto = { id: Id; controlledTicketTypeId: Id; dependsOnTicke
 export type CustomFeeDto = { id: Id; name: string; type: 'fixed' | 'percentage'; amount: number; scope: 'entire_event' | 'ticket_types'; ticketTypeIds?: Id[]; active: boolean };
 export type CheckoutQuestionDto = { id: Id; question: string; type: 'text' | 'single_select' | 'multi_select' | 'file_upload'; options?: string[]; required: boolean; sortOrder?: number; version?: number };
 export type ValidityRuleDto = { id?: Id; ticketTypeId: Id; type: 'date_time' | 'date_only' | 'duration'; startAt?: Iso; endAt?: Iso; durationMinutes?: number };
-export type EventLocationDto = { address?: string; city?: string; country?: string; zipcode?: string; lat?: number; lng?: number };
+export type EventLocationDto = { address?: string; city?: string; state?: string; country?: string; zipcode?: string; lat?: number; lng?: number };
 export type EventDto = {
   id: Id;
   organizationId: Id;

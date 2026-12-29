@@ -15,6 +15,7 @@ export * from './IconButton';
 export * from './KeyboardAvoider';
 export * from './Input';
 export * from './ListRow';
+export * from './LocationSelects';
 export * from './NestLogo';
 export * from './OptionCard';
 export * from './PhoneInput';

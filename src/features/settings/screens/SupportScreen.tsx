@@ -3,7 +3,6 @@ import { Linking, StyleSheet, View } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
 
 import { AppText, Header, ListRow, Screen, useToast } from '@/components/ui';
-import { haptic } from '@/lib/haptics';
 import { colors, radius } from '@/theme';
 
 /**
@@ -27,7 +26,6 @@ export function SupportScreen() {
   const toast = useToast();
 
   const email = async () => {
-    haptic.light();
     try {
       await Linking.openURL(`mailto:${SUPPORT_EMAIL}`);
     } catch {

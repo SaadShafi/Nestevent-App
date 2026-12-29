@@ -162,7 +162,6 @@ export function ManageGroupScreen() {
               subtitle={`${t.price > 0 ? formatCurrency(t.price, { decimals: 2 }) : 'Free'}${other ? ` · moves from ${other.name}` : ''}`}
               icon="ticket-outline"
               onPress={() => {
-                haptic.selection();
                 setMemberIds([...memberIds, t.id]);
                 setSheet(false);
               }}

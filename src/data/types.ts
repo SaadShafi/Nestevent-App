@@ -13,6 +13,7 @@ export type User = {
   location: string;
   city?: string;
   country?: string;
+  state?: string;
   zipcode?: string;
   role: Role;
   verified?: boolean;
@@ -46,6 +47,7 @@ export type Organization = {
   phone: string;
   socials: { instagram?: string; x?: string; youtube?: string; snapchat?: string };
   country?: string;
+  state?: string;
   city?: string;
   location?: string;
   zipcode?: string;
@@ -189,6 +191,8 @@ export type EventItem = {
   serverStatus?: string;
   genre?: string;
   cover: string;
+  /** API mode: the server's flyer ('' = none), so editing doesn't mistake the cover for the flyer. */
+  flyer?: string;
   gallery: string[];
   organizationId: string;
   description: string;
@@ -198,6 +202,7 @@ export type EventItem = {
   address: string;
   city: string;
   country: string;
+  state?: string;
   zipcode?: string;
   coords: { latitude: number; longitude: number };
   priceFrom: number;
@@ -247,6 +252,7 @@ export type DeliveryAddress = {
   fullName: string;
   phone: string;
   country: string;
+  state?: string;
   city: string;
   location: string;
   zipcode: string;

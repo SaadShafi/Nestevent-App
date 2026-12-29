@@ -37,6 +37,10 @@ type AuthState = {
   coords: { latitude: number; longitude: number } | null;
   /** "Browse Event" from onboarding — guest tabs without an account. */
   browseMode: boolean;
+  /** API mode: my organizations and my role in each (GET /organizations/me). */
+  orgMemberships: { id: string; role: 'owner' | 'event_manager' | 'door_manager' | null }[];
+  /** Organization picked in the side menu's switcher; null = the default (first one I own). */
+  activeOrganizationId: string | null;
 
   setWalkthroughSeen: () => void;
   setBrowseMode: (v: boolean) => void;
@@ -51,6 +55,8 @@ type AuthState = {
   setOrganizationDone: (v: boolean) => void;
   setPushEnabled: (v: boolean) => void;
   setLocation: (label: string, coords: { latitude: number; longitude: number } | null) => void;
+  /** Organization switcher: the organization Organizer View works on. */
+  setActiveOrganization: (id: string | null) => void;
   /** Flip to the organizer role — call only once an organization exists (Create Organization → Success). */
   becomeOrganizer: () => void;
   signOut: () => void;
@@ -92,6 +98,8 @@ function syncLocation(label: string, coords: { latitude: number; longitude: numb
         location: {
           address: me.location?.address,
           zipcode: me.location?.zipcode,
+          // keep the saved state / region: PATCH replaces the whole location object
+          state: me.location?.state,
           city,
           country,
           lat: coords?.latitude,
@@ -114,8 +122,8 @@ export function saveProfileRemote(data: Partial<User>) {
   if (data.bio !== undefined) body.bio = data.bio;
   if (data.title !== undefined) body.title = data.title;
   if (data.socials !== undefined) body.socials = data.socials;
-  if (data.city !== undefined || data.country !== undefined || data.zipcode !== undefined || data.location !== undefined)
-    body.location = { city: data.city, country: data.country, zipcode: data.zipcode, address: data.location };
+  if (data.city !== undefined || data.country !== undefined || data.state !== undefined || data.zipcode !== undefined || data.location !== undefined)
+    body.location = { city: data.city, country: data.country, state: data.state, zipcode: data.zipcode, address: data.location };
   if (!Object.keys(body).length) return Promise.resolve();
   return usersApi.updateMe(body).then(() => undefined);
 }
@@ -140,6 +148,8 @@ export const useAuthStore = create<AuthState>()(
       locationLabel: INITIAL_LOCATION,
       coords: null,
       browseMode: false,
+      orgMemberships: [],
+      activeOrganizationId: null,
 
       setWalkthroughSeen: () => set({ hasSeenWalkthrough: true }),
       setBrowseMode: (v) => set({ browseMode: v, role: v ? 'guest' : null }),
@@ -165,6 +175,7 @@ export const useAuthStore = create<AuthState>()(
         set((s) => ({ user: { ...s.user, ...data } }));
       },
       setOrganizationDone: (v) => set({ organizationDone: v }),
+      setActiveOrganization: (id) => set({ activeOrganizationId: id }),
       setPushEnabled: (v) => set({ pushEnabled: v }),
       setLocation: (label, coords) => {
         if (API_ENABLED && currentTokens() && label) {
@@ -190,7 +201,7 @@ export const useAuthStore = create<AuthState>()(
           setSelfId(null);
           void import('@/lib/socialAuth').then((m) => m.signOutGoogle());
           // Don't keep the previous account's name / avatar / location around for the next sign-in.
-          set({ user: BLANK_USER, locationLabel: INITIAL_LOCATION, coords: null });
+          set({ user: BLANK_USER, locationLabel: INITIAL_LOCATION, coords: null, orgMemberships: [], activeOrganizationId: null });
         }
         set({ isAuthenticated: false, browseMode: false, role: null, interestsDone: false, profileDone: false, pendingEmail: null });
       },
@@ -204,6 +215,8 @@ export const useAuthStore = create<AuthState>()(
           interestsDone: false,
           profileDone: false,
           organizationDone: false,
+          orgMemberships: [],
+          activeOrganizationId: null,
           user: INITIAL_USER,
           pendingEmail: null,
           ...(API_ENABLED ? { locationLabel: INITIAL_LOCATION, coords: null } : null),

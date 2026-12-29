@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useRef, useState } from 'react';
-import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useCallback, useRef, useState } from 'react';
+import { StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { errorMessage } from '@/api';
@@ -29,17 +29,25 @@ export function CommentsScreen() {
   const inputRef = useRef<TextInput>(null);
 
   const send = (text: string) => {
-    if (!id) return;
-    const parentId = replyTo?.id;
+    if (!id) return Promise.resolve();
+    const target = replyTo;
     setReplyTo(null);
-    addComment(id, text, parentId).then(
+    return addComment(id, text, target?.id).then(
       () => haptic.success(),
       (e) => {
         haptic.error();
         toast(errorMessage(e, 'Could not post your comment'), 'error');
+        // The composer puts the text back; restore the reply target with it.
+        setReplyTo((r) => r ?? target);
+        throw e;
       },
     );
   };
+
+  const onReply = useCallback((c: Comment) => {
+    setReplyTo(c);
+    inputRef.current?.focus();
+  }, []);
 
   return (
     <Screen padded={false} glow>
@@ -53,18 +61,7 @@ export function CommentsScreen() {
             <SortTrigger value={sort} onPress={() => setSortOpen(true)} />
           </View>
         </View>
-        <ScrollView contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          {id ? (
-            <CommentList
-              postId={id}
-              sort={sort}
-              onReply={(c) => {
-                setReplyTo(c);
-                inputRef.current?.focus();
-              }}
-            />
-          ) : null}
-        </ScrollView>
+        {id ? <CommentList postId={id} sort={sort} onReply={onReply} style={styles.flex} contentContainerStyle={styles.list} /> : <View style={styles.flex} />}
         <CommentComposer
           ref={inputRef}
           replyTo={replyTo}

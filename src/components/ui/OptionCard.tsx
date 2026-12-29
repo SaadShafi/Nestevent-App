@@ -74,7 +74,7 @@ const styles = StyleSheet.create({
   compact: { padding: 14, borderRadius: radius.pill, marginBottom: 10 },
   outlined: { borderColor: colors.primary },
   filled: { backgroundColor: colors.primary },
-  pressed: { opacity: 0.9 },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.99 }] },
   top: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 20 },
   title: { marginBottom: 6 },
   desc: { lineHeight: 18 },

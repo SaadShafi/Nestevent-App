@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { IconBox, StatusPill } from '@/components/ticketing';
 import { AppText, Button, EmptyState, Header, Icon, Screen } from '@/components/ui';
@@ -13,7 +13,7 @@ import { hiddenByGroup, isRuleActive, ruleSummary } from '@/lib/ticketing';
 import { colors, radius } from '@/theme';
 
 import { maxSelectable, minSelectable, ticketAvailability } from '../ticketRules';
-import { useServerTicketStates } from '../useServerTicketStates';
+import { useServerTicketStatesWithStatus } from '../useServerTicketStates';
 import { useTypeWaitlist } from '../useTypeWaitlist';
 
 const eventWhen = (iso: string) => {
@@ -29,7 +29,8 @@ export function TicketsListScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const event = useEvent(id);
-  const serverStates = useServerTicketStates(id);
+  // API mode: prices come from the freshly fetched event, not a cached list row (which may lack fee-inclusive prices).
+  const { states: serverStates, ready } = useServerTicketStatesWithStatus(id);
   const waitlist = useTypeWaitlist(id);
 
   const rows = useMemo(() => {
@@ -82,9 +83,9 @@ export function TicketsListScreen() {
       <AppText variant="label" style={styles.label}>
         Ticket Types
       </AppText>
-      {rows.length === 0 ? <EmptyState icon="ticket-outline" title="No tickets on sale" /> : null}
+      {!ready ? <ActivityIndicator color={colors.primary} style={styles.loading} /> : rows.length === 0 ? <EmptyState icon="ticket-outline" title="No tickets on sale" /> : null}
 
-      {rows.map(({ tt, a }) => {
+      {(ready ? rows : []).map(({ tt, a }) => {
         const buyable = a.status === 'available' && maxSelectable(tt) >= minSelectable(tt);
         const pill =
           a.status === 'sold_out' || (a.status === 'available' && !buyable)
@@ -161,6 +162,7 @@ export default TicketsListScreen;
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   pressed: { opacity: 0.85 },
+  loading: { marginVertical: 32 },
   event: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.surface, borderRadius: radius.md, padding: 6, paddingRight: 12 },
   thumb: { width: 68, height: 62, borderRadius: radius.sm },
   eventTitle: { fontSize: 16 },

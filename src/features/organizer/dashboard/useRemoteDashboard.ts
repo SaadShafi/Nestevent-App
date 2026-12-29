@@ -1,10 +1,11 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { create } from 'zustand';
 
 import { API_ENABLED, errorMessage, primaryOrganization } from '@/api';
 import { dashboardRemote, syncDoorAccess } from '@/api/ext/organizerBusiness';
 import type { OrganizationDashboardDto } from '@/api/types';
+import { useAuthStore } from '@/store';
 
 type DashboardState = { data: OrganizationDashboardDto | null; loading: boolean; error?: string };
 /** Shared by the header tiles and the Home tabs so one focus = one request. */
@@ -44,5 +45,15 @@ export function useRemoteDashboard(refresh = false) {
       if (API_ENABLED && refresh) void load();
     }, [refresh]),
   );
+  // Organization switcher: show the picked organization's numbers right away (not the previous one's).
+  const activeId = useAuthStore((s) => s.activeOrganizationId);
+  const seen = useRef(activeId);
+  useEffect(() => {
+    if (seen.current === activeId) return;
+    seen.current = activeId;
+    if (!API_ENABLED || !refresh) return;
+    useDashboardStore.setState({ data: null });
+    void (inFlight ?? Promise.resolve()).then(load);
+  }, [activeId, refresh]);
   return { enabled: API_ENABLED, ...state, reload: load };
 }

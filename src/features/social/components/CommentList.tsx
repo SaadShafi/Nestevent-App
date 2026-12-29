@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { memo, useCallback, useMemo, useState, type ReactElement } from 'react';
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, View, type ListRenderItemInfo, type StyleProp, type ViewStyle } from 'react-native';
 
 import { API_ENABLED, errorMessage } from '@/api';
 import { AppText, Avatar, Icon, useToast } from '@/components/ui';
@@ -9,7 +9,7 @@ import { haptic } from '@/lib/haptics';
 import { useSocialStore } from '@/store';
 import { colors } from '@/theme';
 
-import { loadReplies, useComments, useUser, type CommentSort } from '../api';
+import { isTombstoneText, loadReplies, useComments, useUser, type CommentSort } from '../api';
 import { shortTimeAgo } from '../utils';
 import { useCommentActions } from './CommentActions';
 
@@ -20,13 +20,18 @@ export const SORT_LABEL: Record<CommentSort, string> = { best: 'Best comments', 
 type Props = {
   postId: string;
   sort: CommentSort;
+  /** Keep this stable (useCallback): rows are memoized. */
   onReply: (comment: Comment) => void;
+  style?: StyleProp<ViewStyle>;
+  contentContainerStyle?: StyleProp<ViewStyle>;
 };
 
 /** Hook shared by the sheet and full screen: comments of a post, sorted (API: loaded page by page). */
 export function useSortedComments(postId: string, sort: CommentSort) {
   return useComments(postId, sort).comments;
 }
+
+const visible = (c: Comment) => !isTombstoneText(c.text);
 
 function MoreButton({ onPress }: { onPress: () => void }) {
   return (
@@ -36,7 +41,7 @@ function MoreButton({ onPress }: { onPress: () => void }) {
   );
 }
 
-function ReplyRow({ reply, onMore }: { reply: Comment; onMore: (c: Comment) => void }) {
+const ReplyRow = memo(function ReplyRow({ reply, onMore }: { reply: Comment; onMore: (c: Comment) => void }) {
   const author = useUser(reply.authorId);
   return (
     <Pressable style={styles.reply} onLongPress={() => onMore(reply)} delayLongPress={350}>
@@ -55,20 +60,21 @@ function ReplyRow({ reply, onMore }: { reply: Comment; onMore: (c: Comment) => v
       </AppText>
     </Pressable>
   );
-}
+});
 
-function CommentCard({ comment, onReply, onMore }: { comment: Comment; onReply: (c: Comment) => void; onMore: (c: Comment) => void }) {
+const CommentCard = memo(function CommentCard({ comment, onReply, onMore }: { comment: Comment; onReply: (c: Comment) => void; onMore: (c: Comment) => void }) {
   const toast = useToast();
   const author = useUser(comment.authorId);
   const toggleCommentLike = useSocialStore((s) => s.toggleCommentLike);
   const replyCount = useSocialStore((s) => s.replyCounts[comment.id]);
   const [expanded, setExpanded] = useState(false);
   const [loadingReplies, setLoadingReplies] = useState(false);
-  const replies = comment.replies ?? [];
+  // Deleted replies vanish completely (no "Deleted" placeholder).
+  const replies = useMemo(() => (comment.replies ?? []).filter(visible), [comment.replies]);
   const shown = expanded ? replies : replies.slice(0, 1);
   // API: the server's reply count includes replies not loaded yet.
   const total = API_ENABLED ? Math.max(replyCount ?? 0, replies.length) : replies.length;
-  const hidden = total - shown.length;
+  const hidden = Math.max(0, total - shown.length);
 
   const showMore = async () => {
     if (!API_ENABLED || replies.length >= total) return setExpanded(true);
@@ -131,21 +137,43 @@ function CommentCard({ comment, onReply, onMore }: { comment: Comment; onReply: 
       ) : null}
     </Pressable>
   );
+});
+
+function Separator() {
+  return <View style={styles.separator} />;
 }
 
-/** Comment cards (with nested replies) sorted by likes or recency. Used by CommentsSheet and CommentsScreen. */
-export function CommentList({ postId, sort, onReply }: Props) {
+const keyExtractor = (c: Comment) => c.id;
+
+/**
+ * Comment cards (with nested replies) sorted by likes or recency, as a virtualized list: only the rows near the
+ * viewport are mounted and the next page loads as the user nears the end, so long threads don't freeze the screen.
+ * Used by CommentsSheet and CommentsScreen — render it directly, never inside a vertical ScrollView.
+ */
+export function CommentList({ postId, sort, onReply, style, contentContainerStyle }: Props) {
   const { comments, loading, error, refresh, loadMore, hasMore } = useComments(postId, sort);
-  const actions = useCommentActions();
-  if (API_ENABLED && comments.length === 0 && loading) {
-    return (
+  const { open: onMore, element: actionsElement } = useCommentActions();
+  const data = useMemo(() => comments.filter(visible), [comments]);
+  const canLoadMore = API_ENABLED && hasMore;
+
+  const renderItem = useCallback(
+    ({ item }: ListRenderItemInfo<Comment>) => <CommentCard comment={item} onReply={onReply} onMore={onMore} />,
+    [onReply, onMore],
+  );
+
+  const onEndReached = useCallback(() => {
+    if (canLoadMore && !loading && !error && data.length > 0) void loadMore();
+  }, [canLoadMore, loading, error, data.length, loadMore]);
+
+  let empty: ReactElement;
+  if (API_ENABLED && loading) {
+    empty = (
       <View style={styles.empty}>
         <ActivityIndicator color={colors.primary} />
       </View>
     );
-  }
-  if (API_ENABLED && comments.length === 0 && error) {
-    return (
+  } else if (API_ENABLED && error) {
+    empty = (
       <Pressable style={styles.empty} onPress={() => void refresh()} accessibilityRole="button">
         <Icon name="cloud-offline-outline" size={28} color={colors.textMuted} />
         <AppText variant="label" secondary center>
@@ -156,9 +184,8 @@ export function CommentList({ postId, sort, onReply }: Props) {
         </AppText>
       </Pressable>
     );
-  }
-  if (comments.length === 0) {
-    return (
+  } else {
+    empty = (
       <View style={styles.empty}>
         <Icon name="chatbubble-ellipses-outline" size={28} color={colors.textMuted} />
         <AppText variant="label" secondary center>
@@ -167,23 +194,45 @@ export function CommentList({ postId, sort, onReply }: Props) {
       </View>
     );
   }
+
+  const footer =
+    data.length > 0 && API_ENABLED && (canLoadMore || loading) ? (
+      <Pressable onPress={() => void loadMore()} disabled={loading} hitSlop={6} style={styles.moreComments} accessibilityRole="button">
+        {loading ? (
+          <ActivityIndicator size="small" color={colors.textSecondary} />
+        ) : (
+          <AppText variant="captionMedium">{error ? 'Could not load more. Tap to retry' : 'View more comments'}</AppText>
+        )}
+      </Pressable>
+    ) : null;
+
   return (
-    <View style={styles.list}>
-      {comments.map((c) => (
-        <CommentCard key={c.id} comment={c} onReply={onReply} onMore={actions.open} />
-      ))}
-      {API_ENABLED && (hasMore || loading) ? (
-        <Pressable onPress={() => void loadMore()} disabled={loading} hitSlop={6} style={styles.moreComments} accessibilityRole="button">
-          {loading ? <ActivityIndicator size="small" color={colors.textSecondary} /> : <AppText variant="captionMedium">View more comments</AppText>}
-        </Pressable>
-      ) : null}
-      {actions.element}
-    </View>
+    <>
+      <FlatList
+        data={data}
+        keyExtractor={keyExtractor}
+        renderItem={renderItem}
+        ItemSeparatorComponent={Separator}
+        ListEmptyComponent={empty}
+        ListFooterComponent={footer}
+        onEndReached={onEndReached}
+        onEndReachedThreshold={0.5}
+        initialNumToRender={8}
+        maxToRenderPerBatch={8}
+        windowSize={9}
+        style={style}
+        contentContainerStyle={contentContainerStyle}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        showsVerticalScrollIndicator={false}
+      />
+      {actionsElement}
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  list: { gap: 10 },
+  separator: { height: 10 },
   card: { backgroundColor: colors.surface, borderRadius: 16, padding: 12, gap: 6 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   name: { flexShrink: 1 },
@@ -195,5 +244,5 @@ const styles = StyleSheet.create({
   replyText: { color: '#E6E6E6', lineHeight: 18 },
   more: { marginLeft: 8, marginTop: 2 },
   empty: { alignItems: 'center', gap: 10, paddingVertical: 40 },
-  moreComments: { alignItems: 'center', paddingVertical: 8 },
+  moreComments: { alignItems: 'center', paddingVertical: 12 },
 });

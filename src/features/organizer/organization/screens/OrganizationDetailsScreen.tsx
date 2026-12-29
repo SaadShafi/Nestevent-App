@@ -219,7 +219,6 @@ export function OrganizationDetailsScreen() {
               fullWidth={false}
               left={<Icon name="add" size={16} color={colors.primary} />}
               onPress={() => {
-                haptic.light();
                 router.push(`/create-post?organizationId=${org.id}`);
               }}
             />

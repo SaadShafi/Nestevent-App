@@ -55,5 +55,5 @@ const styles = StyleSheet.create({
   },
   sm: { height: 34, paddingHorizontal: 14 },
   smText: { fontSize: 13 },
-  pressed: { opacity: 0.8 },
+  pressed: { opacity: 0.8, transform: [{ scale: 0.97 }] },
 });

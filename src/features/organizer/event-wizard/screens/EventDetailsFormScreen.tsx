@@ -6,7 +6,7 @@ import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { API_ENABLED, CLIENT_VALIDATION } from '@/api/config';
 import { draftCategory, eventCategoryOptions, setDraftCategory } from '@/api/ext/organizerEvents';
 import { pickImages, UploadDropzone } from '@/components/PhotoPicker';
-import { AppText, Button, DateTimeField, Header, Icon, Input, Screen, Select, useToast } from '@/components/ui';
+import { AppText, Button, CountrySelect, DateTimeField, Header, Icon, Input, Screen, Select, StateSelect, stateAfterCountryChange, useToast } from '@/components/ui';
 import { useMyOrganizations } from '@/features/organizer/hooks';
 import { useEvent } from '@/hooks/useEvent';
 import { haptic } from '@/lib/haptics';
@@ -290,21 +290,27 @@ export function EventDetailsFormScreen() {
           setDraft({ location: t, coords: t === draft.location ? draft.coords : null });
           clear('location');
         }}
-        onLocated={({ coords, label, city, country, zipcode }) =>
+        onLocated={({ coords, label, city, state, country, zipcode }) =>
           setDraft({
             coords,
             location: label,
             city: city ?? draft.city,
             country: country ?? draft.country,
+            state: state ?? (country ? stateAfterCountryChange(draft.country, country, draft.state ?? '') : draft.state),
             zipcode: zipcode ?? draft.zipcode,
           })
         }
         error={errors.location}
       />
       <View style={styles.row}>
-        <Input label="Country" placeholder="Country" value={draft.country} onChangeText={(t) => setDraft({ country: t })} containerStyle={styles.flex} />
+        <CountrySelect
+          value={draft.country}
+          onChange={(c) => setDraft({ country: c, state: stateAfterCountryChange(draft.country, c, draft.state ?? '') })}
+          containerStyle={styles.flex}
+        />
         <Input label="City" placeholder="City" value={draft.city} onChangeText={(t) => setDraft({ city: t })} containerStyle={styles.flex} />
       </View>
+      <StateSelect country={draft.country} value={draft.state ?? ''} onChange={(s) => setDraft({ state: s })} />
       <Input label="Zipcode" placeholder="Enter" value={draft.zipcode} onChangeText={(t) => setDraft({ zipcode: t })} keyboardType="number-pad" />
 
       <Input

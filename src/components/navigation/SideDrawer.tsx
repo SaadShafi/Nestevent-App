@@ -1,11 +1,14 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Animated, BackHandler, Easing, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
 
-import { AppText, ConfirmDialog, NestLogo } from '@/components/ui';
+import { AppText, ConfirmDialog, Icon, NestLogo, useToast } from '@/components/ui';
+import { OrganizationSwitcherSheet } from '@/features/organizer/organization/components/OrganizationSwitcherSheet';
+import { useHasOrganization } from '@/features/organizer/organization/hasOrganization';
+import { useOrganizationSwitcher } from '@/features/organizer/organization/useOrganizationSwitcher';
 import { haptic } from '@/lib/haptics';
 import { useAuthStore } from '@/store';
 import { fonts } from '@/theme';
@@ -53,26 +56,81 @@ export function useDrawerApi() {
  */
 export function DrawerHost({ children }: { children: ReactNode }) {
   const router = useRouter();
+  const pathname = usePathname();
+  const toast = useToast();
   const signOut = useAuthStore((s) => s.signOut);
+  const setRole = useAuthStore((s) => s.setRole);
+  const becomeOrganizer = useAuthStore((s) => s.becomeOrganizer);
+  const hasOrganization = useHasOrganization();
   const { width } = useWindowDimensions();
   const [open, setOpen] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
   const progress = useRef(new Animated.Value(0)).current;
+  const openRef = useRef(false);
 
   const openDrawer = useCallback(() => {
     haptic.light();
+    openRef.current = true;
+    progress.stopAnimation();
     setOpen(true);
     Animated.timing(progress, { toValue: 1, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
   }, [progress]);
 
   const closeDrawer = useCallback(
     (after?: () => void) => {
-      Animated.timing(progress, { toValue: 0, duration: 260, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }).start(() => {
+      openRef.current = false;
+      progress.stopAnimation();
+      Animated.timing(progress, { toValue: 0, duration: 260, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }).start(({ finished }) => {
+        // Re-opened while closing: keep the menu. (Without this check the menu unmounted while the app card stayed
+        // slid to the right with touches disabled — the "frozen screen / side menu stops responding" bug.)
+        if (!finished && openRef.current) return;
+        progress.setValue(0);
         setOpen(false);
         after?.();
       });
     },
     [progress],
+  );
+
+  // Any navigation that happens while the menu is open (a payment redirect, a push notification, a session that
+  // ended) closes it at once, so the app underneath never stays slid aside without receiving touches.
+  const lastPath = useRef(pathname);
+  useEffect(() => {
+    if (lastPath.current === pathname) return;
+    lastPath.current = pathname;
+    if (!openRef.current && !open) return;
+    openRef.current = false;
+    progress.stopAnimation();
+    progress.setValue(0);
+    setOpen(false);
+  }, [pathname, open, progress]);
+
+  /** Leave every pushed screen and land on a role's tabs. */
+  const resetTo = useCallback(
+    (href: '/(guest)/(tabs)/home' | '/(organizer)/(tabs)/home') => {
+      if (router.canDismiss()) router.dismissAll();
+      router.replace(href);
+    },
+    [router],
+  );
+
+  const switchView = useCallback(
+    (to: 'guest' | 'organizer') => {
+      if (to === 'guest') {
+        setRole('guest');
+        toast('Switched to Guest View', 'info');
+        resetTo('/(guest)/(tabs)/home');
+      } else if (hasOrganization) {
+        becomeOrganizer();
+        toast('Switched to Organizer View', 'info');
+        resetTo('/(organizer)/(tabs)/home');
+      } else {
+        // No organization yet: create one first (the view flips on Organization Success).
+        router.push('/organizer/create-organization');
+      }
+    },
+    [becomeOrganizer, hasOrganization, resetTo, router, setRole, toast],
   );
 
   useEffect(() => {
@@ -97,6 +155,8 @@ export function DrawerHost({ children }: { children: ReactNode }) {
               onNavigate={(href) => closeDrawer(() => router.push(href as never))}
               onClose={() => closeDrawer()}
               onLogout={() => closeDrawer(() => setConfirmLogout(true))}
+              onSwitchView={(to) => closeDrawer(() => switchView(to))}
+              onSwitchOrganization={() => closeDrawer(() => setSwitcherOpen(true))}
             />
           </Animated.View>
         ) : null}
@@ -130,6 +190,21 @@ export function DrawerHost({ children }: { children: ReactNode }) {
         ) : null}
       </View>
 
+      <OrganizationSwitcherSheet
+        visible={switcherOpen}
+        onClose={() => setSwitcherOpen(false)}
+        onSwitched={() => {
+          setSwitcherOpen(false);
+          // Switching organizations always opens Organizer View on the picked one.
+          if (useAuthStore.getState().role !== 'organizer') becomeOrganizer();
+          resetTo('/(organizer)/(tabs)/home');
+        }}
+        onCreate={() => {
+          setSwitcherOpen(false);
+          router.push('/organizer/create-organization');
+        }}
+      />
+
       <ConfirmDialog
         visible={confirmLogout}
         onClose={() => setConfirmLogout(false)}
@@ -146,10 +221,22 @@ export function DrawerHost({ children }: { children: ReactNode }) {
   );
 }
 
-function DrawerMenu({ onNavigate, onClose, onLogout }: { onNavigate: (href: string) => void; onClose: () => void; onLogout: () => void }) {
+type DrawerMenuProps = {
+  onNavigate: (href: string) => void;
+  onClose: () => void;
+  onLogout: () => void;
+  onSwitchView: (to: 'guest' | 'organizer') => void;
+  onSwitchOrganization: () => void;
+};
+
+function DrawerMenu({ onNavigate, onClose, onLogout, onSwitchView, onSwitchOrganization }: DrawerMenuProps) {
   const insets = useSafeAreaInsets();
   const role = useAuthStore((s) => s.role);
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const hasOrganization = useHasOrganization();
+  const { organizations, active } = useOrganizationSwitcher();
   const items = menuItems(role);
+  const isOrganizer = role === 'organizer';
 
   return (
     <View style={[styles.menu, { paddingTop: insets.top + 10, paddingBottom: Math.max(insets.bottom - 23, 11) }]}>
@@ -179,6 +266,40 @@ function DrawerMenu({ onNavigate, onClose, onLogout }: { onNavigate: (href: stri
           </Pressable>
         ))}
       </View>
+
+      {isAuthenticated ? (
+        <View style={styles.switches}>
+          {/* Guest View ⇄ Organizer View (moved here from Settings so it is easy to find). */}
+          <Pressable
+            onPress={() => onSwitchView(isOrganizer ? 'guest' : 'organizer')}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.switchRow, pressed && styles.pressed]}>
+            <Icon name={isOrganizer ? 'person-outline' : 'briefcase-outline'} size={18} color={GLOW} />
+            <AppText style={styles.itemLabel}>
+              {isOrganizer ? 'Switch to Guest View' : hasOrganization ? 'Switch to Organizer View' : 'Become an Organizer'}
+            </AppText>
+          </Pressable>
+          {hasOrganization && organizations.length > 0 ? (
+            <Pressable
+              onPress={onSwitchOrganization}
+              accessibilityRole="button"
+              accessibilityLabel="Switch organization"
+              style={({ pressed }) => [styles.switchRow, pressed && styles.pressed]}>
+              <Icon name="swap-horizontal-outline" size={18} color={GLOW} />
+              <View style={styles.flex}>
+                <AppText style={styles.itemLabel} numberOfLines={1}>
+                  {organizations.length > 1 ? 'Switch Organization' : 'My Organization'}
+                </AppText>
+                {active ? (
+                  <AppText style={styles.switchSub} numberOfLines={1}>
+                    {active.name}
+                  </AppText>
+                ) : null}
+              </View>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
 
       <View style={styles.flex} />
 
@@ -229,6 +350,19 @@ const styles = StyleSheet.create({
   itemLabel: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 17, color: WHITE },
   pressed: { opacity: 0.7 },
   flex: { flex: 1 },
+  switches: { marginTop: 28, marginLeft: 6, marginRight: 40, gap: 10 },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 46,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 16,
+    backgroundColor: 'rgba(236,100,0,0.12)',
+    alignSelf: 'stretch',
+  },
+  switchSub: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 15, color: 'rgba(252,252,252,0.6)' },
   logout: {
     width: 163,
     height: 46,

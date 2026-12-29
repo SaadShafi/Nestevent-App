@@ -75,7 +75,7 @@ export function Button({
           {left ? <View style={styles.adornment}>{left}</View> : null}
           {title ? (
             <AppText
-              style={[typography.button, size === 'sm' && styles.smText, { color: fg }]}
+              style={[typography.button, styles.label, size === 'sm' && styles.smText, { color: fg }]}
               numberOfLines={1}>
               {title}
             </AppText>
@@ -111,8 +111,10 @@ const styles = StyleSheet.create({
   auto: { alignSelf: 'flex-start' },
   sm: { paddingHorizontal: 14 },
   smText: { fontSize: 13, lineHeight: 16 },
+  /** Centre the label in the pill on both axes (Android adds font padding above the glyphs otherwise). */
+  label: { textAlign: 'center', flexShrink: 1, includeFontPadding: false, textAlignVertical: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   adornment: { alignItems: 'center', justifyContent: 'center' },
-  pressed: { opacity: 0.85, transform: [{ scale: 0.99 }] },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.98 }] },
   disabled: { opacity: 0.5 },
 });

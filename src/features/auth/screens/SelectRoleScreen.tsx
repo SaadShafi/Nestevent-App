@@ -15,6 +15,9 @@ export function SelectRoleScreen() {
   const currentRole = useAuthStore((s) => s.role);
   const [role, setLocalRole] = useState<Role>(currentRole ?? 'guest');
 
+  // Select Role is the first screen after the splash: there is nothing to go back to, so no back button then
+  // (it used to show one that did nothing).
+  const canGoBack = router.canGoBack();
   const onBack = () => {
     if (router.canGoBack()) router.back();
   };
@@ -27,7 +30,7 @@ export function SelectRoleScreen() {
   return (
     <Screen edges={['top', 'bottom']} footer={<SlideToAction title="Get Started" onComplete={getStarted} />}>
       <View style={styles.header}>
-        <IconButton name="chevron-back" onPress={onBack} accessibilityLabel="Go back" />
+        {canGoBack ? <IconButton name="chevron-back" onPress={onBack} accessibilityLabel="Go back" /> : null}
       </View>
       <View style={styles.logo}>
         <NestLogo size={64} />

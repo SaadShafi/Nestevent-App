@@ -1,8 +1,9 @@
 import { Image } from 'expo-image';
-import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Keyboard, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { formatBytes } from '@/components/AttachmentPicker';
+import { EmojiPickerSheet } from '@/components/EmojiPicker';
 import { AppText, Icon } from '@/components/ui';
 import type { Attachment } from '@/data/types';
 import { haptic } from '@/lib/haptics';
@@ -29,6 +30,8 @@ const TYPING_IDLE_MS = 3000;
 /** Pill "Type a message ..." input with emoji + attach icons, a strip of staged attachments and an orange send button. */
 export function ChatInput({ onSend, onAttach, pending = [], onRemovePending, onAddMore, canAddMore = true, bottomInset = 0, onTypingChange, disabled }: Props) {
   const [text, setText] = useState('');
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const addEmoji = useCallback((emoji: string) => setText((t) => `${t}${emoji}`), []);
   const canSend = !disabled && (text.trim().length > 0 || pending.length > 0);
   const typing = useRef(false);
   const idle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -120,7 +123,14 @@ export function ChatInput({ onSend, onAttach, pending = [], onRemovePending, onA
             onSubmitEditing={send}
             submitBehavior="submit"
           />
-          <Pressable hitSlop={8} onPress={() => setText((t) => `${t}😊`)} accessibilityLabel="Add emoji">
+          <Pressable
+            hitSlop={8}
+            onPress={() => {
+              Keyboard.dismiss();
+              setEmojiOpen(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Add emoji">
             <Icon name="happy-outline" size={22} color={colors.text} />
           </Pressable>
           <Pressable hitSlop={8} onPress={onAttach} disabled={disabled} accessibilityLabel="Attach file">
@@ -136,6 +146,7 @@ export function ChatInput({ onSend, onAttach, pending = [], onRemovePending, onA
           <Icon name="paper-plane" size={22} color={colors.white} />
         </Pressable>
       </View>
+      <EmojiPickerSheet visible={emojiOpen} onClose={() => setEmojiOpen(false)} onPick={addEmoji} preview={text} />
     </View>
   );
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { errorMessage } from '@/api';
@@ -32,11 +32,12 @@ export function useCommentActions() {
   const canDelete = mine || postAuthor === 'me';
   const canReport = !!target && !mine;
 
-  const open = (c: Comment) => {
+  // Stable: comment rows are memoized on it.
+  const open = useCallback((c: Comment) => {
     haptic.selection();
     setTarget(c);
     setMenuOpen(true);
-  };
+  }, []);
 
   const startDelete = () => {
     setMenuOpen(false);

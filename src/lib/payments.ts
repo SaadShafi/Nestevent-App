@@ -21,6 +21,32 @@ export class PaymentError extends Error {
 /** Apple Pay needs a merchant id registered in the Apple developer account (and set in app.json); optional. */
 const MERCHANT_ID = (process.env.EXPO_PUBLIC_APPLE_MERCHANT_ID ?? '').trim();
 
+/**
+ * Optional build-time publishable key (`pk_live_…` for the live account). Only used when the server response
+ * carries none; it must belong to the same Stripe account as the backend's STRIPE_SECRET_KEY. Never hard-code
+ * a key here — the client provides the live keys through env / backend config.
+ */
+const ENV_PUBLISHABLE_KEY = (process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? '').trim();
+
+/**
+ * Publishable key for a PaymentIntent: the one returned with the order / deposit wins (it always matches the
+ * account that created the intent), then GET /payments/config (`fetchConfigKey`), then the env fallback.
+ */
+export async function resolvePublishableKey(fromServer: string | null | undefined, fetchConfigKey?: () => Promise<string | null>) {
+  if (fromServer?.trim()) return fromServer.trim();
+  const fromConfig = fetchConfigKey ? await fetchConfigKey().catch(() => null) : null;
+  return fromConfig?.trim() || ENV_PUBLISHABLE_KEY || null;
+}
+
+/**
+ * Resolves after the native PaymentSheet has finished its dismiss animation. Navigating (replace / dismiss) while
+ * iOS is still dismissing the sheet's view controller can leave an invisible presented controller on top of the
+ * app, which swallows every touch (frozen screen, side menu not responding).
+ */
+export function afterPaymentSheetDismissed() {
+  return new Promise<void>((resolve) => setTimeout(resolve, Platform.OS === 'ios' ? 450 : 150));
+}
+
 let initializedKey: string | null = null;
 
 type StripeModule = typeof import('@stripe/stripe-react-native');
@@ -65,6 +91,8 @@ export async function collectPayment(opts: {
   });
   if (init.error) throw new PaymentError(init.error.message, 'FAILED');
   const res = await Stripe.presentPaymentSheet();
+  // Let the sheet finish dismissing before the caller navigates or shows another modal.
+  await afterPaymentSheetDismissed();
   if (res.error) {
     if (res.error.code === 'Canceled') return 'cancelled';
     throw new PaymentError(res.error.message, 'FAILED');

@@ -1,6 +1,7 @@
-import { forwardRef, useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { forwardRef, useCallback, useImperativeHandle, useRef, useState } from 'react';
+import { Keyboard, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
+import { EmojiPickerSheet } from '@/components/EmojiPicker';
 import { AppText, Icon } from '@/components/ui';
 import type { Comment } from '@/data/types';
 import { haptic } from '@/lib/haptics';
@@ -11,7 +12,8 @@ import { useUser } from '../api';
 type Props = {
   replyTo: Comment | null;
   onCancelReply: () => void;
-  onSend: (text: string) => void;
+  /** Return the send promise: the box is cleared right away and the text comes back if sending fails. */
+  onSend: (text: string) => Promise<unknown>;
   bottomInset?: number;
 };
 
@@ -21,14 +23,27 @@ export const CommentComposer = forwardRef<TextInput, Props>(function CommentComp
   ref,
 ) {
   const [text, setText] = useState('');
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const inputRef = useRef<TextInput>(null);
+  useImperativeHandle(ref, () => inputRef.current as TextInput, []);
   const canSend = text.trim().length > 0;
 
   const send = () => {
     if (!canSend) return;
+    const body = text.trim();
     haptic.light();
-    onSend(text.trim());
+    // Reset the controlled value and the native field (Android keyboards can otherwise re-insert the composing word).
     setText('');
+    inputRef.current?.clear();
+    // Failed: give the text back so it isn't lost (unless the user already started typing something else).
+    onSend(body).catch(() => setText((t) => (t ? t : body)));
   };
+
+  const openEmoji = () => {
+    Keyboard.dismiss();
+    setEmojiOpen(true);
+  };
+  const addEmoji = useCallback((emoji: string) => setText((t) => `${t}${emoji}`), []);
 
   return (
     <View style={[styles.wrap, { paddingBottom: Math.max(bottomInset, 12) }]}>
@@ -45,7 +60,7 @@ export const CommentComposer = forwardRef<TextInput, Props>(function CommentComp
       <View style={styles.row}>
         <View style={styles.field}>
           <TextInput
-            ref={ref}
+            ref={inputRef}
             value={text}
             onChangeText={setText}
             placeholder="Type a message ..."
@@ -54,9 +69,9 @@ export const CommentComposer = forwardRef<TextInput, Props>(function CommentComp
             style={styles.input}
             returnKeyType="send"
             onSubmitEditing={send}
-            blurOnSubmit={false}
+            submitBehavior="submit"
           />
-          <Pressable hitSlop={8} onPress={() => setText((t) => `${t}😊`)} accessibilityLabel="Add emoji">
+          <Pressable hitSlop={8} onPress={openEmoji} accessibilityRole="button" accessibilityLabel="Add emoji">
             <Icon name="happy-outline" size={22} color={colors.text} />
           </Pressable>
         </View>
@@ -69,6 +84,7 @@ export const CommentComposer = forwardRef<TextInput, Props>(function CommentComp
           <Icon name="paper-plane" size={22} color={colors.white} />
         </Pressable>
       </View>
+      <EmojiPickerSheet visible={emojiOpen} onClose={() => setEmojiOpen(false)} onPick={addEmoji} preview={text} />
     </View>
   );
 });

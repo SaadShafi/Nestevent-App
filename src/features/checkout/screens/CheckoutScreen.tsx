@@ -1,17 +1,19 @@
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { Fragment, useCallback, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, BackHandler, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { API_ENABLED, CLIENT_VALIDATION, errorMessage, eventAccessFor, hydrateMyTickets, isApiError, mediaApi, newIdempotencyKey, ordersApi, toDollars, trackingRefFor, type OrderAnswerInput } from '@/api';
+import { publishableKey as configPublishableKey } from '@/api/ext/organizerBusiness';
 import { EventRow } from '@/components/EventCard';
 import { AppText, BottomSheet, Button, Card, EmptyState, Header, Icon, IconButton, Screen, useToast } from '@/components/ui';
+import { tabPath } from '@/features/home/utils';
 import { useEvent } from '@/hooks/useEvent';
 import { formatCurrency, maskCard } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
-import { collectPayment, PaymentError } from '@/lib/payments';
+import { collectPayment, PaymentError, resolvePublishableKey } from '@/lib/payments';
 import type { Attachment } from '@/data/types';
-import { CARD_PAYMENT_METHODS, PAYMENT_METHODS, orderTotals, round2, useAuthStore, useCartStore, useTicketsStore, type CheckoutAnswers } from '@/store';
+import { BANK_TRANSFER_OPTION, CARD_PAYMENT_METHODS, DEFAULT_PAYMENT_METHOD_ID, PAYMENT_METHODS, orderTotals, round2, useAuthStore, useCartStore, useTicketsStore, type CheckoutAnswers } from '@/store';
 import { colors, fonts, layout, radius } from '@/theme';
 
 import { AddressCard } from '../components/AddressCard';
@@ -72,6 +74,29 @@ function CheckoutBody() {
   const orderKey = useRef<string | null>(null);
   /** Set when Place Order sent the guest to the Terms screen; the order completes once they accept. */
   const pendingTerms = useRef(false);
+  /** False once this screen unmounted: a late payment result must not navigate from a screen that is gone. */
+  const mounted = useRef(true);
+  /** Set once the order succeeded: no second Place Order while we leave. */
+  const done = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  // Card is the primary method: an unknown / stale persisted choice falls back to it (card is first in the list).
+  useEffect(() => {
+    if (!METHODS.some((m) => m.id === paymentMethodId)) setPaymentMethod(DEFAULT_PAYMENT_METHOD_ID);
+  }, [paymentMethodId, setPaymentMethod]);
+
+  // While the order is being placed / paid, Android back must not close Checkout under the payment sheet.
+  useEffect(() => {
+    if (!placing) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
+    return () => sub.remove();
+  }, [placing]);
 
   const address = addresses.find((a) => a.id === selectedAddressId) ?? addresses.find((a) => a.isDefault) ?? addresses[0];
   const method = METHODS.find((m) => m.id === paymentMethodId) ?? METHODS[0]!;
@@ -79,6 +104,7 @@ function CheckoutBody() {
   const totals = useMemo(() => orderTotals(event, lines, promoDiscount), [event, lines, promoDiscount]);
   const questions = event?.checkout?.questions ?? [];
   const terms = event?.checkout?.termsOfService?.trim() ?? '';
+  // API mode: `quote` is only ever the quote for the CURRENT lines + promo (see useServerQuote) — never stale.
   const perPerson = API_ENABLED
     ? quote && quote.quantity > 0
       ? toDollars(quote.total) / quote.quantity
@@ -88,14 +114,16 @@ function CheckoutBody() {
       : 0;
   const agreed = !!event && termsAcceptedFor === event.id;
 
-
-  // Back from Terms of Service: finish the order the guest started, if they accepted.
+  // Back from Terms of Service: finish the order the guest started, if they accepted. Wait for the Terms modal
+  // to finish dismissing first — presenting the payment sheet during that animation fails / freezes on iOS.
   const placeRef = useRef<(accepted: boolean) => void>(() => {});
   useFocusEffect(
     useCallback(() => {
       if (!pendingTerms.current) return;
       pendingTerms.current = false;
-      if (agreed) placeRef.current(true);
+      if (!agreed) return;
+      const t = setTimeout(() => placeRef.current(true), 450);
+      return () => clearTimeout(t);
     }, [agreed]),
   );
 
@@ -138,7 +166,7 @@ function CheckoutBody() {
         haptic.error();
         return;
       }
-      setQuote(q);
+      setQuote(q, code);
       useCartStore.setState({ promoCode: code, promoDiscount: 0 });
       setPromoError(null);
       haptic.success();
@@ -149,7 +177,19 @@ function CheckoutBody() {
     }
   };
 
+  /**
+   * Order finished: Checkout is replaced by the success screen. Not when this screen is already gone (e.g. closed
+   * while the webhook was being awaited) — a late replace from an unmounted screen is what opened unexpected screens.
+   */
+  const finish = () => {
+    done.current = true;
+    clearCart();
+    haptic.success();
+    if (mounted.current) router.replace(`/event/${event.id}/checkout-success`);
+  };
+
   const onRemove = () => {
+    if (placing) return;
     haptic.light();
     clearCart();
     if (router.canGoBack()) router.back();
@@ -157,11 +197,11 @@ function CheckoutBody() {
   };
 
   const onPlaceOrder = (accepted = agreed) => {
-    if (totals.quantity === 0 || placing) return;
+    if (totals.quantity === 0 || placing || done.current) return;
     if (CLIENT_VALIDATION && Object.keys(validateAnswers(questions, answers)).length) {
       haptic.error();
       toast('Answer the required questions first', 'error');
-      router.push(`/event/${event.id}/additional-info`);
+      router.push({ pathname: '/event/[id]/additional-info', params: { id: event.id, from: 'checkout' } });
       return;
     }
     if (terms && !accepted) {
@@ -187,9 +227,7 @@ function CheckoutBody() {
       answers,
       termsAccepted: terms ? true : undefined,
     });
-    clearCart();
-    haptic.success();
-    router.replace(`/event/${event.id}/checkout-success`);
+    finish();
   };
 
   const placeOrderRemote = async () => {
@@ -212,7 +250,9 @@ function CheckoutBody() {
         eventAccessFor(event.id),
       );
       if (r.requiresPayment) {
-        if (!r.clientSecret || !r.publishableKey) {
+        // Key from the order (same Stripe account as the intent), else GET /payments/config, else the env fallback.
+        const key = await resolvePublishableKey(r.publishableKey, configPublishableKey);
+        if (!r.clientSecret || !key) {
           await ordersApi.cancel(r.order.id).catch(() => undefined);
           orderKey.current = null;
           toast('Card payments are not available right now. Please try again later.', 'error');
@@ -222,7 +262,7 @@ function CheckoutBody() {
         try {
           outcome = await collectPayment({
             clientSecret: r.clientSecret,
-            publishableKey: r.publishableKey,
+            publishableKey: key,
             email: user.email || undefined,
             name: user.displayName,
             customer: r.customer,
@@ -241,14 +281,19 @@ function CheckoutBody() {
         }
       }
       // The Stripe webhook decides the final state: paid, or expired/cancelled/refunded (late payment, event cancelled).
-      const final = r.order.status === 'paid' ? r.order : await ordersApi.waitUntilPaid(r.order.id);
+      const final = r.order.status === 'paid' ? r.order : await ordersApi.waitUntilPaid(r.order.id, { isCancelled: () => !mounted.current });
       orderKey.current = null;
       if (final.status === 'pending') {
         // Charged but the webhook has not landed yet: tickets appear in Tickets as soon as it does.
+        done.current = true;
         clearCart();
         await hydrateMyTickets().catch(() => undefined);
+        if (!mounted.current) return;
         toast('Payment received. Your tickets will appear in Tickets in a moment.', 'info');
-        router.replace('/(guest)/(tabs)/tickets');
+        // One action that pops the checkout modals back to the tabs and opens Tickets for the CURRENT role. The old
+        // `replace('/(guest)/(tabs)/tickets')` stacked a second tab navigator over the modals (and sent organizers
+        // to the guest tabs).
+        router.dismissTo(tabPath('tickets') as never);
         return;
       }
       if (final.status !== 'paid') {
@@ -262,9 +307,7 @@ function CheckoutBody() {
         return;
       }
       await hydrateMyTickets().catch(() => undefined);
-      clearCart();
-      haptic.success();
-      router.replace(`/event/${event.id}/checkout-success`);
+      finish();
     } catch (e) {
       haptic.error();
       // A business error means the order was rejected — the next tap is a new attempt.
@@ -273,12 +316,12 @@ function CheckoutBody() {
       if (isApiError(e) && ['ANSWERS_REQUIRED', 'INVALID_ANSWER', 'ANSWER_TOO_LONG'].includes(e.code)) {
         const missing = (e.details as { questions?: string[] } | undefined)?.questions;
         toast(missing?.length ? `${e.message}: ${missing.join(', ')}` : e.message, 'error');
-        router.push(`/event/${event.id}/additional-info`);
+        if (mounted.current) router.push({ pathname: '/event/[id]/additional-info', params: { id: event.id, from: 'checkout' } });
         return;
       }
       toast(e instanceof PaymentError ? e.message : errorMessage(e, 'Could not place your order'), 'error');
     } finally {
-      setPlacing(false);
+      if (mounted.current) setPlacing(false);
     }
   };
 
@@ -297,16 +340,28 @@ function CheckoutBody() {
   const shown = quote
     ? { subtotal: toDollars(quote.subtotal), discount: toDollars(quote.discount), total: toDollars(quote.total) }
     : { subtotal: totals.subtotal, discount: totals.discountAmt, total: totals.total };
-  const priced = !API_ENABLED || (!!quote && !server.loading);
-  const unitPrice = (ttId: string, fallback: number) => {
+  const priced = !API_ENABLED || !!quote;
+  /** API mode: the quote's face-value unit price; `null` (placeholder) until it's in — never the all-in list price. */
+  const unitPrice = (ttId: string, fallback: number): number | null => {
+    if (!API_ENABLED) return fallback;
     const ql = quote?.lines.find((l) => l.ticketTypeId === ttId);
-    return ql ? toDollars(ql.unitPrice) : fallback;
+    return ql ? toDollars(ql.unitPrice) : null;
   };
 
   return (
     <Screen padded={false} edges={['top']} keyboard>
       <View style={styles.headerWrap}>
-        <Header title="Checkout" left="close" />
+        {/* No swipe-to-dismiss / close while paying: the payment result must come back to a mounted Checkout. */}
+        <Stack.Screen options={{ gestureEnabled: !placing }} />
+        <Header
+          title="Checkout"
+          left="close"
+          onBack={() => {
+            if (placing || done.current) return;
+            if (router.canGoBack()) router.back();
+            else router.replace(`/event/${event.id}`);
+          }}
+        />
         <CheckoutSteps current={3} />
       </View>
       <ScrollView
@@ -341,7 +396,7 @@ function CheckoutBody() {
             Order Details
           </AppText>
           <EventRow
-            event={{ ...event, priceFrom: totals.subtotal }}
+            event={{ ...event, priceFrom: API_ENABLED ? (quote ? toDollars(quote.subtotal) : event.priceFrom) : totals.subtotal }}
             right={<IconButton name="trash-outline" size={36} iconSize={18} color={colors.danger} backgroundColor="transparent" onPress={onRemove} accessibilityLabel="Remove from cart" />}
           />
 
@@ -354,6 +409,7 @@ function CheckoutBody() {
           {lines.map((l) => {
             const tt = event.ticketTypes.find((t) => t.id === l.ticketTypeId);
             if (!tt) return null;
+            const price = unitPrice(tt.id, tt.price);
             return (
               <View key={l.ticketTypeId} style={styles.orderLine}>
                 <View style={styles.flex}>
@@ -362,13 +418,13 @@ function CheckoutBody() {
                     Qty: {l.qty}
                   </AppText>
                 </View>
-                <AppText variant="bodyMedium">{money(unitPrice(tt.id, tt.price))}</AppText>
+                {price == null ? <ActivityIndicator size="small" color={colors.primary} /> : <AppText variant="bodyMedium">{money(price)}</AppText>}
               </View>
             );
           })}
           <View style={styles.rule} />
-          {API_ENABLED && !priced ? (
-            server.error && !server.loading ? (
+          {!priced ? (
+            server.error ? (
               <Pressable onPress={server.retry} style={styles.quoteState} accessibilityRole="button">
                 <AppText variant="caption" color={colors.danger}>
                   {server.error} · Tap to retry
@@ -382,29 +438,33 @@ function CheckoutBody() {
                 </AppText>
               </View>
             )
-          ) : null}
-          <BreakdownRow label="Subtotal" value={money(shown.subtotal)} />
-          {promoCode && shown.discount ? <BreakdownRow label={`Promo ${promoCode}`} value={`-${money(shown.discount)}`} color={colors.success} /> : null}
-          {feeLines.length ? (
+          ) : (
+            // Only real (server-quoted in API mode) amounts are rendered — no provisional local numbers.
             <>
-              <Pressable onPress={() => setFeesInfo(true)} style={styles.feesHead} hitSlop={6} accessibilityRole="button" accessibilityLabel="What are these fees?">
-                <AppText variant="h2">Fees</AppText>
-                <Icon name="information-circle-outline" size={20} color={colors.text} />
-              </Pressable>
-              {feeLines.map((f) => (
-                <Fragment key={f.key}>
-                  <BreakdownRow label={f.label} value={money(f.amount)} />
-                </Fragment>
-              ))}
+              <BreakdownRow label="Subtotal" value={money(shown.subtotal)} />
+              {promoCode && shown.discount ? <BreakdownRow label={`Promo ${promoCode}`} value={`-${money(shown.discount)}`} color={colors.success} /> : null}
+              {feeLines.length ? (
+                <>
+                  <Pressable onPress={() => setFeesInfo(true)} style={styles.feesHead} hitSlop={6} accessibilityRole="button" accessibilityLabel="What are these fees?">
+                    <AppText variant="h2">Fees</AppText>
+                    <Icon name="information-circle-outline" size={20} color={colors.text} />
+                  </Pressable>
+                  {feeLines.map((f) => (
+                    <Fragment key={f.key}>
+                      <BreakdownRow label={f.label} value={money(f.amount)} />
+                    </Fragment>
+                  ))}
+                </>
+              ) : null}
+              <View style={styles.rule} />
+              <View style={styles.totalRow}>
+                <AppText variant="h3" style={styles.flex}>
+                  Total
+                </AppText>
+                <AppText variant="h1">{money(shown.total)}</AppText>
+              </View>
             </>
-          ) : null}
-          <View style={styles.rule} />
-          <View style={styles.totalRow}>
-            <AppText variant="h3" style={styles.flex}>
-              Total
-            </AppText>
-            <AppText variant="h1">{money(shown.total)}</AppText>
-          </View>
+          )}
 
           <View style={[styles.promo, promoError ? styles.promoError : null]}>
             <TextInput
@@ -430,9 +490,9 @@ function CheckoutBody() {
           ) : null}
 
           <AppText variant="title" style={styles.paymentLabel}>
-            Order Summary
+            Payment Method
           </AppText>
-          <Card onPress={() => setSheet(true)} style={styles.payment} padding={14}>
+          <Card onPress={() => !placing && setSheet(true)} style={styles.payment} padding={14}>
             <View style={styles.brand}>
               <PaymentBrand brand={method.brand} />
             </View>
@@ -453,7 +513,11 @@ function CheckoutBody() {
             Price
           </AppText>
           <View style={styles.priceRow}>
-            <AppText variant="h1">{formatCurrency(perPerson, { decimals: 2 }).replace('$', '$ ')}</AppText>
+            {priced ? (
+              <AppText variant="h1">{formatCurrency(perPerson, { decimals: 2 }).replace('$', '$ ')}</AppText>
+            ) : (
+              <ActivityIndicator color={colors.primary} style={styles.priceLoading} />
+            )}
             <AppText variant="caption" secondary>
               /Person
             </AppText>
@@ -502,6 +566,20 @@ function CheckoutBody() {
             </Pressable>
           );
         })}
+        {/* Secondary option: bank transfer via the planned third-party payment service — not live yet, so not selectable. */}
+        <View style={[styles.methodRow, styles.methodDisabled]} accessibilityState={{ disabled: true }} accessibilityHint={BANK_TRANSFER_OPTION.note}>
+          <View style={styles.brand}>
+            <Icon name="business-outline" size={22} color={colors.textSecondary} />
+          </View>
+          <View style={styles.flex}>
+            <AppText variant="title" color={colors.textSecondary}>
+              {BANK_TRANSFER_OPTION.label} · Coming soon
+            </AppText>
+            <AppText variant="caption" muted>
+              {BANK_TRANSFER_OPTION.note}
+            </AppText>
+          </View>
+        </View>
       </BottomSheet>
     </Screen>
   );
@@ -590,7 +668,7 @@ const styles = StyleSheet.create({
   promoError: { borderWidth: 1, borderColor: colors.danger },
   promoErrorText: { marginTop: 6, marginLeft: 6 },
   promoInput: { flex: 1, color: colors.text, fontFamily: fonts.regular, fontSize: 14, height: '100%' },
-  promoBtn: { height: 42, paddingHorizontal: 22 },
+  promoBtn: { height: 42, paddingHorizontal: 22, alignSelf: 'center' },
   paymentLabel: { marginTop: 20, marginBottom: 10 },
   payment: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.bg },
   brand: { width: 40, alignItems: 'center', justifyContent: 'center' },
@@ -622,4 +700,6 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
   },
   methodActive: { borderColor: colors.primary },
+  methodDisabled: { opacity: 0.6 },
+  priceLoading: { marginVertical: 6, marginRight: 4 },
 });

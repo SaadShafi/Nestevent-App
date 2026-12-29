@@ -1,6 +1,7 @@
 import { type ReactNode } from 'react';
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
+import { haptic } from '@/lib/haptics';
 import { colors, radius } from '@/theme';
 
 type Props = {
@@ -19,7 +20,12 @@ export function Card({ children, style, onPress, selected, padding = 16 }: Props
   );
   if (!onPress) return content;
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => pressed && styles.pressed}>
+    <Pressable
+      onPress={() => {
+        haptic.light();
+        onPress();
+      }}
+      style={({ pressed }) => pressed && styles.pressed}>
       {content}
     </Pressable>
   );
@@ -28,5 +34,5 @@ export function Card({ children, style, onPress, selected, padding = 16 }: Props
 const styles = StyleSheet.create({
   card: { backgroundColor: colors.surface, borderRadius: radius.xl, borderWidth: 1.5, borderColor: 'transparent' },
   selected: { borderColor: colors.primary },
-  pressed: { opacity: 0.9 },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.99 }] },
 });

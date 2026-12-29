@@ -208,7 +208,6 @@ export function TicketTypesScreen({ eventId }: { eventId?: string } = {}) {
                 iconSize={15}
                 backgroundColor={colors.surfaceHigh}
                 onPress={() => {
-                  haptic.light();
                   const copy = duplicateTicketType(t);
                   const nextTypes = [...ticketTypes];
                   nextTypes.splice(i + 1, 0, copy);

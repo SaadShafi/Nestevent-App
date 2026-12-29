@@ -31,7 +31,6 @@ export function LegalDocument({ headerTitle, title, sections: given, status = 'm
   };
 
   const decline = () => {
-    haptic.selection();
     if (onDecline) return void onDecline();
     goBack();
   };

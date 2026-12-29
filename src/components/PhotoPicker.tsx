@@ -27,6 +27,9 @@ export async function pickMedia(opts: PickOptions = {}): Promise<PickedMedia[]> 
     allowsMultipleSelection: !!opts.multiple,
     quality: 0.85,
     selectionLimit: opts.multiple ? 10 : 1,
+    // iOS keeps HEIC/TIFF originals as-is (the picker returns `.heic` files). The API only accepts JPEG/PNG/WebP
+    // for covers, logos and event photos, so ask Photos for the compatible (JPEG) representation instead.
+    ...(opts.videos ? null : { preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible }),
   });
   return res.canceled ? [] : toMedia(res.assets);
 }

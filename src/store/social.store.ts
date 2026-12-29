@@ -237,14 +237,16 @@ export const useSocialStore = create<SocialState>()(
           if (!target) return;
           if (API_ENABLED) await postsApi.deleteComment(commentId);
           const parent = get().comments.find((c) => c.replies?.some((r) => r.id === commentId));
-          // A deleted top-level comment takes its loaded replies off the post count too (the server hides them with it).
-          const removed = parent ? 1 : 1 + (target.replies?.length ?? 0);
+          // A deleted top-level comment takes its replies with it (the server deletes them too), so they come off the
+          // post count as well — API: all of them, including replies not loaded yet (server reply count).
+          const loadedReplies = target.replies?.length ?? 0;
+          const removed = parent ? 1 : 1 + (API_ENABLED ? Math.max(get().replyCounts[commentId] ?? 0, loadedReplies) : loadedReplies);
           set((s) => ({
             comments: parent
               ? s.comments.map((c) => (c.id === parent.id ? { ...c, replies: (c.replies ?? []).filter((r) => r.id !== commentId) } : c))
               : s.comments.filter((c) => c.id !== commentId),
             replyCounts: parent ? { ...s.replyCounts, [parent.id]: Math.max(0, (s.replyCounts[parent.id] ?? 1) - 1) } : s.replyCounts,
-            posts: s.posts.map((p) => (p.id === target.postId ? { ...p, comments: Math.max(0, p.comments - (API_ENABLED ? 1 : removed)) } : p)),
+            posts: s.posts.map((p) => (p.id === target.postId ? { ...p, comments: Math.max(0, p.comments - removed) } : p)),
           }));
         },
 

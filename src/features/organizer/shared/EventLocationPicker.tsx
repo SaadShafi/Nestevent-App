@@ -3,6 +3,7 @@ import { forwardRef, useState } from 'react';
 import { ActivityIndicator, Pressable, type TextInput } from 'react-native';
 
 import { Icon, Input, type InputProps, useToast } from '@/components/ui';
+import { findCountry } from '@/lib/countries';
 import { haptic } from '@/lib/haptics';
 import { reverseGeocode, type Coords } from '@/lib/location';
 import { colors } from '@/theme';
@@ -12,6 +13,9 @@ export type LocatedAddress = {
   /** Full street address ("12 Main St, Indio, California, 92201, United States"). */
   label: string;
   city?: string;
+  /** State / province / region. */
+  state?: string;
+  /** Country name as the API stores it (matched from the ISO code when possible). */
   country?: string;
   zipcode?: string;
 };
@@ -47,6 +51,7 @@ export const EventLocationPicker = forwardRef<TextInput, Props>(function EventLo
       const coords: Coords = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
 
       let city: string | undefined;
+      let state: string | undefined;
       let country: string | undefined;
       let zipcode: string | undefined;
       let label: string | null = null;
@@ -54,7 +59,8 @@ export const EventLocationPicker = forwardRef<TextInput, Props>(function EventLo
         const [addr] = await Location.reverseGeocodeAsync(coords);
         if (addr) {
           city = addr.city ?? addr.subregion ?? undefined;
-          country = addr.country ?? undefined;
+          state = addr.region ?? undefined;
+          country = findCountry(addr.isoCountryCode)?.name ?? addr.country ?? undefined;
           zipcode = addr.postalCode ?? undefined;
           label = [addr.streetNumber, addr.street, addr.city, addr.region, addr.postalCode, addr.country].filter(Boolean).join(', ');
         }
@@ -64,7 +70,7 @@ export const EventLocationPicker = forwardRef<TextInput, Props>(function EventLo
       if (!label) label = `${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`;
 
       onChangeText?.(label);
-      onLocated?.({ coords, label, city, country, zipcode });
+      onLocated?.({ coords, label, city, state, country, zipcode });
       haptic.success();
     } catch {
       haptic.error();

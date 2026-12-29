@@ -38,10 +38,26 @@ export function ingestPosts(dtos: PostDto[]) {
   return posts;
 }
 
-export function ingestComments(dtos: CommentDto[], parentId?: string) {
+/**
+ * Deleted comments must vanish, not show up as a "[deleted]" / "Deleted" tombstone (older servers returned them).
+ */
+const TOMBSTONE_TEXT = new Set(['[deleted]', 'deleted', '[removed]']);
+/** A tombstone's text (also used to hide ones persisted in the local cache by an older build). */
+export function isTombstoneText(text: string | undefined) {
+  return TOMBSTONE_TEXT.has((text ?? '').trim().toLowerCase());
+}
+export function isDeletedComment(c: CommentDto) {
+  const x = c as CommentDto & { deleted?: boolean; deletedAt?: string | null; isDeleted?: boolean };
+  return !!(x.deleted || x.isDeleted || x.deletedAt) || isTombstoneText(c.text);
+}
+
+/** Upsert comments (tombstones dropped); returns the ids that were kept. */
+export function ingestComments(all: CommentDto[], parentId?: string) {
+  const dtos = all.filter((d) => !isDeletedComment(d));
   const st = useSocialStore.getState();
   upsertAuthors(dtos.map((d) => d.author));
   st.upsertComments(dtos.map(mapComment), parentId, Object.fromEntries(dtos.map((d) => [d.id, d.replies ?? 0])));
+  return dtos.map((d) => d.id);
 }
 
 /** Authors carry only name / avatar / verified: add unknown users, refresh just those fields on known ones. */
@@ -250,8 +266,7 @@ export function useComments(postId: string, sort: CommentSort) {
   const loader = usePagedLoader<string>(
     async (page) => {
       const r = await postsApi.comments(postId, { sort, page: (page as number) ?? 1, limit: PAGE });
-      ingestComments(r.data);
-      return { items: r.data.map((c) => c.id), next: nextPage(r.pagination) };
+      return { items: ingestComments(r.data), next: nextPage(r.pagination) };
     },
     [postId, sort],
   );

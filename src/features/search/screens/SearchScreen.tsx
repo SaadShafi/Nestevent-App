@@ -318,7 +318,6 @@ export function SearchScreen() {
   };
 
   const clearFilters = () => {
-    haptic.selection();
     resetFilters();
     setApplyFilters(false);
     setChip('Events');

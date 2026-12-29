@@ -19,7 +19,6 @@ import { syncTrackingLinks } from '@/api/ext/organizerBusiness';
 import type { TrackingLink } from '@/data/types';
 import { useMyEvents } from '@/features/organizer/hooks';
 import { formatCurrency } from '@/lib/format';
-import { haptic } from '@/lib/haptics';
 import { useEventsStore, useOrganizerStore } from '@/store';
 import { colors, radius } from '@/theme';
 
@@ -118,7 +117,7 @@ function EventTrackingLinks({ eventId }: { eventId: string }) {
       <View style={styles.headerRow}>
         <IconButton
           name="chevron-back"
-          onPress={() => router.back()}
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
           accessibilityLabel="Go back"
           backgroundColor={colors.surface}
         />
@@ -231,7 +230,6 @@ function EventTrackingLinks({ eventId }: { eventId: string }) {
             title={s.label}
             right={s.key === sort ? <Icon name="checkmark" size={18} color={colors.primary} /> : undefined}
             onPress={() => {
-              haptic.selection();
               setSort(s.key);
               setSheet(null);
             }}
@@ -246,7 +244,6 @@ function EventTrackingLinks({ eventId }: { eventId: string }) {
             title={r.label}
             right={r.key === range ? <Icon name="checkmark" size={18} color={colors.primary} /> : undefined}
             onPress={() => {
-              haptic.selection();
               setRange(r.key);
               setSheet(null);
             }}

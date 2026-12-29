@@ -6,7 +6,7 @@ import { LocationPicker } from '@/components/LocationPicker';
 import { ProfilePhotoPicker } from '@/components/PhotoPicker';
 import { SocialLinksEditor, type Socials } from '@/components/SocialLinksEditor';
 import { API_ENABLED, CLIENT_VALIDATION, serverFieldErrors } from '@/api';
-import { AppText, Button, Header, Input, Screen, useToast } from '@/components/ui';
+import { AppText, Button, CountrySelect, Header, Input, Screen, StateSelect, stateAfterCountryChange, useToast } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
 import { required } from '@/lib/validation';
 import { saveProfileRemote, useAuthStore } from '@/store';
@@ -22,6 +22,7 @@ export function ProfileSetupScreen() {
   const [bio, setBio] = useState('');
   const [socials, setSocials] = useState<Socials>({});
   const [country, setCountry] = useState('');
+  const [region, setRegion] = useState('');
   const [city, setCity] = useState('');
   const [location, setLocationText] = useState('');
   const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -43,6 +44,7 @@ export function ProfileSetupScreen() {
       bio: bio.trim(),
       socials,
       country: country.trim() || undefined,
+      state: region.trim() || undefined,
       city: city.trim() || undefined,
       location: location.trim(),
       zipcode: zipcode.trim() || undefined,
@@ -114,16 +116,12 @@ export function ProfileSetupScreen() {
       <SocialLinksEditor value={socials} onChange={setSocials} />
 
       <View style={styles.row}>
-        <Input
-          label="Country"
-          placeholder="Country"
+        <CountrySelect
           value={country}
-          onChangeText={setCountry}
-          autoComplete="country"
-          textContentType="countryName"
-          autoCapitalize="words"
-          returnKeyType="next"
-          onSubmitEditing={() => cityRef.current?.focus()}
+          onChange={(c) => {
+            setRegion((r) => stateAfterCountryChange(country, c, r));
+            setCountry(c);
+          }}
           containerStyle={styles.half}
         />
         <Input
@@ -138,6 +136,8 @@ export function ProfileSetupScreen() {
           containerStyle={styles.half}
         />
       </View>
+
+      <StateSelect country={country} value={region} onChange={setRegion} />
 
       <LocationPicker
         label="Location"

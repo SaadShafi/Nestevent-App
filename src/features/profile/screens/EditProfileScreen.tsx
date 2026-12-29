@@ -8,7 +8,7 @@ import { isRemoteUri, uploadAvatarFromUri, uploadCoverMedia } from '@/api/ext/so
 import { LocationPicker } from '@/components/LocationPicker';
 import { pickImages, ProfilePhotoPicker } from '@/components/PhotoPicker';
 import { SocialLinksEditor, type Socials } from '@/components/SocialLinksEditor';
-import { AppText, Button, COUNTRY_CODES, Header, Icon, Input, PhoneInput, Screen, useToast } from '@/components/ui';
+import { AppText, Button, COUNTRY_CODES, CountrySelect, Header, Icon, Input, PhoneInput, Screen, StateSelect, stateAfterCountryChange, useToast } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
 import { isEmail, isPhone, isZip, required } from '@/lib/validation';
 import { useAuthStore } from '@/store';
@@ -42,6 +42,7 @@ export function EditProfileScreen() {
   const [bio, setBio] = useState(user.bio);
   const [socials, setSocials] = useState<Socials>(user.socials);
   const [country, setCountry] = useState(user.country ?? '');
+  const [region, setRegion] = useState(user.state ?? '');
   const [city, setCity] = useState(user.city ?? '');
   const [location, setLocation] = useState(user.location);
   const [zipcode, setZipcode] = useState(user.zipcode ?? '');
@@ -69,7 +70,7 @@ export function EditProfileScreen() {
         ...(name !== user.displayName ? { displayName: name } : {}),
         bio: bio.trim(),
         socials,
-        location: { address: location.trim(), city: city.trim() || undefined, country: country.trim() || undefined, zipcode: zipcode.trim() || undefined },
+        location: { address: location.trim(), city: city.trim() || undefined, state: region.trim() || undefined, country: country.trim() || undefined, zipcode: zipcode.trim() || undefined },
         ...(!avatar && user.avatar ? { avatar: '' as const } : {}),
         // `null` clears the cover server-side (the DTO's @IsOptional lets it through; the service $sets it).
         ...(coverChanged ? { cover: coverUrl ?? (null as unknown as string) } : {}),
@@ -143,6 +144,7 @@ export function EditProfileScreen() {
       bio: bio.trim(),
       socials,
       country: country.trim() || undefined,
+      state: region.trim() || undefined,
       city: city.trim() || undefined,
       location: location.trim(),
       zipcode: zipcode.trim() || undefined,
@@ -247,9 +249,18 @@ export function EditProfileScreen() {
       <SocialLinksEditor value={socials} onChange={setSocials} />
 
       <View style={styles.row}>
-        <Input label="Country" placeholder="Country" value={country} onChangeText={setCountry} autoCapitalize="words" containerStyle={styles.half} />
+        <CountrySelect
+          value={country}
+          onChange={(c) => {
+            setRegion((r) => stateAfterCountryChange(country, c, r));
+            setCountry(c);
+          }}
+          containerStyle={styles.half}
+        />
         <Input label="City" placeholder="City" value={city} onChangeText={setCity} autoCapitalize="words" containerStyle={styles.half} />
       </View>
+
+      <StateSelect country={country} value={region} onChange={setRegion} />
 
       <LocationPicker label="Location" value={location} onChangeText={setLocation} />
 

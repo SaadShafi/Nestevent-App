@@ -23,6 +23,8 @@ export type EventDraft = {
   location: string;
   coords: { latitude: number; longitude: number } | null;
   country: string;
+  /** State / province (optional; older persisted drafts have none). */
+  state?: string;
   city: string;
   zipcode: string;
   flyer: string | null;
@@ -56,6 +58,7 @@ export const emptyDraft = (): EventDraft => ({
   location: '',
   coords: null,
   country: '',
+  state: '',
   city: '',
   zipcode: '',
   flyer: null,
@@ -170,9 +173,11 @@ export const useOrganizerStore = create<OrganizerState>()(
             location: e.address,
             coords: e.coords,
             country: e.country,
+            state: e.state ?? '',
             city: e.city,
             zipcode: e.zipcode ?? '',
-            flyer: e.cover,
+            // The real flyer when the server has one (the cover may be a photo); otherwise the cover, as before.
+            flyer: e.flyer || e.cover,
             flyerMode: 'upload',
             visibility: e.visibility,
             password: e.password ?? '',

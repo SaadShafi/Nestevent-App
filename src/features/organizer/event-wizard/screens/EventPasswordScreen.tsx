@@ -9,7 +9,7 @@ import { useOrganizerStore } from '@/store';
 import { colors } from '@/theme';
 
 const RULES = [
-  'At least 12 characters long but 14 or more is better.',
+  'At least 8 characters long but 12 or more is better.',
   'A combination of uppercase letters, lowercase letters, numbers, and symbols.',
 ];
 

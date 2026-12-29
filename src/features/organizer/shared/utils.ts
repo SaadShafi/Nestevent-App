@@ -219,6 +219,7 @@ export function draftToEvent(draft: EventDraft, org: Organization | undefined, s
     address: draft.location,
     city: draft.city,
     country: draft.country,
+    state: draft.state || undefined,
     zipcode: draft.zipcode || undefined,
     coords: draft.coords ?? existing?.coords ?? DEFAULT_COORDS,
     priceFrom,

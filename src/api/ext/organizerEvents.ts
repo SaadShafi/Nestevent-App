@@ -804,7 +804,9 @@ function draftEventInput(d: EventDraft, media: { photos: string[]; flyer: string
     title: d.name.trim(),
     description: d.description.trim(),
     category: draftCategory(d.id),
-    cover: media.photos[0] ?? media.flyer ?? undefined,
+    // Same rule as the wizard preview (buildEvent / draftToEvent) and the web app: the flyer is the cover,
+    // the first photo only when there is no flyer. Sending photos[0] first made a new flyer never show.
+    cover: media.flyer ?? media.photos[0] ?? undefined,
     flyer: media.flyer ?? undefined,
     gallery: media.photos,
     startAt,
@@ -814,6 +816,7 @@ function draftEventInput(d: EventDraft, media: { photos: string[]; flyer: string
     location: {
       address: d.location.trim() || undefined,
       city: d.city.trim() || undefined,
+      state: d.state?.trim() || undefined,
       country: d.country.trim() || undefined,
       zipcode: d.zipcode.trim() || undefined,
       lat: d.coords?.latitude ?? loc?.lat,

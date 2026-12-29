@@ -1,5 +1,4 @@
 import { BottomSheet, ListRow } from '@/components/ui';
-import { haptic } from '@/lib/haptics';
 
 import { TICKET_PRESETS, type TicketPresetKey } from './utils';
 
@@ -21,7 +20,6 @@ export function AddTicketTypeSheet({ visible, onClose, onPick }: Props) {
           icon={p.icon}
           chevron
           onPress={() => {
-            haptic.light();
             onClose();
             // Let the sheet's Modal finish dismissing before pushing the form.
             setTimeout(() => onPick(p.key), 250);

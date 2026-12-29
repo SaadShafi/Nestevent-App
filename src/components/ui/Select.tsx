@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { colors } from '@/theme';
@@ -7,6 +7,7 @@ import { AppText } from './AppText';
 import { BottomSheet } from './BottomSheet';
 import { Icon } from './Icon';
 import { Input, type InputProps } from './Input';
+import { SearchBar } from './SearchBar';
 
 export type SelectOption<T extends string = string> = { value: T; label: string; description?: string };
 
@@ -15,12 +16,33 @@ type Props<T extends string> = Omit<InputProps, 'value' | 'onChange' | 'onChange
   value?: T | null;
   onChange: (value: T) => void;
   sheetTitle?: string;
+  /** Search field above the options, for long lists (Country, State). */
+  searchable?: boolean;
+  searchPlaceholder?: string;
 };
 
 /** Dropdown field that opens a bottom sheet of options (Organization Type, Category, etc.). */
-export function Select<T extends string>({ options, value, onChange, sheetTitle, placeholder = 'Select', ...rest }: Props<T>) {
+export function Select<T extends string>({
+  options,
+  value,
+  onChange,
+  sheetTitle,
+  placeholder = 'Select',
+  searchable = false,
+  searchPlaceholder = 'Search',
+  ...rest
+}: Props<T>) {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
   const current = options.find((o) => o.value === value);
+  const shown = useMemo(() => {
+    const q = searchable ? query.trim().toLowerCase() : '';
+    return q ? options.filter((o) => o.label.toLowerCase().includes(q)) : options;
+  }, [options, query, searchable]);
+  const close = () => {
+    setOpen(false);
+    setQuery('');
+  };
   return (
     <>
       <Input
@@ -30,15 +52,23 @@ export function Select<T extends string>({ options, value, onChange, sheetTitle,
         onPressField={() => setOpen(true)}
         right={<Icon name="chevron-down" size={18} color={colors.textSecondary} />}
       />
-      <BottomSheet visible={open} onClose={() => setOpen(false)} title={sheetTitle ?? rest.label ?? 'Select'} scroll>
-        {options.map((o) => {
+      <BottomSheet visible={open} onClose={close} title={sheetTitle ?? rest.label ?? 'Select'} scroll>
+        {searchable ? (
+          <SearchBar value={query} onChangeText={setQuery} placeholder={searchPlaceholder} containerStyle={styles.search} />
+        ) : null}
+        {searchable && shown.length === 0 ? (
+          <AppText secondary center style={styles.empty}>
+            No matches
+          </AppText>
+        ) : null}
+        {shown.map((o) => {
           const active = o.value === value;
           return (
             <Pressable
               key={o.value}
               onPress={() => {
                 onChange(o.value);
-                setOpen(false);
+                close();
               }}
               style={[styles.row, active && styles.active]}>
               <View style={styles.flex}>
@@ -69,4 +99,6 @@ const styles = StyleSheet.create({
   },
   active: { borderWidth: 1.5, borderColor: colors.primary },
   flex: { flex: 1 },
+  search: { marginBottom: 12 },
+  empty: { paddingVertical: 24 },
 });

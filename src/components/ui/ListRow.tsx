@@ -1,6 +1,7 @@
 import { type ReactNode } from 'react';
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
+import { haptic } from '@/lib/haptics';
 import { colors, radius } from '@/theme';
 
 import { AppText } from './AppText';
@@ -28,7 +29,14 @@ export function ListRow({ title, subtitle, icon, iconColor, iconBg, left, right,
   const color = danger ? colors.danger : colors.text;
   return (
     <Pressable
-      onPress={onPress}
+      onPress={
+        onPress
+          ? () => {
+              haptic.light();
+              onPress();
+            }
+          : undefined
+      }
       disabled={!onPress}
       style={({ pressed }) => [styles.row, subtitle ? styles.rowTall : null, danger && styles.danger, pressed && onPress && styles.pressed, style]}>
       {left ? (
@@ -67,7 +75,7 @@ const styles = StyleSheet.create({
   },
   rowTall: { height: 64 },
   danger: { backgroundColor: colors.dangerSoft },
-  pressed: { opacity: 0.85 },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.99 }] },
   center: { justifyContent: 'center', alignItems: 'center' },
   iconWrap: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,107,0,0.12)' },
   text: { flex: 1, justifyContent: 'center' },

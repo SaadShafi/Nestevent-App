@@ -20,11 +20,12 @@ export const ordersApi = {
     api.post<CreateOrderResultDto>('/orders/rsvp', { eventId, contact, trackingRef }, { headers: eventAccessHeaders(access) }),
   get: (id: string) => api.get<OrderDto>(`/orders/${id}`),
   /** The Stripe webhook marks orders paid — poll until `status === 'paid'` (≈1–2 s, up to ~60 s). */
-  waitUntilPaid: async (id: string, { intervalMs = 1500, timeoutMs = 60_000 } = {}) => {
+  waitUntilPaid: async (id: string, { intervalMs = 1500, timeoutMs = 60_000, isCancelled }: { intervalMs?: number; timeoutMs?: number; isCancelled?: () => boolean } = {}) => {
     const until = Date.now() + timeoutMs;
     for (;;) {
       const o = await api.get<OrderDto>(`/orders/${id}`);
-      if (o.status !== 'pending' || Date.now() > until) return o;
+      // `isCancelled`: the screen that started polling is gone — stop instead of polling for up to a minute.
+      if (o.status !== 'pending' || Date.now() > until || isCancelled?.()) return o;
       await new Promise((r) => setTimeout(r, intervalMs));
     }
   },

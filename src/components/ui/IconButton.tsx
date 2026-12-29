@@ -40,6 +40,7 @@ export function IconButton({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       hitSlop={hitSlop}
+      disabled={!onPress}
       onPress={() => {
         haptic.light();
         onPress?.();
@@ -69,7 +70,7 @@ export function IconButton({
 
 const styles = StyleSheet.create({
   base: { alignItems: 'center', justifyContent: 'center' },
-  pressed: { opacity: 0.7 },
+  pressed: { opacity: 0.7, transform: [{ scale: 0.94 }] },
   badge: {
     position: 'absolute',
     top: 10,

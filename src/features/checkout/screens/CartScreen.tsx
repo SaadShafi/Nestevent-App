@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { API_ENABLED, applyTicketAccessCode, clearTicketAccessCode, errorMessage, ticketAccessCode } from '@/api';
@@ -17,7 +17,7 @@ import { CheckoutSteps } from '../components/CheckoutSteps';
 import { OrderSummaryRows } from '../components/OrderSummary';
 import { maxSelectable, minSelectable, ticketAvailability, type TicketAvailability } from '../ticketRules';
 import { quoteTotals, useServerQuote } from '../useServerQuote';
-import { useServerTicketStates } from '../useServerTicketStates';
+import { useServerTicketStatesWithStatus } from '../useServerTicketStates';
 import { useTypeWaitlist } from '../useTypeWaitlist';
 
 /**
@@ -63,7 +63,8 @@ function CartBody() {
   }, [id, setEvent]);
 
   const { waitlisted, join: joinWaitlist } = useTypeWaitlist(id);
-  const serverStates = useServerTicketStates(id);
+  // API mode: the full event (ticket types + all-in prices) is refetched; prices from a cached list row are not shown.
+  const { states: serverStates, ready } = useServerTicketStatesWithStatus(id);
 
   const avail = useMemo(() => {
     const all = event?.ticketTypes ?? [];
@@ -85,21 +86,22 @@ function CartBody() {
   const qtyOf = (ttId: string) => lines.find((l) => l.ticketTypeId === ttId)?.qty ?? 0;
   const purchasable = (tt: TicketType) => !!avail.get(tt.id)?.purchasable && !(tt.options?.password && !unlocked.includes(tt.id) && qtyOf(tt.id) === 0);
 
-  // Drop cart lines for tickets that are no longer on sale (sold out, hidden, sales window closed…).
+  // Drop cart lines for tickets that are no longer on sale (sold out, hidden, sales window closed…). Only once the
+  // fresh event is in: a cached list row without ticket types would otherwise wipe a valid cart.
   useEffect(() => {
-    if (!event) return;
+    if (!event || !ready) return;
     const shown = new Set(sections.flatMap((s) => s.tickets.map((t) => t.id)));
     lines.forEach((l) => {
       const tt = event.ticketTypes.find((t) => t.id === l.ticketTypeId);
       if (!tt || !shown.has(tt.id) || !avail.get(tt.id)?.purchasable) setQty(l.ticketTypeId, 0);
       else if (l.qty > maxSelectable(tt)) setQty(l.ticketTypeId, maxSelectable(tt));
     });
-  }, [event, sections, avail, lines, setQty]);
+  }, [event, ready, sections, avail, lines, setQty]);
 
   // Coming from the Tickets list: pre-select the tapped ticket and open its card once.
   const preselected = useRef(false);
   useEffect(() => {
-    if (preselected.current || !event || !sections.length) return;
+    if (preselected.current || !ready || !event || !sections.length) return;
     preselected.current = true;
     const target = ticket ? event.ticketTypes.find((t) => t.id === ticket) : undefined;
     const withLines = sections.find((s) => s.tickets.some((t) => qtyOf(t.id) > 0));
@@ -107,23 +109,35 @@ function CartBody() {
     setOpenKey((home ?? withLines ?? sections[0])!.key);
     if (target && avail.get(target.id)?.purchasable && !target.options?.password && lines.length === 0) setQty(target.id, minSelectable(target));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [event, sections]);
+  }, [event, sections, ready]);
 
   // API mode: the summary comes from POST /orders/quote; local fee math is mock-only (C3).
-  const server = useServerQuote(API_ENABLED ? event?.id : undefined, lines, null, { debounceMs: 300 });
+  // Never show a provisional price: ticket prices are all-in (fee-inclusive) while the quote splits face value and
+  // fees, so a local fallback total jumped once the quote arrived. Until the quote for the CURRENT selection is in,
+  // the summary shows a loading placeholder instead.
+  const server = useServerQuote(API_ENABLED && ready ? event?.id : undefined, lines, null, { debounceMs: 300 });
+  const quantity = lines.reduce((n, l) => n + l.qty, 0);
+  const pricePending = API_ENABLED && quantity > 0 && !server.quote;
   const totals = useMemo(() => {
     if (!API_ENABLED) return orderTotals(event, lines);
-    if (server.quote && !server.loading) return quoteTotals(server.quote);
-    const quantity = lines.reduce((n, l) => n + l.qty, 0);
-    const subtotal = lines.reduce((n, l) => n + l.qty * (event?.ticketTypes.find((t) => t.id === l.ticketTypeId)?.price ?? 0), 0);
-    return { quantity, subtotal, discountAmt: 0, serviceFee: 0, customFees: [], tax: 0, total: subtotal };
-  }, [event, lines, server.quote, server.loading]);
+    if (server.quote) return quoteTotals(server.quote);
+    return { quantity, subtotal: 0, discountAmt: 0, serviceFee: 0, customFees: [], tax: 0, total: 0 };
+  }, [event, lines, quantity, server.quote]);
 
-  if (!event) {
+  if (!event || !ready) {
     return (
       <Screen>
         <Header title="Cart" left="close" />
-        <EmptyState icon="cart-outline" title="Event not found" />
+        {!ready ? (
+          <View style={styles.loading}>
+            <ActivityIndicator color={colors.primary} />
+            <AppText variant="caption" secondary>
+              Loading ticket prices…
+            </AppText>
+          </View>
+        ) : (
+          <EmptyState icon="cart-outline" title="Event not found" />
+        )}
       </Screen>
     );
   }
@@ -328,13 +342,13 @@ function CartBody() {
         <AppText variant="h2" style={styles.summaryTitle}>
           Order Summary
         </AppText>
-        <OrderSummaryRows totals={totals} />
-        {API_ENABLED && server.error ? (
+        <OrderSummaryRows totals={totals} pending={pricePending && !server.error} />
+        {API_ENABLED && server.error && quantity > 0 ? (
           <AppText variant="caption" color={colors.danger} style={styles.quoteError} onPress={server.retry}>
             {server.error} · Tap to retry
           </AppText>
         ) : null}
-        <Button title="Add To Cart" disabled={totals.quantity === 0} style={styles.cta} onPress={next} />
+        <Button title="Add To Cart" disabled={quantity === 0 || (pricePending && !server.error)} style={styles.cta} onPress={next} />
       </View>
 
       <BottomSheet visible={!!passwordFor} onClose={() => setPasswordFor(null)} title="Password protected">
@@ -381,4 +395,5 @@ const styles = StyleSheet.create({
   summaryTitle: { marginBottom: 12 },
   cta: { marginTop: 20 },
   quoteError: { marginTop: 8 },
+  loading: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 },
 });

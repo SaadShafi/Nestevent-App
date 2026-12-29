@@ -31,6 +31,7 @@ export function buildEvent(draft: EventDraft, org: Organization | undefined, sta
     address: draft.location.trim(),
     city: draft.city.trim(),
     country: draft.country.trim(),
+    state: draft.state?.trim() || undefined,
     zipcode: draft.zipcode.trim() || undefined,
     coords: draft.coords ?? existing?.coords ?? DEFAULT_COORDS,
     priceFrom,

@@ -53,6 +53,13 @@ function buildUrl(path: string, query?: Query) {
 // old one revokes the whole session — so only one request may ever spend it.
 let refreshing: Promise<Tokens | null> | null = null;
 
+/** 401 codes that end the session for good: refreshing cannot help, the user has to sign in again. */
+const SESSION_DEAD = new Set(['SESSION_REVOKED', 'REFRESH_TOKEN_REUSED', 'INVALID_REFRESH_TOKEN', 'ACCOUNT_DELETED', 'ACCOUNT_UNAVAILABLE']);
+
+/**
+ * Rotate the refresh token. Only a definitive answer from /auth/refresh (401/403) ends the session; a network
+ * error, a timeout or a 5xx/429 keeps the tokens, so a slow or busy server never signs the user out.
+ */
 async function refreshTokens(): Promise<Tokens | null> {
   if (!refreshing) {
     refreshing = (async () => {
@@ -65,8 +72,9 @@ async function refreshTokens(): Promise<Tokens | null> {
         });
         await saveTokens(next.data);
         return next.data;
-      } catch {
-        await saveTokens(null);
+      } catch (e) {
+        const status = (e as ApiError)?.status;
+        if (status === 401 || status === 403) await saveTokens(null);
         return null;
       }
     })().finally(() => {
@@ -76,7 +84,7 @@ async function refreshTokens(): Promise<Tokens | null> {
   return refreshing;
 }
 
-async function raw<T>(method: string, path: string, opts: RequestOptions = {}, retried = false): Promise<{ data: T; pagination?: unknown }> {
+async function raw<T>(method: string, path: string, opts: RequestOptions = {}, retried = false, netRetried = false): Promise<{ data: T; pagination?: unknown }> {
   if (!API_ENABLED) throw new ApiError({ code: 'API_DISABLED', message: 'The Nest API is not configured', status: 0 });
 
   const headers: Record<string, string> = {
@@ -89,9 +97,13 @@ async function raw<T>(method: string, path: string, opts: RequestOptions = {}, r
   };
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
   if (opts.idempotencyKey) headers['Idempotency-Key'] = opts.idempotencyKey;
+  let sentAccess: string | undefined;
   if (opts.auth !== 'none') {
+    // Wait for a refresh in flight so this call doesn't go out with the access token being replaced.
+    if (refreshing) await refreshing.catch(() => null);
     const tokens = currentTokens() ?? (await loadTokens());
-    if (tokens?.accessToken) headers.Authorization = `Bearer ${tokens.accessToken}`;
+    sentAccess = tokens?.accessToken;
+    if (sentAccess) headers.Authorization = `Bearer ${sentAccess}`;
   }
 
   const controller = new AbortController();
@@ -108,6 +120,13 @@ async function raw<T>(method: string, path: string, opts: RequestOptions = {}, r
     });
   } catch (e) {
     const aborted = (e as { name?: string })?.name === 'AbortError';
+    // A dropped connection on a read (radio waking up, server keep-alive reset) is retried once before the
+    // user sees "No connection". Writes are never replayed here: they may have reached the server.
+    if (!aborted && !netRetried && method === 'GET' && !opts.signal?.aborted) {
+      clearTimeout(timer);
+      await new Promise((r) => setTimeout(r, 400));
+      return raw<T>(method, path, opts, retried, true);
+    }
     throw new ApiError({
       code: aborted ? TIMEOUT : NETWORK_ERROR,
       message: aborted ? 'Request timed out' : 'Network request failed',
@@ -134,12 +153,17 @@ async function raw<T>(method: string, path: string, opts: RequestOptions = {}, r
       ? json.error
       : { code: res.ok ? 'BAD_RESPONSE' : 'INTERNAL_ERROR', message: res.ok ? 'Unexpected server response' : `HTTP ${res.status}` };
 
-  // Expired access token → refresh once and replay. SESSION_REVOKED / reuse → end the session.
-  if (res.status === 401 && opts.auth !== 'none' && !retried && err.code === 'UNAUTHORIZED') {
+  // An expired access token comes back as 401 INVALID_TOKEN (UNAUTHORIZED when none was sent): refresh once and
+  // replay. This used to sign the user out every 15 minutes ("Authentication required" on Create Organization,
+  // logouts while buying tickets). Only revoked / reused sessions and deleted accounts end the session.
+  if (res.status === 401 && opts.auth !== 'none' && !retried && !SESSION_DEAD.has(err.code)) {
+    const latest = currentTokens();
+    // Another call already rotated the tokens after this one was sent: replay with the new access token.
+    if (latest?.accessToken && latest.accessToken !== sentAccess) return raw<T>(method, path, opts, true, netRetried);
     const next = await refreshTokens();
-    if (next) return raw<T>(method, path, opts, true);
+    if (next) return raw<T>(method, path, opts, true, netRetried);
   }
-  if (res.status === 401 && ['SESSION_REVOKED', 'REFRESH_TOKEN_REUSED', 'ACCOUNT_DELETED', 'INVALID_TOKEN'].includes(err.code)) {
+  if (res.status === 401 && opts.auth !== 'none' && SESSION_DEAD.has(err.code)) {
     await saveTokens(null);
   }
   if (res.status === 426) {

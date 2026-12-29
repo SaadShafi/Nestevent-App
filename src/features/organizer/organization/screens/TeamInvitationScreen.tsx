@@ -254,7 +254,6 @@ function LocalTeamInvitation({ id }: { id: string }) {
 
   const decline = () => {
     respond(invite.id, false);
-    haptic.light();
     toast('Invitation declined', 'info');
     router.back();
   };

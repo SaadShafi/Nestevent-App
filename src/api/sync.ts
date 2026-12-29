@@ -19,7 +19,7 @@ import { registerPushDevice } from './push';
 import { connectRealtime } from './realtime';
 import { discoveryApi, metaApi, taxonomyApi } from './services/platform';
 import { usersApi } from './services/users';
-import { loadTokens, onTokensChange, saveTokens } from './session';
+import { currentTokens, loadTokens, onTokensChange, saveTokens } from './session';
 import type { AuthResultDto, ContractDto, MeDto, OrgRole, TaxonomyEntryDto, TaxonomyKind } from './types';
 
 /** Copy the signed-in account into the auth store. */
@@ -27,19 +27,28 @@ let selfHasPassword = true;
 /** False for Google / Apple-only accounts — they delete their account without a password (A6). */
 export const accountHasPassword = () => selfHasPassword;
 
-function applyMe(me: MeDto) {
+/**
+ * `signin` (login / register / social): the account's server mode decides the view. `refresh` (app start, Profile
+ * tab, pull to refresh): the view the user is in stays as it is — a profile reload used to flip Organizer View back
+ * to Guest View (or the reverse) whenever the server's preferred mode lagged behind a switch. `authenticate: false`
+ * updates the profile without marking the session signed in (sign-up steps still pending).
+ */
+function applyMe(me: MeDto, opts: { mode?: 'signin' | 'refresh'; authenticate?: boolean } = {}) {
+  const { mode = 'signin', authenticate = true } = opts;
   setSelfId(me.id);
   if (me.hasPassword != null) selfHasPassword = me.hasPassword;
   const user = mapUser(me);
-  useAuthStore.setState((s) => ({
-    isAuthenticated: true,
-    browseMode: false,
-    role: user.role,
-    user: { ...s.user, ...user },
+  useAuthStore.setState((s) => {
+    const role = mode === 'refresh' && s.role ? s.role : user.role;
+    return {
+    ...(authenticate ? { isAuthenticated: true, browseMode: false } : null),
+    role,
+    user: { ...s.user, ...user, role },
     interestsDone: (me.interests?.length ?? 0) > 0 || s.interestsDone,
     profileDone: true,
     ...serverLocation(me, s.locationLabel, s.coords),
-  }));
+    };
+  });
   if (!useAuthStore.getState().locationLabel) void deviceLocationFallback();
 }
 
@@ -131,6 +140,7 @@ export function nextAuthRoute(fallback = '/'): AuthRoute {
 export async function signInRemote(email: string, password: string) {
   const r = await authApi.login(email.trim().toLowerCase(), password);
   applyMe(r.user);
+  await awaitOrganizerOrganizations();
   void hydrateAll();
   startFlow(r, '/', { email });
   // The code from sign-up may have expired — send a fresh one before showing the OTP screen.
@@ -156,10 +166,12 @@ export async function socialSignInRemote(provider: 'apple' | 'google') {
     if (!idToken) return null;
     r = await authApi.socialGoogle(idToken, mode);
   }
-  applyMe(r.user);
+  // A new account isn't signed in until its sign-up steps are done (no brief signed-in state in between).
+  applyMe(r.user, { authenticate: !r.isNew });
+  if (!r.isNew) await awaitOrganizerOrganizations();
   void hydrateAll();
   if (r.isNew) {
-    useAuthStore.setState({ isAuthenticated: false, interestsDone: false, profileDone: false });
+    useAuthStore.setState({ interestsDone: false, profileDone: false });
     startFlow(r, '/(auth)/choose-interests');
   } else {
     startFlow(r, '/');
@@ -171,7 +183,7 @@ export async function registerRemote(input: { firstName: string; lastName: strin
   const email = input.email.trim().toLowerCase();
   const r = await authApi.register({ ...input, email, mode: useAuthStore.getState().role === 'organizer' ? 'host' : 'guest' });
   // Registration signs in straight away; the verify steps run before the app opens.
-  applyMe(r.user);
+  applyMe(r.user, { authenticate: false });
   useAuthStore.setState({ isAuthenticated: false, interestsDone: false, profileDone: false, pendingEmail: email });
   startFlow(r, '/(auth)/choose-interests', { email, phone: input.phone });
   return r;
@@ -179,9 +191,7 @@ export async function registerRemote(input: { firstName: string; lastName: strin
 
 /** Apply a fresh profile returned by a verify endpoint (e.g. phone `link` → `phoneVerified: true`). */
 export function applyProfile(me: MeDto) {
-  const wasAuthed = useAuthStore.getState().isAuthenticated;
-  applyMe(me);
-  if (!wasAuthed) useAuthStore.setState({ isAuthenticated: false });
+  applyMe(me, { mode: 'refresh', authenticate: false });
 }
 
 // ---------- Taxonomy (E8: interests and categories are keys; show labels) ----------
@@ -272,7 +282,7 @@ const hasMore = (p: { page: number; totalPages: number }) => p.page < p.totalPag
 export async function searchEventsRemote(q: string, page = 1, coords?: { lat: number; lng: number } | null): Promise<SearchPage<string>> {
   const r = await discoveryApi.searchEvents({ q: q.trim(), page, limit: SEARCH_LIMIT, lat: coords?.lat, lng: coords?.lng });
   const mapped = r.data.map(mapEvent);
-  useEventsStore.setState((s) => ({ events: mergeById(s.events, mapped) }));
+  useEventsStore.setState((s) => ({ events: mergeEvents(s.events, mapped) }));
   return { items: mapped.map((e) => e.id), hasMore: hasMore(r.pagination) };
 }
 
@@ -309,7 +319,7 @@ export async function filterEventsRemote(f: EventFilterQuery, page = 1): Promise
     sort: 'soon',
   });
   const mapped = r.data.map(mapEvent);
-  useEventsStore.setState((s) => ({ events: mergeById(s.events, mapped) }));
+  useEventsStore.setState((s) => ({ events: mergeEvents(s.events, mapped) }));
   return { items: mapped.map((e) => e.id), hasMore: hasMore(r.pagination) };
 }
 
@@ -338,7 +348,7 @@ export async function searchUsersRemote(q: string, page = 1) {
 export async function hydrateTonight(coords?: { lat: number; lng: number } | null) {
   const r = await discoveryApi.tonight({ lat: coords?.lat, lng: coords?.lng, limit: 50 });
   const mapped = r.data.map(mapEvent);
-  useEventsStore.setState((s) => ({ events: mergeById(s.events, mapped) }));
+  useEventsStore.setState((s) => ({ events: mergeEvents(s.events, mapped) }));
   return mapped.map((e) => e.id);
 }
 
@@ -374,37 +384,61 @@ export async function hydrateCatalog() {
     }
   }
   useEventsStore.setState((s) => ({
-    events: mergeById(s.events, mapped),
+    events: mergeEvents(s.events, mapped),
     organizations: mergeById(s.organizations, [...orgMap.values()]),
   }));
 }
 
 export async function hydrateFavorites() {
   const favs = await usersApi.favorites({ limit: 100 });
-  useEventsStore.setState((s) => ({ favorites: favs.data.map((e) => e.id), events: mergeById(s.events, favs.data.map(mapEvent)) }));
+  useEventsStore.setState((s) => ({ favorites: favs.data.map((e) => e.id), events: mergeEvents(s.events, favs.data.map(mapEvent)) }));
 }
 
-/** Organizations the signed-in user belongs to, with their role (owner first). */
-let myOrgs: { id: string; role: OrgRole | null }[] = [];
+/** Organizations the signed-in user belongs to, with their role (owner first). Kept in the auth store (persisted). */
+const myOrgs = () => useAuthStore.getState().orgMemberships as { id: string; role: OrgRole | null }[];
 /** Ids of every organization the signed-in user belongs to (any role), from GET /organizations/me. */
 export function myOrganizationIds() {
-  return myOrgs.map((o) => o.id);
+  return myOrgs().map((o) => o.id);
 }
 
-/** The organization the host screens act on: one I own, else one I manage. Door-Manager-only orgs never (O5). */
+/** Roles that run an organization from Organizer View (Door Managers work in Door Manager mode instead, O5). */
+const MANAGES = (role: OrgRole | null) => role === 'owner' || role === 'event_manager';
+
+/**
+ * The organization the host screens act on: the one picked in the side menu's organization switcher, else one I
+ * own, else one I manage. Door-Manager-only orgs never (O5).
+ */
 export function primaryOrganization() {
-  return myOrgs.find((o) => o.role === 'owner') ?? myOrgs.find((o) => o.role === 'event_manager');
+  const orgs = myOrgs();
+  const activeId = useAuthStore.getState().activeOrganizationId;
+  return (
+    orgs.find((o) => o.id === activeId && MANAGES(o.role)) ?? orgs.find((o) => o.role === 'owner') ?? orgs.find((o) => o.role === 'event_manager')
+  );
+}
+
+/**
+ * Sign-in as an organizer: wait (briefly) for GET /organizations/me so the app opens the dashboard of a returning
+ * organizer instead of asking them to create an organization they already have.
+ */
+async function awaitOrganizerOrganizations() {
+  if (useAuthStore.getState().role !== 'organizer') return;
+  await Promise.race([hydrateMyOrganizations().catch(() => undefined), new Promise((r) => setTimeout(r, 5000))]);
 }
 
 export async function hydrateMyOrganizations() {
   const mine = await organizationsApi.mine();
-  myOrgs = mine.map((o) => ({ id: o.id, role: o.myMembership?.role ?? o.myRole ?? null }));
+  const memberships = mine.map((o) => ({ id: o.id, role: (o.myMembership?.role ?? o.myRole ?? null) as OrgRole | null }));
+  useAuthStore.setState((s) => ({
+    orgMemberships: memberships,
+    // Keep the switcher's pick while it is still one of mine; otherwise fall back to the default organization.
+    activeOrganizationId: memberships.some((m) => m.id === s.activeOrganizationId && MANAGES(m.role)) ? s.activeOrganizationId : null,
+  }));
   if (!mine.length) return;
   useEventsStore.setState((s) => ({ organizations: mergeById(s.organizations, mine.map(mapOrganization)) }));
   useAuthStore.setState({ organizationDone: true });
   const managed = await Promise.all(mine.map((o) => eventsApi.ofOrganization(o.id, { limit: 100 }).catch(() => null)));
   const events = managed.flatMap((p) => p?.data ?? []).map(mapEvent);
-  if (events.length) useEventsStore.setState((s) => ({ events: mergeById(s.events, events) }));
+  if (events.length) useEventsStore.setState((s) => ({ events: mergeEvents(s.events, events) }));
 }
 
 export async function hydrateMyTickets() {
@@ -542,13 +576,34 @@ export async function bootstrapSession() {
     void hydrateCatalog().catch(() => undefined);
     return;
   }
+  await restoreSession();
+}
+
+/**
+ * GET /auth/me + hydrate. A suspended / deleted account (403) or a session the API refused to refresh ends the
+ * session; a slow server or a lost connection keeps the user signed in on the saved profile and tries again
+ * (the old code signed users out whenever the first call of the day failed).
+ */
+async function restoreSession(attempt = 0): Promise<void> {
   try {
-    applyMe(await authApi.me());
+    applyMe(await authApi.me(), { mode: 'refresh' });
     await hydrateAll();
   } catch (e) {
-    if (isApiError(e) && (e.status === 401 || e.status === 403)) await saveTokens(null);
-    else void hydrateCatalog().catch(() => undefined);
+    if (isApiError(e) && e.status === 403) {
+      await saveTokens(null);
+      return;
+    }
+    // 401: the client already tried a refresh; it clears the tokens itself when the session is really over.
+    if (!currentTokens()) return;
+    if (attempt === 0) void hydrateCatalog().catch(() => undefined);
+    if (attempt < 4) setTimeout(() => void restoreSession(attempt + 1), 3000 * 2 ** attempt);
   }
+}
+
+/** Reload the signed-in profile (GET /auth/me) — Profile tab focus, pull to refresh. */
+export async function refreshMe() {
+  if (!API_ENABLED || !currentTokens()) return;
+  applyMe(await authApi.me(), { mode: 'refresh' });
 }
 
 /** Server ids are 24-char hex; anything else is bundled mock data and is dropped once real data arrives. */
@@ -558,4 +613,21 @@ function mergeById<T extends { id: string }>(current: T[], incoming: T[]) {
   const map = new Map(current.filter((x) => isServerId(x.id)).map((x) => [x.id, x]));
   for (const x of incoming) map.set(x.id, x);
   return [...map.values()];
+}
+
+type EventLike = { id: string; ticketTypes?: unknown[] };
+/**
+ * Like mergeById, but list endpoints (catalog, search, favorites) return events without their ticket types: keep the
+ * ones a full GET /events/:id already loaded instead of wiping them, which made ticket prices vanish from the event
+ * page and the cart until it was reopened.
+ */
+function mergeEvents<T extends EventLike>(current: T[], incoming: T[]) {
+  const known = new Map(current.map((x) => [x.id, x]));
+  return mergeById(
+    current,
+    incoming.map((x) => {
+      const prev = known.get(x.id);
+      return !x.ticketTypes?.length && prev?.ticketTypes?.length ? { ...x, ticketTypes: prev.ticketTypes } : x;
+    }),
+  );
 }

@@ -321,7 +321,6 @@ export function EventDetailsScreen() {
               iconSize={12}
               backgroundColor={colors.primary}
               onPress={() => {
-                haptic.selection();
                 setShowMap((v) => !v);
               }}
               accessibilityLabel={showMap ? 'Hide map' : 'Show map'}
@@ -392,7 +391,6 @@ export function EventDetailsScreen() {
                 variant={hasReviewed ? 'white' : 'primary'}
                 fullWidth={false}
                 onPress={() => {
-                  haptic.light();
                   router.push(hasReviewed ? `/event/${event.id}/reviews` : `/event/${event.id}/review`);
                 }}
                 style={styles.cta}

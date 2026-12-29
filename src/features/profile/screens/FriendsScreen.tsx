@@ -63,7 +63,6 @@ export function FriendsScreen() {
     }, fail);
   };
   const onDecline = (id: string) => {
-    haptic.selection();
     declineRequest(id).catch(fail);
   };
 

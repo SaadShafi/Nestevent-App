@@ -7,12 +7,13 @@ import { API_ENABLED, errorMessage, CLIENT_VALIDATION, serverFieldErrors } from 
 import { orgTaxonomy, saveOrganizationRemote } from '@/api/ext/organizerBusiness';
 import { pickImages, ProfilePhotoPicker, UploadDropzone } from '@/components/PhotoPicker';
 import { SocialLinksEditor, type Socials } from '@/components/SocialLinksEditor';
-import { AppText, Button, Chip, ConfirmDialog, Header, Icon, Input, PhoneInput, Screen, Select, useToast } from '@/components/ui';
+import { AppText, Button, Chip, ConfirmDialog, CountrySelect, Header, Icon, Input, PhoneInput, Screen, Select, StateSelect, stateAfterCountryChange, useToast } from '@/components/ui';
 import { AddCustomChip } from '@/features/auth/components/AddCustomChip';
 import { IMG } from '@/data/images';
 import { ORG_CATEGORIES, ORG_TYPES } from '@/data/mock';
 import type { Organization } from '@/data/types';
 import { uid } from '@/lib/format';
+import { findCountry } from '@/lib/countries';
 import { haptic } from '@/lib/haptics';
 import { useOrganization } from '@/hooks/useEvent';
 import { isEmail, isPhone, required } from '@/lib/validation';
@@ -78,6 +79,7 @@ export function CreateOrganizationScreen() {
   const [countryCode, setCountryCode] = useState(() => splitPhone(existing?.phone).code);
   const [socials, setSocials] = useState<Socials>(existing?.socials ?? {});
   const [country, setCountry] = useState(existing?.country ?? '');
+  const [region, setRegion] = useState(existing?.state ?? '');
   const [city, setCity] = useState(existing?.city ?? '');
   const [location, setLocation] = useState(existing?.location ?? '');
   const [zipcode, setZipcode] = useState(existing?.zipcode ?? '');
@@ -136,7 +138,7 @@ export function CreateOrganizationScreen() {
         email: email.trim(),
         phone: phone ? `${countryCode}${phone.replace(/\D/g, '')}` : '',
         socials,
-        location: { address: location, city, country, zipcode },
+        location: { address: location, city, state: region.trim() || undefined, country, zipcode },
         logoUri: photo,
         coverUri: cover,
       });
@@ -196,6 +198,7 @@ export function CreateOrganizationScreen() {
       phone: phone ? `${countryCode} ${phone}` : '',
       socials,
       country,
+      state: region.trim() || undefined,
       city,
       location,
       zipcode,
@@ -303,9 +306,17 @@ export function CreateOrganizationScreen() {
       <SocialLinksEditor value={socials} onChange={setSocials} />
 
       <View style={styles.row}>
-        <Input label="Country" placeholder="Country" value={country} onChangeText={setCountry} containerStyle={styles.flex} />
+        <CountrySelect
+          value={country}
+          onChange={(c) => {
+            setRegion((r) => stateAfterCountryChange(country, c, r));
+            setCountry(c);
+          }}
+          containerStyle={styles.flex}
+        />
         <Input label="City" placeholder="City" value={city} onChangeText={setCity} containerStyle={styles.flex} />
       </View>
+      <StateSelect country={country} value={region} onChange={setRegion} />
       <EventLocationPicker
         label="Location"
         value={location}
@@ -313,7 +324,11 @@ export function CreateOrganizationScreen() {
         onLocated={(a) => {
           setLocation(a.label);
           if (a.city) setCity(a.city);
-          if (a.country) setCountry(a.country);
+          if (a.country) {
+            const next = findCountry(a.country)?.name ?? a.country;
+            setRegion((r) => (a.state ? a.state : stateAfterCountryChange(country, next, r)));
+            setCountry(next);
+          } else if (a.state) setRegion(a.state);
           if (a.zipcode) setZipcode(a.zipcode);
         }}
       />

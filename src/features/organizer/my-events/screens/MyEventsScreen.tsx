@@ -12,6 +12,7 @@ import type { EventItem } from '@/data/types';
 import { inboxPath } from '@/features/chat/utils';
 import { LocationSheet } from '@/features/home/components/LocationSheet';
 import { useMyEvents } from '@/features/organizer/hooks';
+import { useHasOrganization } from '@/features/organizer/organization/hasOrganization';
 import { isEventPast, isEventUpcoming } from '@/lib/eventStatus';
 import { useAuthStore, useEventsStore, useOrganizerStore } from '@/store';
 import { colors } from '@/theme';
@@ -86,7 +87,13 @@ export function MyEventsScreen() {
   }, [events, allEvents, remoteIds, tab]);
   const firstLoad = API_ENABLED && !remoteIds[tab] && (loading || !loadError);
 
+  // An event belongs to an organization: without one, the same button creates the organization first.
+  const hasOrganization = useHasOrganization();
   const createEvent = () => {
+    if (!hasOrganization) {
+      router.push('/organizer/create-organization');
+      return;
+    }
     resetDraft();
     router.push('/organizer/create-event');
   };
@@ -110,7 +117,9 @@ export function MyEventsScreen() {
           </View>
         </Pressable>
         <View style={styles.actions}>
-          {doorMode ? null : <IconButton name="add" iconSize={24} onPress={createEvent} accessibilityLabel="Create event" />}
+          {doorMode ? null : (
+            <IconButton name="add" iconSize={24} onPress={createEvent} accessibilityLabel={hasOrganization ? 'Create event' : 'Create organization'} />
+          )}
           <IconButton name="chatbubble-ellipses-outline" onPress={() => router.navigate(inboxPath() as never)} accessibilityLabel="Messages" />
         </View>
       </View>
@@ -132,7 +141,9 @@ export function MyEventsScreen() {
       ) : rows.length === 0 ? (
         <View>
           <EmptyState icon="calendar-outline" title={EMPTY[tab].title} message={EMPTY[tab].message} />
-          {tab !== 'past' ? <Button title="Create event" onPress={createEvent} fullWidth={false} style={styles.emptyCta} /> : null}
+          {tab !== 'past' ? (
+            <Button title={hasOrganization ? 'Create event' : 'Create Organization'} onPress={createEvent} fullWidth={false} style={styles.emptyCta} />
+          ) : null}
         </View>
       ) : (
         rows.map((e) => <EventCard key={e.id} event={e} favoritable={false} onPress={() => router.push(`/organizer/event/${e.id}`)} />)
